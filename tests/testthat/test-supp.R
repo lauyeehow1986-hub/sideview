@@ -1387,13 +1387,21 @@ test_that("suppCheck: rule 7 checks the sure region on an IDVARVAL the browser m
   a <- "1.0000000000000001108e308"
   x <- as.numeric(a)
   # only with 80-bit long double: without it R reads this text past the cut too
-  if (isTRUE(.Machine$longdouble.digits == 64L)) {
+  x87 <- isTRUE(.Machine$longdouble.digits == 64L)
+  if (x87) {
     expect_identical(x, 1e308)
     js <- run_pipeline_js(sprintf("out = [Number('%s') > 1e308, Number('%s') === 1e308];", a, sprintf("%.17g", x)))
     expect_identical(unlist(js), c(TRUE, TRUE))
   }
   k <- keyed_dbl(x, a)
-  expect_false(r_says(k)$ok)
+  # past the cut in R, the row is bad for dplyr, and combine_supp(), which matches as text,
+  # leaves it out as well: R is then rightly ok
+  if (x87) {
+    expect_false(r_says(k)$ok)
+  } else {
+    expect_gt(x, 1e308)
+    expect_true(r_says(k)$ok)
+  }
   for (w in c("exact", "widget")) {
     got <- supp_js(k[[1]], k[[2]], wire = w)
     expect_false(got$combine_supp$ok, info = w)
