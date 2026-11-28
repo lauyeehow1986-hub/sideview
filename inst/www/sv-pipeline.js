@@ -2756,10 +2756,11 @@
   // Whether R's as.numeric() surely reads this decimal text as the double Number() reads. R's
   // R_strtod gathers the digits in long double and then multiplies or divides by a power of ten,
   // so a value that is not exact is rounded twice and can land on the neighbouring double (about
-  // 1 text in 8000, short ones such as "6.228e-9" too). Sure only where nothing is rounded: the
-  // digits make an integer below 2^64 (exact in long double), the power of ten is at most 10^27
-  // (exact), the value is itself a double, and it has at most 15 significant digits.
-  // test-supp.R holds this to R over a sweep of texts.
+  // 1 text in 8000, short ones such as "6.228e-9" too). Where long double is only a double
+  // (macOS arm64) both steps round to 53 bits. Sure only where neither build rounds: the digits,
+  // trailing zeros too, make an integer that is a double, the power of ten is at most 10^22 (a
+  // double), the value is itself a double, and it has at most 15 significant digits.
+  // test-supp.R holds this to R over a sweep of texts, and to a copy of the macOS parser.
   function suppNumSure(v) {
     if (!HAS_BIGINT || v === null || v === undefined) return false;
     var m = /^[+-]?([0-9]*)(?:[.]([0-9]*))?(?:[eE]([+-]?[0-9]+))?$/.exec(String(v).replace(SUPP_WS_EDGES, ''));
@@ -2768,9 +2769,12 @@
     if (digits === '') return true; // zero
     if (digits.length > 20 || digits.replace(/0+$/, '').length > 15) return false;
     var expn = (m[3] === undefined ? 0 : Number(m[3])) - frac.length;
-    if (!isFinite(expn) || Math.abs(expn) > 27) return false;
+    if (!isFinite(expn) || Math.abs(expn) > 22) return false;
     var num = BigInt(digits), den = BigInt(1), zero = BigInt(0), one = BigInt(1), two = BigInt(2);
-    if (num >= BigInt('18446744073709551616')) return false;
+    // the digits are a double: odd * 2^j with odd < 2^53
+    var odd = num;
+    while (odd % two === zero) odd = odd / two;
+    if (odd >= BigInt('9007199254740992')) return false;
     if (expn >= 0) num = num * pow10n(expn); else den = pow10n(-expn);
     // a double: num / den = odd * 2^j with odd < 2^53, so the 5s of den must divide num
     var five = BigInt(5);

@@ -1463,6 +1463,53 @@ test_that("suppNumSure(): every text the browser calls sure is the double R read
   expect_gt(got$sure, 10000)
 })
 
+test_that("suppNumSure(): every sure text is also read right without long double (macOS arm64)", {
+  # the sweep above holds the rule only to the R that runs it, and CI skips node tests on macOS.
+  # This copies R_strtod as it runs where long double is double: digits gathered in double
+  # ("fused": 10 * ans + digit rounded once, as arm64 compilers write it; "plain": twice), then a
+  # power of ten built by squaring in double. The fused copy gives the two values that R printed
+  # in the macOS CI log
+  got <- run_pipeline_js(paste(c(
+    "function mac(s, fused) {",
+    "  var m = /^ *([+-]?)([0-9]*)(?:[.]([0-9]*))?(?:[eE]([+-]?[0-9]+))? *$/.exec(s);",
+    "  var frac = m[3] || '', ans = 0;",
+    "  (m[2] + frac).split('').forEach(function (c) {",
+    "    ans = fused ? Number(BigInt(ans) * BigInt(10) + BigInt(c)) : 10 * ans + Number(c); });",
+    "  var expn = Number(m[4] || 0) - frac.length, p = 10, f = 1, n = Math.min(Math.abs(expn), 308);",
+    "  for (var i = n; expn < -308 && i < -expn; i++) ans /= 10;",
+    "  for (; n; n >>= 1, p *= p) if (n & 1) f *= p;",
+    "  if (expn < 0) ans /= f; else if (ans !== 0) ans *= f;",
+    "  return m[1] === '-' ? -ans : ans;",
+    "}",
+    "var log = ['1e308', '1.0000000000000001108e308'].map(function (t) {",
+    "  return BigInt(mac(t, true)).toString().slice(0, 20); });",
+    "var seed = 1, rnd = function (k) { seed = (seed * 48271) % 2147483647; return seed % k; };",
+    "var texts = ['1735870053229900.00', '94931386043570000.00', '8442346608730.5000'];",
+    "for (var i = 0; i < 100000; i++) {",
+    "  var d = String(1 + rnd(9)), len = 1 + rnd(15);",
+    "  while (d.length < len) d += rnd(10);",
+    "  d += '0'.repeat(rnd(21 - d.length));",
+    "  var cut = rnd(d.length + 1);",
+    "  texts.push((d.slice(0, cut) || '0') + '.' + d.slice(cut) + (rnd(2) ? 'e' + (rnd(55) - 27) : ''));",
+    "}",
+    "var sure = 0, differ = 0, bad = [];",
+    "texts.forEach(function (t) {",
+    "  var same = mac(t, true) === Number(t) && mac(t, false) === Number(t);",
+    "  if (!same) differ++;",
+    "  if (P.suppNumSure(t)) { sure++; if (!same) bad.push(t); }",
+    "});",
+    "var usual = ['1', '01', '1.0', '001.50', '123456789012345', '-0.5', '1e22', '1.000000000000000'];",
+    "out = {log: log, sure: sure, differ: differ, bad: bad.slice(0, 5), nbad: bad.length,",
+    "  usual: usual.map(P.suppNumSure)};"), collapse = "\n"))
+  expect_identical(unlist(got$log), c("10000000000000006097", "10000000000000008093"))
+  # the sweep has teeth: this parser and Number() part on many texts ...
+  expect_gt(got$differ, 1000)
+  # ... but never on one called sure, which usual ID values still are
+  expect_identical(c(got$nbad, unlist(got$bad)), 0L)
+  expect_gt(got$sure, 5000)
+  expect_identical(unlist(got$usual), rep(TRUE, 8))
+})
+
 test_that("suppCheck: combine_supp needs a type for every column rules 7 and 8 read", {
   k <- fx$cs_ok
   for (miss in c("parentTypes", "suppTypes")) {
