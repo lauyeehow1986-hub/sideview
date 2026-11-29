@@ -305,3 +305,46 @@ test_that("later cut stops loudly", {
     if (nm == "dvm_cut_dup") expect_gt(nrow(res), nrow(base$x)) else expect_true(all(c("AESEV.x", "AESEV.y") %in% names(res)))
   }
 })
+
+# ---- final-review fixes ----
+
+test_that("cols from a state are cleaned: strings only, no blanks, no repeats, no keys", {
+  for (style in c("pharmaverse", "dplyr")) for (pipe in c("%>%", "|>")) {
+    res <- run_pipeline_js(sprintf("
+      const p = new P.Pipeline(); p.setStyle(%s); p.setPipe(%s);
+      p.setTables({adae: {columns: ['STUDYID', 'USUBJID', 'AETERM']},
+                   adsl: {columns: ['STUDYID', 'USUBJID', 'TRT01A', 'SEX']}});
+      p.load({style: %s, pipe: %s, steps: [{kind: 'join', type: 'left_join', table: 'adae', right: 'adsl',
+        by: [{left: 'USUBJID', right: 'USUBJID'}], cols: ['', 'TRT01A', 'TRT01A', 3, 'USUBJID', null]}]});
+      p.setJoinFacts(p.joinSig(p.steps[0]), {dup_keys_y: 0, error: false});
+      out = { cols: p.steps[0].cols, code: p.compose() };",
+      jsonlite::toJSON(style, auto_unbox = TRUE), jsonlite::toJSON(pipe, auto_unbox = TRUE),
+      jsonlite::toJSON(style, auto_unbox = TRUE), jsonlite::toJSON(pipe, auto_unbox = TRUE)))
+    expect_identical(unlist(res$cols), "TRT01A", info = paste(style, pipe))
+    expect_parses(res$code, paste(style, pipe))
+    expect_equal(lengths(regmatches(res$code, gregexpr("TRT01A", res$code, fixed = TRUE))), 1L, info = paste(style, pipe))
+  }
+})
+
+test_that("a join check reply without a usable dup_keys_y is unknown, not zero", {
+  for (facts in c("{error: false}", "{dup_keys_y: null, error: false}", "{dup_keys_y: NaN, error: false}",
+                  "{dup_keys_y: 'NA', error: false}")) {
+    res <- merged_js(sprintf("p.setJoinFacts(sig, %s);", facts), facts = FALSE,
+                     expr = "{ merged: p.mergedFor(J()), has: Object.keys(p.joinFacts).length, code: p.compose() }")
+    expect_merged(res$merged, FALSE, NULL, "pending")
+    expect_equal(res$has, 0, info = facts)
+    expect_false(grepl("admiral::", res$code, fixed = TRUE), info = facts)
+  }
+  # an error reply keeps rule 5 even without a count
+  res <- merged_js("p.setJoinFacts(sig, {error: true});", facts = FALSE)
+  expect_merged(res, FALSE, "the join check failed", 5L)
+})
+
+test_that("rule 3: a lazy SUPP table of an earlier supp step on the left chain", {
+  pre <- "tbl.suppae = { columns: ['USUBJID', 'QNAM'], lazy: 'duckdb' };
+          p.add({kind: 'supp', table: 'adae', supp: 'suppae', rdomain: 'AE', keys: [], idvars: [], qnams: []});"
+  expect_merged(merged_js(pre = pre), FALSE, "derive_vars_merged() needs data frames: suppae is a duckdb table", 3L)
+  # a disabled supp step does not count
+  pre2 <- paste(pre, "p.toggle(p.steps[p.steps.length - 1].id);")
+  expect_merged(merged_js(pre = pre2), TRUE, NULL, NULL)
+})

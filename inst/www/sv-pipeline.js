@@ -236,6 +236,15 @@
     return out;
   }
 
+  /** A list of column names cleaned: unique non-empty strings, in order, less the names in `skip`. */
+  function cleanCols(cols, skip) {
+    var out = [];
+    (cols || []).forEach(function (c) {
+      if (typeof c === 'string' && c !== '' && skip.indexOf(c) < 0 && out.indexOf(c) < 0) out.push(c);
+    });
+    return out;
+  }
+
   /**
    * The chosen right columns a join step brings in: `cols` less the right keys and the rule's y columns,
    * in stored order. null when `cols` is absent (all columns) or the join is semi or anti (they bring none).
@@ -244,7 +253,7 @@
     if (!step || step.kind !== 'join' || !Array.isArray(step.cols)) return null;
     if (step.type === 'semi_join' || step.type === 'anti_join') return null;
     var skip = rightKeys(step).concat(ruleYCols(step.rule));
-    return step.cols.filter(function (c) { return skip.indexOf(c) < 0; });
+    return cleanCols(step.cols, skip);
   }
 
   /**
@@ -565,7 +574,10 @@
     var s = clone(step);
     if (!s.id) s.id = this.newId();
     if (s.enabled === undefined) s.enabled = true;
-    if ('cols' in s && s.kind === 'join' && !Array.isArray(s.cols)) delete s.cols;
+    if ('cols' in s && s.kind === 'join') {
+      if (!Array.isArray(s.cols)) delete s.cols;
+      else s.cols = cleanCols(s.cols, rightKeys(s).concat(ruleYCols(s.rule)));
+    }
     return s;
   };
 
@@ -2586,10 +2598,7 @@
     var list = null;
     if (Array.isArray(cols)) {
       var skip = rightKeys(step).concat(ruleYCols(step.rule));
-      list = [];
-      cols.forEach(function (c) {
-        if (typeof c === 'string' && skip.indexOf(c) < 0 && list.indexOf(c) < 0) list.push(c);
-      });
+      list = cleanCols(cols, skip);
       var tr = this.tables[step.right];
       var known = tr && tr.columns ? this.columnsBefore(step.right, tr.columns) : null;
       if (known) {
@@ -2671,7 +2680,14 @@
       if (!had) return false;
       delete this.joinFacts[sig];
     } else {
-      var next = { dup_keys_y: Number(facts.dup_keys_y) || 0, error: facts.error === true };
+      var n = facts.dup_keys_y;
+      n = typeof n === 'number' ? n : (typeof n === 'string' && n.trim() !== '' ? Number(n) : NaN);
+      if (!isFinite(n)) {
+        // no usable count: unknown, as if no reply came (an error reply needs none)
+        if (facts.error !== true) return this.setJoinFacts(sig, null);
+        n = 0;
+      }
+      var next = { dup_keys_y: n, error: facts.error === true };
       if (had && JSON.stringify(this.joinFacts[sig]) === JSON.stringify(next)) return false;
       this.joinFacts[sig] = next;
     }
@@ -2751,6 +2767,7 @@
     var names = [step.table, step.right];
     (at < 0 ? [] : steps.slice(0, at)).forEach(function (x) {
       if (x.kind === 'join' && x.table === step.table && x.right) names.push(x.right);
+      if (x.kind === 'supp' && x.table === step.table && x.supp) names.push(x.supp);
     });
     for (var i = 0; i < names.length; i++) {
       var lk = this.lazyKind(names[i]);

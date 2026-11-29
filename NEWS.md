@@ -8,7 +8,7 @@ Columns picker. Checked with unit tests and the mock-DOM tests; not yet checked 
 * A join step has a **Columns** button (drawer builder, and the list view's Join form and Pipeline section). It opens a
   list of the right table's columns with a checkbox each, and **All** / **None** buttons. The join then brings in only the
   ticked columns: `dplyr::select(<right>, <keys>, <ticked columns>)` replaces the bare right table, in both code styles
-  and both pipes. Right keys and the columns of a date rule are always kept and are not listed as choices.
+  and both pipes. Right keys are always kept and are not listed; the columns a date rule uses are always kept and shown ticked and locked.
 * Ticking every column stores no list, so the join keeps bringing in every column, including one that a later data cut
   adds. With a list, a new column in the right table is not brought in; the picker shows it unticked. `None` is allowed.
 * The step line names the chosen columns (`TRT01A, TRTSDT, SEX`, or `A, B, C + 4 more`, or `no columns`). Semi and anti
