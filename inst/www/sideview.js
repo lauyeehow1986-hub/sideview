@@ -799,6 +799,8 @@ function sendToShiny(name, value) {
       throw new Error('sideview: sv-pipeline.js must be loaded before sideview.js');
     }
     this.ruleDraft = null;
+    // the join step whose Columns picker is open (one at a time, never beside the rule row)
+    this.colsOpen = null;
     // the starting style of the generated code: option (widget), data attribute (gadget), else dplyr;
     // a loaded state's own style wins over it (see applyState)
     this.initialStyle = this.options.codeStyle ||
@@ -3497,6 +3499,7 @@ function sendToShiny(name, value) {
    * card's data-lazy / data-code-ref: the gadget's server-rendered attributes or the widget's JSON.
    */
   SideviewEngine.prototype.syncTableMeta = function () {
+    var self = this;
     var meta = {};
     this.cards.forEach(function (c) {
       var d = (c.element && c.element.dataset) || {};
@@ -3504,7 +3507,10 @@ function sendToShiny(name, value) {
       meta[c.name] = {
         lazy: d.lazy || null, codeRef: d.codeRef || null,
         // R class names; setTables maps them to kinds (Date, date-time, numeric, ...) for the date-rule check
-        kinds: (vt && vt.colTypes) || {}
+        kinds: (vt && vt.colTypes) || {},
+        // the card's column order, and whether its rows are only a preview the engine cannot check against R
+        columns: self.cardColNames(c.name),
+        partial: !self.hasR() && d.rowsBasis === 'preview'
       };
     });
     this.pipeline.setTables(meta);
@@ -5275,13 +5281,150 @@ function sendToShiny(name, value) {
       (bad ? ' is-invalid' : '') + '" data-step-action="rule" aria-label="Date rule" title="Date rule" aria-expanded="' +
       (open ? 'true' : 'false') + '">' + icon('calendar') +
       (bad ? '<span class="sideview-step-rule-label is-invalid">Rule needs fixing</span>' : '') + '</button>';
+    // Columns: which right-table columns the join brings in (a semi or anti join brings none)
+    var colsBtn = '';
+    if (s.type !== 'semi_join' && s.type !== 'anti_join') {
+      var tr = p.tables[s.right];
+      var known = tr && tr.columns ? p.columnsBefore(s.right, tr.columns) : null;
+      var copen = this.colsOpen === s.id;
+      colsBtn = '<button type="button" class="sideview-step-cols' + (Array.isArray(s.cols) ? ' has-cols' : '') +
+        (copen ? ' is-open' : '') + '" data-step-action="cols" aria-label="Columns from ' + escapeHtml(s.right) +
+        '" aria-expanded="' + (copen ? 'true' : 'false') + '"' +
+        (known ? '' : ' disabled title="' + escapeHtml(s.right + ' has steps that change its columns') + '"') +
+        '>Columns</button>';
+    }
     // Strict is greyed (and keeps its flag) where the join check's arguments would not hold
     var applies = p.strictApplies(s);
     var strict = '<label class="sideview-step-strict-label"><input type="checkbox" class="sideview-step-strict"' +
       (s.strict ? ' checked' : '') +
       (applies.ok ? ' title="' + STRICT_TITLE + '"' : ' disabled title="' + escapeHtml(applies.reason) + '"') +
       ' aria-label="Strict" /> Strict</label>';
-    return '<div class="sideview-step-joinopts">' + sel + btn + strict + '</div>';
+    return '<div class="sideview-step-joinopts">' + sel + btn + colsBtn + strict + '</div>';
+  };
+
+  /**
+   * The Columns picker: a heading with the count, All / None, and one box per column the join may
+   * bring in. o = {right, table, columns, ticked: string[] | null, locked, already, idPrefix}: `columns`
+   * are the right table's non-key columns, `ticked` the chosen ones (null: all), `locked` the rule's
+   * columns (always ticked, never changeable), `already` the ones `table` has. `o.attrs` is an optional,
+   * already escaped attribute string for the root (data-step-id, data-form). Every table-derived text is
+   * escaped; the box carries its column in data-col.
+   */
+  SideviewEngine.prototype.colsPickerHtml = function (o) {
+    var cols = asArray(o.columns), locked = asArray(o.locked), already = asArray(o.already);
+    var ticked = Array.isArray(o.ticked) ? o.ticked : null;
+    var on = function (c) { return ticked === null || ticked.indexOf(c) >= 0 || locked.indexOf(c) >= 0; };
+    var k = cols.filter(on).length;
+    var hid = String(o.idPrefix || 'sideview-cols') + '-heading';
+    var html = '<div class="sideview-cols-row" role="group" aria-labelledby="' + escapeHtml(hid) + '"' +
+      (o.attrs ? ' ' + o.attrs : '') + '>' +
+      '<span class="sideview-cols-heading" id="' + escapeHtml(hid) + '">' +
+      escapeHtml('Columns from ' + o.right + ' (' + k + ' of ' + cols.length + ')') + '</span>' +
+      '<button type="button" class="sideview-cols-btn" data-cols-action="all" ' +
+      'title="Every column, including ones a later data cut adds">All</button>' +
+      '<button type="button" class="sideview-cols-btn" data-cols-action="none">None</button>' +
+      '<span class="sideview-cols-break"></span>';
+    cols.forEach(function (c) {
+      var lock = locked.indexOf(c) >= 0;
+      html += '<label class="sideview-cols-item"><input type="checkbox" class="sideview-cols-box" data-col="' +
+        escapeHtml(c) + '"' + (on(c) ? ' checked' : '') + (lock ? ' disabled' : '') + ' />' +
+        '<span class="sideview-cols-name">' + escapeHtml(c) + '</span>' +
+        (lock ? '<span class="sideview-cols-note"> (used by the date rule)</span>' : '') +
+        (already.indexOf(c) >= 0 ? '<span class="sideview-cols-note"> (already in ' + escapeHtml(o.table) + ')</span>' : '') +
+        '</label>';
+    });
+    return html + '</div>';
+  };
+
+  /** The right table's non-key columns for a join step, from its card and steps (null: not known). */
+  SideviewEngine.prototype.colsFacts = function (s) {
+    var P = global.SideviewPipeline, p = this.pipeline;
+    var tr = p.tables[s.right];
+    var known = tr && tr.columns ? p.columnsBefore(s.right, tr.columns) : null;
+    if (!known) return null;
+    var keys = (s.by || []).map(function (b) { return b.right; });
+    var locked = [];
+    if (s.rule) {
+      P.ruleSlots(s.rule.shape).forEach(function (sl) {
+        var c = s.rule[sl.slot];
+        if (sl.side === 'y' && typeof c === 'string' && c && locked.indexOf(c) < 0) locked.push(c);
+      });
+    }
+    var columns = known.filter(function (c) { return keys.indexOf(c) < 0; });
+    var before = p.knownColumnsBefore(s) || [];
+    return {
+      columns: columns,
+      locked: locked.filter(function (c) { return columns.indexOf(c) >= 0; }),
+      ticked: p.effectiveCols(s),
+      already: columns.filter(function (c) { return before.indexOf(c) >= 0; })
+    };
+  };
+
+  /** The open Columns picker of a join step ('' when it is closed or the columns are not known). */
+  SideviewEngine.prototype.colsRowHtml = function (s) {
+    if (this.colsOpen !== s.id) return '';
+    var f = this.colsFacts(s);
+    if (!f) return '';
+    return this.colsPickerHtml({
+      right: s.right, table: s.table, columns: f.columns, ticked: f.ticked, locked: f.locked,
+      already: f.already, idPrefix: 'sideview-cols-' + s.id, attrs: 'data-step-id="' + escapeHtml(s.id) + '"'
+    });
+  };
+
+  /** Open the Columns picker of a join step, or close it when it is open (the rule row closes). */
+  SideviewEngine.prototype.toggleColsRow = function (id) {
+    var step = this.pipeline.find(id);
+    if (!step || step.kind !== 'join') return;
+    if (this.colsOpen === id) {
+      this.colsOpen = null;
+      this.renderPipeline();
+      this.focusRuleControl(id, '.sideview-step-cols');
+      return;
+    }
+    this.colsOpen = id;
+    this.ruleDraft = null;
+    this.renderPipeline();
+    this.focusRuleControl(id, '.sideview-cols-box');
+  };
+
+  /** Tick or untick one column (one undo step), then put the focus back on its box. */
+  SideviewEngine.prototype.setColsBox = function (id, col, on) {
+    var s = this.pipeline.find(id), f = s ? this.colsFacts(s) : null;
+    if (!f) return;
+    var now = f.ticked === null ? f.columns.slice() : f.ticked.slice();
+    var at = now.indexOf(col);
+    if (on && at < 0) now.push(col); else if (!on && at >= 0) now.splice(at, 1);
+    this.pipeline.setJoinCols(id, now);
+    this.focusColsBox(id, col);
+  };
+
+  /** All (every column, now and on later data cuts) or None (only the rule's columns). */
+  SideviewEngine.prototype.setColsAll = function (id, all) {
+    var s = this.pipeline.find(id);
+    if (!s || s.kind !== 'join') return;
+    this.pipeline.setJoinCols(id, all ? null : []);
+    this.focusColsBtn(id, all ? 'all' : 'none');
+  };
+
+  SideviewEngine.prototype.colsRoot = function (id) {
+    var li = this.container.querySelector('.sideview-step[data-step-id="' + cssEscape(id) + '"]');
+    return li && li.querySelector('.sideview-cols-row');
+  };
+
+  SideviewEngine.prototype.focusColsBox = function (id, col) {
+    var root = this.colsRoot(id);
+    var boxes = root ? root.querySelectorAll('.sideview-cols-box') : [];
+    for (var i = 0; i < boxes.length; i++) {
+      if (boxes[i].dataset.col === col && boxes[i].focus) { boxes[i].focus(); return; }
+    }
+  };
+
+  SideviewEngine.prototype.focusColsBtn = function (id, which) {
+    var root = this.colsRoot(id);
+    var btns = root ? root.querySelectorAll('.sideview-cols-btn') : [];
+    for (var i = 0; i < btns.length; i++) {
+      if (btns[i].dataset.colsAction === which && btns[i].focus) { btns[i].focus(); return; }
+    }
   };
 
   /** The columns a rule slot may pick: date, date-time or number, and the same kind as the left pick. */
@@ -5438,6 +5581,7 @@ function sendToShiny(name, value) {
     if (!step || step.kind !== 'join') return;
     if (this.ruleDraft && this.ruleDraft.stepId === id) { this.closeRuleRow(); return; }
     var rule = step.rule ? JSON.parse(JSON.stringify(step.rule)) : { shape: 'none' };
+    this.colsOpen = null;
     this.ruleDraft = { stepId: id, rule: rule };
     this.renderPipeline();
     this.focusRuleControl(id, '.sideview-rule-shape');
@@ -5522,6 +5666,11 @@ function sendToShiny(name, value) {
 
     // an open rule row belongs to a step that still exists
     if (this.ruleDraft && !p.find(this.ruleDraft.stepId)) this.ruleDraft = null;
+    // an open Columns picker belongs to a join step that still brings columns
+    if (this.colsOpen) {
+      var cstep = p.find(this.colsOpen);
+      if (!cstep || cstep.kind !== 'join' || cstep.type === 'semi_join' || cstep.type === 'anti_join') this.colsOpen = null;
+    }
     var n = p.steps.length;
     this.noteNewJoins();
     var list = this.container.querySelector('.sideview-step-list');
@@ -5536,6 +5685,7 @@ function sendToShiny(name, value) {
           var title = s.kind === 'custom' ? String(s.code || '').split('\n')[0] : label;
           var join = '';
           var ruleRow = '';
+          var colsRow = '';
           var diag = '';
           if (s.kind === 'derive') {
             // a derived table: no enable toggle (the card is there or it is not); not live: what it waits for
@@ -5555,13 +5705,17 @@ function sendToShiny(name, value) {
           if (s.kind === 'join') {
             join = self.joinOptionsHtml(s);
             ruleRow = self.ruleRowHtml(s);
+            colsRow = self.colsRowHtml(s);
             diag = self.joinDiagLine(s);
+            // the style's note needs the join check's facts, which the line above may just have stored
+            var styleNote = self.joinStyleNote(s);
+            if (styleNote) { label += styleNote; title += styleNote; }
           } else if (s.kind === 'supp') {
             diag = self.suppDiagLine(s);
             if (diag) title = self.suppLineText(s);
           }
           return '<li class="sideview-step' + (on ? '' : ' is-disabled') + (diag ? ' has-diag' : '') +
-            (s.kind === 'join' ? ' is-join' : '') + (ruleRow ? ' has-rule-row' : '') +
+            (s.kind === 'join' ? ' is-join' : '') + (ruleRow ? ' has-rule-row' : '') + (colsRow ? ' has-cols-row' : '') +
             '" data-step-id="' + escapeHtml(s.id) + '" id="' + escapeHtml(self.stepElId(s)) + '" tabindex="-1">' +
             '<input type="checkbox" class="sideview-step-toggle"' + (on ? ' checked' : '') +
             ' aria-label="Include step ' + (i + 1) + '" />' +
@@ -5573,7 +5727,7 @@ function sendToShiny(name, value) {
             '<button type="button" class="sideview-icon-btn" data-step-action="down" aria-label="Move step down"' +
             (i === n - 1 ? ' disabled' : '') + '>' + icon('chevronDown') + '</button>' +
             '<button type="button" class="sideview-icon-btn" data-step-action="delete" aria-label="Delete step">' +
-            icon('trash') + '</button>' + ruleRow + diag + '</li>';
+            icon('trash') + '</button>' + ruleRow + colsRow + diag + '</li>';
         }).join('');
       }
       this.syncRuleRows();
@@ -5634,6 +5788,7 @@ function sendToShiny(name, value) {
     d.id = sig;
     // stored first: setJoinCheck re-renders the pipeline, which reads this cache
     this.joinDiag[sig] = d;
+    this.pipeline.setJoinFacts(sig, d.error ? { dup_keys_y: 0, error: true } : { dup_keys_y: d.dup_keys_y, error: false });
     this.pipeline.setJoinCheck(sig, d.error ? null : d.strict_args || null);
     this.announceJoinDiag(d, s);
     return d;
@@ -5646,6 +5801,7 @@ function sendToShiny(name, value) {
     if (attempt >= 40 || !this.container.isConnected) {
       delete this.joinDiagPending[req.id];
       this.joinDiag[req.id] = { id: req.id, error: 'The R session did not answer.' };
+      this.pipeline.setJoinFacts(req.id, { dup_keys_y: 0, error: true });
       this.renderPipeline();
       return;
     }
@@ -5698,6 +5854,7 @@ function sendToShiny(name, value) {
     // the message, no counts, and nothing for Strict to use
     if (data.error) {
       this.joinDiag[data.id] = { id: data.id, error: String(data.error) };
+      this.pipeline.setJoinFacts(data.id, { dup_keys_y: 0, error: true });
       this.pipeline.setJoinCheck(data.id, null);
       this.renderPipeline();
       this.renderJoinCheck();
@@ -5708,6 +5865,7 @@ function sendToShiny(name, value) {
       data[k] = asArray(data[k]);
     });
     this.joinDiag[data.id] = data;
+    this.pipeline.setJoinFacts(data.id, { dup_keys_y: data.dup_keys_y, error: false });
     this.pipeline.setJoinCheck(data.id, data.strict_args || null);
     var step = this.pipeline.steps.filter(function (s) { return s.kind === 'join'; })
       .filter(function (s) { return this.joinDiagSig(s) === data.id; }, this)[0];
@@ -5855,11 +6013,35 @@ function sendToShiny(name, value) {
       '</tbody></table>',
       rowUnknown ? '<p class="sideview-joincheck-note">Unknown for right and full joins with a nearest match</p>' : '',
       '<p class="sideview-joincheck-strict">' + esc(this.strictLine(d, s)) + '</p>',
+      this.mergedLine(s) ? '<p class="sideview-joincheck-merged">' + esc(this.mergedLine(s)) + '</p>' : '',
       d.unmatched_x.length ? '<p>Not in ' + esc(s.right) + ': ' + keys(d.unmatched_x) + '</p>' : '',
       d.unmatched_y.length ? '<p>Not in ' + esc(s.table) + ': ' + keys(d.unmatched_y) + '</p>' : '',
       hints.length ? '<p>Possible fixes:</p>' + list(hints, 'sideview-joincheck-hints') : ''
     ];
     box.innerHTML = html.join('');
+  };
+
+  /**
+   * The style's note on a join's step line: ` · derive_vars_merged()`, ` · dplyr: <reason>` or, when R
+   * says admiral is too old or missing, ` · needs admiral 1.1.0 or later to run`. '' in the dplyr style
+   * and while the join check is pending. Only an explicit false from R says admiral is missing.
+   */
+  SideviewEngine.prototype.joinStyleNote = function (s) {
+    if (this.pipeline.style !== 'pharmaverse') return '';
+    var m = this.pipeline.mergedFor(s);
+    if (m.ok) {
+      var d = this.joinDiag[this.joinDiagSig(s)];
+      return d && d.admiral_installed === false ? ' · needs admiral 1.1.0 or later to run' : ' · derive_vars_merged()';
+    }
+    return m.reason ? ' · dplyr: ' + m.reason : '';
+  };
+
+  /** The join check panel's derive_vars_merged() line (pharmaverse style, a join it may apply to); '' otherwise. */
+  SideviewEngine.prototype.mergedLine = function (s) {
+    if (this.pipeline.style !== 'pharmaverse') return '';
+    var m = this.pipeline.mergedFor(s);
+    if (m.rule === 'type' || m.rule === 'pending' || m.rule === 'style') return '';
+    return 'derive_vars_merged(): ' + (m.ok ? 'yes' : 'no, ' + m.reason);
   };
 
   /** What Strict would write for the step's join type, or why it would write less (or nothing). */
@@ -8243,6 +8425,13 @@ function sendToShiny(name, value) {
       }
       var suppRefresh = e.target.closest('[data-supp-refresh]');
       if (suppRefresh) { self.refreshSuppStep(suppRefresh.dataset.suppRefresh); return; }
+      var colsBtn = e.target.closest('[data-cols-action]');
+      if (colsBtn) {
+        var colsRoot = colsBtn.closest('.sideview-cols-row');
+        var colsId = colsRoot && colsRoot.dataset ? colsRoot.dataset.stepId : null;
+        if (colsId) self.setColsAll(colsId, colsBtn.dataset.colsAction === 'all');
+        return;
+      }
       var stepBtn = e.target.closest('[data-step-action]');
       if (stepBtn) {
         var li = stepBtn.closest('[data-step-id]');
@@ -8255,6 +8444,7 @@ function sendToShiny(name, value) {
         else if (id && act === 'supp-diag') self.showSuppCheck(id);
         else if (id && act === 'supp-refresh') self.refreshSuppStep(id);
         else if (id && act === 'rule') self.toggleRuleRow(id);
+        else if (id && act === 'cols') self.toggleColsRow(id);
         return;
       }
       var bBtn = e.target.closest('[data-builder-action]');
@@ -8290,6 +8480,12 @@ function sendToShiny(name, value) {
       if (!t || !t.classList) return;
       var li = t.closest ? t.closest('[data-step-id]') : null;
       if (self.onRuleControl(t)) return;
+      if (t.classList.contains('sideview-cols-box')) {
+        var boxRoot = t.closest ? t.closest('.sideview-cols-row') : null;
+        var boxId = boxRoot && boxRoot.dataset ? boxRoot.dataset.stepId : null;
+        if (boxId) self.setColsBox(boxId, t.dataset.col, !!t.checked);
+        return;
+      }
       if (t.classList.contains('sideview-step-strict') && li) {
         self.pipeline.setJoinStrict(li.dataset.stepId, !!t.checked);
       } else if (t.classList.contains('sideview-step-toggle') && li) {
