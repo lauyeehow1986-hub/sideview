@@ -212,6 +212,23 @@
     return out;
   }
 
+  /**
+   * The admiral form of a left join, as one chain element: derive_vars_merged() with the right table
+   * as dataset_add, the key pairs as by_vars, the chosen columns (ctx.cols) as new_vars and Strict's
+   * relationship, if any (ctx.strict). Every name goes through ident().
+   */
+  function admiralMerged(step, rightRef, ctx) {
+    var by = step.by.map(function (p) {
+      return p.left === p.right ? ident(p.left) : ident(p.left) + ' = ' + ident(p.right);
+    });
+    var args = ['dataset_add = ' + rightRef, 'by_vars = admiral::exprs(' + by.join(', ') + ')'];
+    if (ctx.cols) args.push('new_vars = admiral::exprs(' + ctx.cols.map(ident).join(', ') + ')');
+    if (ctx.strict && typeof ctx.strict.relationship === 'string') {
+      args.push('relationship = ' + str(ctx.strict.relationship));
+    }
+    return 'admiral::derive_vars_merged(\n    ' + args.join(',\n    ') + '\n  )';
+  }
+
   /** The right keys of a join step, in order, without repeats. */
   function rightKeys(step) {
     var out = [];
@@ -1742,6 +1759,12 @@
             var jt = JOIN_TYPES.indexOf(s.type) >= 0 ? s.type : 'left_join';
             var sa = chk && Object.prototype.hasOwnProperty.call(chk, jt) ? chk[jt] : null;
             if (sa && typeof sa.relationship === 'string') ctx.strict = sa;
+          }
+          // The pharmaverse style writes derive_vars_merged() where the checks say it gives the
+          // same result as the left join (mergedFor); the chosen columns become new_vars.
+          if (s.by && s.by.length && self.mergedFor(s).ok) {
+            lines.push(admiralMerged(s, rightRef, ctx));
+            return;
           }
           lines = lines.concat(verbs(s, function () { return rightRef; }, ctx));
           return;

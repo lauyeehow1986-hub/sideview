@@ -222,3 +222,86 @@ test_that("setJoinFacts emits once per change, and clearJoinChecks empties both 
   expect_identical(c(res$cleared, res$again, res$gone), c(TRUE, FALSE, FALSE))
   expect_equal(unlist(res$maps), c(0, 0))
 })
+
+# ---- the admiral form in compose(), proven against admiral ----
+
+dvm_eligible <- c("dvm_base", "dvm_subset", "dvm_none", "dvm_nonsyn", "dvm_renamed", "dvm_fct",
+                  "dvm_tbl", "dvm_strict_rel")
+
+test_that("admiral call layout", {
+  fx <- sv_dvm_fixtures()
+  sub <- dvm_compose(fx$dvm_subset, "pharmaverse")
+  expect_true(grepl(paste0("admiral::derive_vars_merged(\n    dataset_add = adsl,\n",
+                           "    by_vars = admiral::exprs(STUDYID, USUBJID),\n",
+                           "    new_vars = admiral::exprs(TRT01A, TRTSDT)\n  )"), sub, fixed = TRUE))
+  expect_false(grepl("left_join", sub, fixed = TRUE))
+  expect_false(grepl("new_vars", dvm_compose(fx$dvm_base, "pharmaverse"), fixed = TRUE))
+  expect_true(grepl("new_vars = admiral::exprs()", dvm_compose(fx$dvm_none, "pharmaverse"), fixed = TRUE))
+  expect_true(grepl("admiral::exprs(STUDYID, USUBJID = SUBJ)", dvm_compose(fx$dvm_renamed, "pharmaverse"), fixed = TRUE))
+  expect_true(grepl("`TRT 01P`", dvm_compose(fx$dvm_nonsyn, "pharmaverse"), fixed = TRUE))
+  expect_true(grepl(",\n    relationship = \"many-to-one\"\n  )", dvm_compose(fx$dvm_strict_rel, "pharmaverse"), fixed = TRUE))
+  for (nm in dvm_eligible) for (pipe in c("%>%", "|>")) {
+    code <- dvm_compose(fx[[nm]], "pharmaverse", pipe)
+    expect_true(grepl("admiral::derive_vars_merged(", code, fixed = TRUE), info = nm)
+    expect_parses(code, paste(nm, pipe))
+  }
+})
+
+test_that("dplyr style is unchanged", {
+  fx <- sv_dvm_fixtures()
+  for (nm in names(fx)) for (pipe in c("%>%", "|>")) {
+    code <- dvm_compose(fx[[nm]], "dplyr", pipe)
+    expect_identical(code, dvm_compose(fx[[nm]], NULL, pipe), info = nm)
+    expect_false(grepl("admiral::", code, fixed = TRUE), info = nm)
+  }
+})
+
+test_that("pharmaverse equals dplyr on every eligible fixture", {
+  skip_if_not_installed("admiral", "1.1.0")
+  skip_if_not_installed("dplyr")
+  fx <- sv_dvm_fixtures()
+  for (nm in dvm_eligible) for (pipe in c("%>%", "|>")) {
+    f <- fx[[nm]]
+    pharma <- dvm_compose(f, "pharmaverse", pipe)
+    expect_true(grepl("admiral::derive_vars_merged(", pharma, fixed = TRUE), info = nm)
+    expect_true(dvm_same(dvm_run(pharma, f), dvm_run(dvm_compose(f, "dplyr", pipe), f)), info = paste(nm, pipe))
+  }
+})
+
+test_that("admiral stops where the rules say no", {
+  skip_if_not_installed("admiral", "1.1.0")
+  fx <- sv_dvm_fixtures()
+  rules <- c(dvm_clash = 7L, dvm_dup = 6L, dvm_dup_na = 6L)
+  for (nm in names(rules)) {
+    f <- fx[[nm]]
+    code <- dvm_compose(f, "pharmaverse")
+    expect_false(grepl("admiral::", code, fixed = TRUE), info = nm)
+    why <- run_pipeline_js(sprintf("
+      const p = new P.Pipeline(); p.setStyle('pharmaverse');
+      p.setTables({adae: {columns: %s}, adsl: {columns: %s}});
+      p.addJoinKeys('adae', 'adsl', [{left: 'STUDYID', right: 'STUDYID'}, {left: 'USUBJID', right: 'USUBJID'}], 'left_join');
+      p.setJoinFacts(p.joinSig(p.steps[0]), {dup_keys_y: %d, error: false});
+      out = p.mergedFor(p.steps[0]);", jsonlite::toJSON(as.list(names(f$x)), auto_unbox = TRUE), jsonlite::toJSON(as.list(names(f$y)), auto_unbox = TRUE),
+      if (nm == "dvm_clash") 0L else 1L))
+    expect_equal(why$rule, rules[[nm]], info = nm)
+    expect_error(suppressMessages(dvm_run(
+      "adae %>% admiral::derive_vars_merged(dataset_add = adsl, by_vars = admiral::exprs(STUDYID, USUBJID))", f)),
+      info = nm)
+  }
+})
+
+test_that("later cut stops loudly", {
+  skip_if_not_installed("admiral", "1.1.0")
+  fx <- sv_dvm_fixtures()
+  base <- fx$dvm_base
+  code <- dvm_compose(base, "pharmaverse")
+  expect_true(grepl("admiral::derive_vars_merged(", code, fixed = TRUE))
+  dplyr_code <- dvm_compose(base, "dplyr")
+  for (nm in c("dvm_cut_dup", "dvm_cut_clash")) {
+    cut <- fx[[nm]]$y
+    expect_error(suppressMessages(dvm_run(code, base, adsl = cut)), info = nm)
+    # the dplyr code does not stop on the same cut: it carries on (rows or columns differ)
+    expect_no_error(res <- suppressWarnings(suppressMessages(dvm_run(dplyr_code, base, adsl = cut))))
+    if (nm == "dvm_cut_dup") expect_gt(nrow(res), nrow(base$x)) else expect_true(all(c("AESEV.x", "AESEV.y") %in% names(res)))
+  }
+})
