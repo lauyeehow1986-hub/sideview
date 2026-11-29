@@ -1,7 +1,7 @@
 # sideview 0.12.0 (development)
 
 Pharmaverse code (E2): an eligible left join can be written with `admiral::derive_vars_merged()`, and a join step has a
-Columns picker. Checked with unit tests and the mock-DOM tests; not yet checked by hand in RStudio.
+Columns picker. Checked with unit tests, the mock-DOM tests, real-browser tests and by hand in RStudio.
 
 ## Columns picker on join steps
 
