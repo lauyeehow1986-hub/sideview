@@ -1042,6 +1042,43 @@ function sendToShiny(name, value) {
     }
   }
 
+  // The pre-clipboard-API way: select a throwaway field and run the copy command.
+  // It works in a frame that has no clipboard-write permission. The field goes in
+  // `host` so that it stays inside any dialog or fullscreen element.
+  function copyBySelection(text, host) {
+    var previous = document.activeElement;
+    var field = document.createElement('textarea');
+    field.className = 'sideview-copy-buffer';
+    field.value = text;
+    field.setAttribute('readonly', '');
+    field.setAttribute('aria-hidden', 'true');
+    field.setAttribute('tabindex', '-1');
+    host.appendChild(field);
+    var ok = false;
+    try {
+      field.focus({ preventScroll: true });
+      field.select();
+      ok = document.execCommand('copy') === true;
+    } catch (err) {
+      ok = false;
+    }
+    host.removeChild(field);
+    if (previous && previous.focus) previous.focus({ preventScroll: true });
+    return ok;
+  }
+
+  // Resolves to true only if the text was copied. writeText() is refused in some
+  // viewer frames, so any failure falls back to copyBySelection().
+  function copyText(text, host) {
+    function fallback() { return copyBySelection(text, host); }
+    if (!(navigator.clipboard && navigator.clipboard.writeText)) return Promise.resolve(fallback());
+    try {
+      return navigator.clipboard.writeText(text).then(function () { return true; }, fallback);
+    } catch (err) {
+      return Promise.resolve(fallback());
+    }
+  }
+
   // Shown in the code panel when there is nothing to run. It is display text
   // only and must never become the generated code.
   var CODE_PLACEHOLDER = '# Connect two columns to generate pipeline code';
@@ -2676,17 +2713,23 @@ function sendToShiny(name, value) {
       } else if (action === 'gadget-cancel') {
         self.send('sideview_cancel', { at: Date.now() });
       } else if (action === 'copy-code') {
-        if (navigator.clipboard && self.generatedCode) {
-          navigator.clipboard.writeText(self.generatedCode);
-          self.announce('Code copied.');
-          btn.textContent = 'Copied!';
-          setTimeout(function () { btn.textContent = 'Copy'; }, 1500);
-          if (self.shouldAutoClear()) {
-            self.clearOperations(true);
-            self.showToast('Code copied to clipboard and operations cleared!', 'success', null, { silent: true });
-          } else {
-            self.showToast('Code copied to clipboard! (Click Clear to reset)', 'info', null, { silent: true });
-          }
+        if (self.generatedCode) {
+          copyText(self.generatedCode, btn.parentNode).then(function (copied) {
+            if (!copied) {
+              // Nothing is cleared: the code is still needed.
+              self.showToast('Copy failed. Select the code and press Ctrl+C. Nothing was cleared.', 'error');
+              return;
+            }
+            self.announce('Code copied.');
+            btn.textContent = 'Copied!';
+            setTimeout(function () { btn.textContent = 'Copy'; }, 1500);
+            if (self.shouldAutoClear()) {
+              self.clearOperations(true);
+              self.showToast('Code copied to clipboard and operations cleared!', 'success', null, { silent: true });
+            } else {
+              self.showToast('Code copied to clipboard! (Click Clear to reset)', 'info', null, { silent: true });
+            }
+          });
         }
       } else if (action === 'pipeline-undo') {
         self.undoPipeline();
