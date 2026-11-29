@@ -85,6 +85,9 @@ class MockElement {
     return parseFloat(this.style.height) || (this.classList.contains('sideview-card') ? 240 : 30);
   }
 
+  get firstChild() { return this.children.length ? this.children[0] : null; }
+  get lastChild() { return this.children.length ? this.children[this.children.length - 1] : null; }
+
   get nextSibling() {
     if (!this.parentElement) return null;
     const idx = this.parentElement.children.indexOf(this);
@@ -2367,6 +2370,121 @@ function runAllScenarios() {
     s17_odd.heading() === 'Columns from adsl (1 of 2)';
   s17_odd.engine.destroy();
   results.scenario17 = s17_r;
+
+  // ---- scenario 18: the Columns picker in the list view (Task 6) ----
+  const s18_r = {};
+  // the mock focus() does nothing: record it, so focus can be checked (put back after the scenario)
+  const s18_focus = MockElement.prototype.focus;
+  MockElement.prototype.focus = function () { document.activeElement = this; };
+  eval(fs.readFileSync(path.join(path.dirname(sideviewPath), 'sv-listview.js'), 'utf8'));
+  const s18_make = function (cards) {
+    const a = s16_make(cards);
+    a.engine.syncTableMeta();
+    a.engine.setView('list');
+    a.lv = a.engine.listView;
+    a.form = function () { return a.lv.join.form; };
+    a.picker = function () { return a.form().querySelector('.sideview-cols-row'); };
+    a.heading = function () { const r = a.picker(); return r ? r.querySelector('.sideview-cols-heading').textContent : null; };
+    a.boxes = function () { const r = a.picker(); return r ? r.querySelectorAll('.sideview-cols-box') : []; };
+    a.box = function (col) { return a.boxes().filter(function (b) { return s17_un(b.dataset.col) === col; })[0]; };
+    a.setSel = function (sel, v) { sel.value = v; s16_fire(sel, 'change'); };
+    a.fill = function (left, right, type) {
+      const j = a.lv.join;
+      a.setSel(j.shape, 'none');
+      a.setSel(j.left, left);
+      a.setSel(j.right, right);
+      a.setSel(j.pairs[0].pair.left, 'USUBJID');
+      a.setSel(j.pairs[0].pair.right, 'USUBJID');
+      if (type) a.setSel(j.type, type);
+    };
+    a.toggle = function (col, on) { const b = a.box(col); b.checked = on; s16_fire(b, 'change'); };
+    a.add = function () { a.lv.join.check.click(); a.lv.join.add.click(); };
+    a.step = function () { return a.engine.pipeline.steps.filter(function (s) { return s.kind === 'join'; })[0]; };
+    a.btn = function (which) {
+      return a.picker().querySelectorAll('.sideview-cols-btn').filter(function (b) { return b.dataset.colsAction === which; })[0];
+    };
+    return a;
+  };
+  const s18_a = s18_make([s17_adae(s17_adaeFull), s17_adsl()]);
+  s18_r.no_picker_before_right_table = !s18_a.picker();
+  s18_a.fill('adae', 'adsl');
+  s18_r.picker_when_right_chosen = !!s18_a.picker() && s18_a.heading() === 'Columns from adsl (5 of 5)' &&
+    s18_a.picker().getAttribute('data-form') === 'join' &&
+    s18_a.boxes().map(function (b) { return s17_un(b.dataset.col); }).join() === 'AGE,SEX,RACE,TRT01A,TRTSDT';
+  s18_r.picker_between_rule_and_check = (function () {
+    const kids = s18_a.form().children.map(function (c) { return c.className; });
+    const at = function (re) { return kids.findIndex(function (c) { return re.test(c); }); };
+    return at(/sideview-lv-colsbox/) > at(/sideview-lv-rulebox/) && at(/sideview-lv-colsbox/) < at(/sideview-lv-actions/);
+  })();
+  s18_r.already_mark = s18_a.box('AGE').parentElement.textContent.indexOf('(already in adae)') >= 0;
+  s18_a.toggle('SEX', false);
+  s18_r.focus_stays_on_box = !!document.activeElement && document.activeElement.dataset.col === 'SEX';
+  s18_r.untick_updates_heading = s18_a.heading() === 'Columns from adsl (4 of 5)' && !s18_a.box('SEX').hasAttribute('checked');
+  s18_r.read_join_cols = JSON.stringify(s18_a.lv.readJoin().cols) === JSON.stringify(['AGE', 'RACE', 'TRT01A', 'TRTSDT']);
+  // changing the right table resets the choice
+  s18_a.setSel(s18_a.lv.join.right, 'adae');
+  s18_r.reset_on_right_change = s18_a.lv.readJoin().cols === null;
+  s18_a.setSel(s18_a.lv.join.right, 'adsl');
+  s18_a.fill('adae', 'adsl');
+  s18_r.back_to_all = s18_a.heading() === 'Columns from adsl (5 of 5)' && s18_a.lv.readJoin().cols === null;
+  // Add join step with SEX unticked
+  s18_a.toggle('SEX', false);
+  s18_a.add();
+  s18_r.add_sets_cols = !!s18_a.step() && JSON.stringify(s18_a.step().cols) === JSON.stringify(['AGE', 'RACE', 'TRT01A', 'TRTSDT']);
+  s18_r.code_drops_sex = s18_a.engine.pipeline.compose().indexOf('SEX') < 0 &&
+    s18_a.engine.pipeline.compose().indexOf('dplyr::select(adsl') >= 0;
+  // adding again on the same pair with every box ticked removes cols
+  s18_a.btn('all').click();
+  s18_r.all_button_resets = s18_a.lv.readJoin().cols === null && s18_a.heading() === 'Columns from adsl (5 of 5)';
+  s18_a.add();
+  s18_r.add_again_removes_cols = s18_a.engine.pipeline.steps.filter(function (s) { return s.kind === 'join'; }).length === 1 &&
+    s18_a.step().cols === undefined;
+  // None keeps no optional column
+  s18_a.btn('none').click();
+  s18_r.none_button = JSON.stringify(s18_a.lv.readJoin().cols) === '[]' && s18_a.heading() === 'Columns from adsl (0 of 5)';
+  // semi and anti joins bring no columns: no picker, no cols
+  s18_a.setSel(s18_a.lv.join.type, 'semi_join');
+  s18_r.no_picker_for_semi = !s18_a.picker() && s18_a.lv.readJoin().cols === null;
+  s18_a.setSel(s18_a.lv.join.type, 'left_join');
+  s18_r.picker_back_for_left = !!s18_a.picker();
+
+  // the Pipeline section's picker edits the step like the drawer's
+  const s18_stepSel = '.sideview-step[data-step-id="' + s18_a.step().id + '"]';
+  s18_a.el.querySelector(s18_stepSel + ' .sideview-step-cols').click();
+  const s18_proot = s18_a.el.querySelector(s18_stepSel + ' .sideview-cols-row');
+  s18_r.pipeline_picker_opens = !!s18_proot && s18_proot.dataset.stepId === s18_a.step().id && s18_a.engine.view === 'list';
+  const s18_pb = s18_proot.querySelectorAll('.sideview-cols-box').filter(function (b) { return s17_un(b.dataset.col) === 'AGE'; })[0];
+  s18_pb.checked = false;
+  s16_fire(s18_pb, 'change');
+  s18_r.pipeline_picker_edits_step = JSON.stringify(s18_a.step().cols) === JSON.stringify(['SEX', 'RACE', 'TRT01A', 'TRTSDT']);
+
+  // keyboard: every box is a real checkbox in the tab order
+  const s18_boxes = s18_a.el.querySelectorAll(s18_stepSel + ' .sideview-cols-box');
+  s18_r.boxes_in_tab_order = s18_boxes.length === 5 && s18_boxes.every(function (b) {
+    return b.getAttribute('type') === 'checkbox' && b.getAttribute('tabindex') !== '-1';
+  });
+  s18_a.engine.destroy();
+
+  // Task 5 finding 2: opening the picker focuses the first enabled box, not a locked rule column
+  const s18_lock = s17_make([s17_adae(s17_adaeFull), s17_adsl()]);
+  s18_lock.engine.pipeline.setJoinRule(s18_lock.step.id, { shape: 'before', xCol: 'AESTDT', yCol: 'AGE', inclusive: true });
+  s18_lock.btn().click();
+  s18_r.lock_fixture_has_disabled_box = s18_lock.boxes().filter(function (b) { return b.hasAttribute('disabled'); }).length >= 1;
+  s18_r.focus_first_enabled_box = !!document.activeElement && !!document.activeElement.classList &&
+    document.activeElement.classList.contains('sideview-cols-box') && !document.activeElement.hasAttribute('disabled');
+  s18_lock.engine.destroy();
+
+  // Task 5 finding 1: a card with no ports and no virtual table has unknown columns, not none
+  const s18_unk = s16_make([s17_adae(s17_adaeFull), s17_adsl()]);
+  const s18_adslEl = s18_unk.engine.cardElByName('adsl');
+  s18_adslEl._virtualTable = null;
+  s18_adslEl.querySelectorAll('.sideview-col-port').forEach(function (p) { p.remove(); });
+  s18_r.card_without_ports_is_unknown = s18_unk.engine.cardColNames('adsl') === null;
+  s18_unk.engine.syncTableMeta();
+  s18_r.unknown_not_recorded_empty = !(s18_unk.engine.pipeline.tables.adsl && Array.isArray(s18_unk.engine.pipeline.tables.adsl.columns));
+  s18_unk.engine.destroy();
+  MockElement.prototype.focus = s18_focus;
+  results.scenario18 = s18_r;
 
   // snapshots wait for the debounce, so they finish after the synchronous scenarios
   results.__later = function () {

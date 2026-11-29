@@ -749,6 +749,13 @@
     form.appendChild(opts);
     j.ruleBox = el('div', 'sideview-lv-rulebox');
     form.appendChild(j.ruleBox);
+    // the Columns picker (null = every column of the right table; an array = exactly these)
+    j.cols = null;
+    j.colsRight = '';
+    j.colsKey = null;
+    j.colsShown = false;
+    j.colsHost = el('div', 'sideview-lv-colsbox');
+    form.appendChild(j.colsHost);
     var acts = el('div', 'sideview-lv-actions');
     j.check = button('Check join', 'check-join');
     j.add = button('Add join step', 'add-join');
@@ -766,6 +773,7 @@
     j.add.addEventListener('click', function () { self.onJoinAdd(); });
     form.addEventListener('change', function (e) { self.onJoinChange(e); });
     form.addEventListener('input', function () { self.onJoinForm(); });
+    form.addEventListener('click', function (e) { self.onColsClick(e); });
     this.addPairRow();
     this.syncJoin();
   };
@@ -877,7 +885,98 @@
     }
   };
 
-  /** The form as a step-like object ({table, right, by, type, rule}); rule keys follow the pipeline's own. */
+  /**
+   * What the form's Columns picker shows: {columns, locked, already} or null when the form brings none
+   * (no right table, a semi or anti join, or a right table whose columns are not known).
+   */
+  ListView.prototype.colsFormFacts = function () {
+    var P = global.SideviewPipeline;
+    var p = this.engine.pipeline;
+    var f = this.readJoin();
+    if (!f.right || f.type === 'semi_join' || f.type === 'anti_join') return null;
+    var rc = this.colsOf(f.right);
+    var known = rc.length ? p.columnsBefore(f.right, rc) : null;
+    if (!known) return null;
+    var keys = f.by.map(function (b) { return b.right; });
+    var columns = known.filter(function (c) { return keys.indexOf(c) < 0; });
+    var locked = [];
+    if (f.rule) {
+      P.ruleSlots(f.rule.shape).forEach(function (sl) {
+        var c = f.rule[sl.slot];
+        if (sl.side === 'y' && typeof c === 'string' && c && columns.indexOf(c) >= 0 && locked.indexOf(c) < 0) locked.push(c);
+      });
+    }
+    var lc = f.table ? this.colsOf(f.table) : [];
+    var before = (lc.length && p.columnsBefore(f.table, lc)) || lc;
+    return { columns: columns, locked: locked, already: columns.filter(function (c) { return before.indexOf(c) >= 0; }) };
+  };
+
+  /**
+   * Draw the picker for the form as it is now (a table change resets the choice). The engine's builder
+   * escapes every table-derived text. force: draw again even when nothing changed (a box was toggled).
+   */
+  ListView.prototype.syncCols = function (force) {
+    var j = this.join;
+    if (!j || !j.colsHost) return;
+    var right = j.right.value;
+    if (j.colsRight !== right) { j.colsRight = right; j.cols = null; j.colsKey = null; }
+    var facts = this.colsFormFacts();
+    if (!facts) {
+      if (j.colsShown || j.colsKey !== null) {
+        j.colsHost.innerHTML = '';
+        j.colsKey = null;
+      }
+      j.colsShown = false;
+      return;
+    }
+    var f = this.readJoin();
+    var ticked = Array.isArray(j.cols) ? j.cols : null;
+    var key = JSON.stringify([right, f.table, facts.columns, facts.locked, facts.already, ticked]);
+    j.colsShown = true;
+    if (!force && j.colsKey === key) return;
+    j.colsKey = key;
+    j.colsHost.innerHTML = this.engine.colsPickerHtml({
+      right: right, table: f.table || 'the left table', columns: facts.columns, ticked: ticked,
+      locked: facts.locked, already: facts.already, idPrefix: this.ns + 'svlv-join-cols', attrs: 'data-form="join"'
+    });
+  };
+
+  /** All or None in the form's picker. */
+  ListView.prototype.onColsClick = function (e) {
+    var j = this.join;
+    var t = e && e.target;
+    var b = t && t.closest ? t.closest('[data-cols-action]') : null;
+    if (!j || !b || !j.colsHost.contains(b)) return;
+    var all = b.dataset.colsAction === 'all';
+    j.cols = all ? null : [];
+    this.syncCols(true);
+    this.focusColsControl(function (c) { return c.dataset.colsAction === (all ? 'all' : 'none'); }, '.sideview-cols-btn');
+  };
+
+  /** A box of the form's picker: tick or untick that column; every column ticked is stored as null. */
+  ListView.prototype.onColsBox = function (t) {
+    var j = this.join;
+    var facts = this.colsFormFacts();
+    if (!facts) return;
+    var col = t.dataset.col;
+    var now = Array.isArray(j.cols) ? j.cols.slice() : facts.columns.slice();
+    var at = now.indexOf(col);
+    if (t.checked && at < 0) now.push(col); else if (!t.checked && at >= 0) now.splice(at, 1);
+    var chosen = facts.columns.filter(function (c) { return now.indexOf(c) >= 0; });
+    var all = facts.columns.every(function (c) { return chosen.indexOf(c) >= 0 || facts.locked.indexOf(c) >= 0; });
+    j.cols = all ? null : chosen;
+    this.syncCols(true);
+    this.focusColsControl(function (c) { return c.dataset.col === col; }, '.sideview-cols-box');
+  };
+
+  ListView.prototype.focusColsControl = function (match, selector) {
+    var list = this.join.colsHost.querySelectorAll(selector);
+    for (var i = 0; i < list.length; i++) {
+      if (match(list[i]) && list[i].focus) { list[i].focus(); return; }
+    }
+  };
+
+  /** The form as a step-like object ({table, right, by, type, rule, cols}); rule keys follow the pipeline's own. */
   ListView.prototype.readJoin = function () {
     var j = this.join;
     var P = global.SideviewPipeline;
@@ -900,7 +999,8 @@
         rule.inclusive = ic ? ic.checked : true;
       }
     }
-    return { table: j.left.value, right: j.right.value, by: by, type: j.type.value, rule: rule };
+    var cols = j.colsShown && Array.isArray(j.cols) ? j.cols.slice() : null;
+    return { table: j.left.value, right: j.right.value, by: by, type: j.type.value, rule: rule, cols: cols };
   };
 
   function joinComplete(f) {
@@ -917,7 +1017,8 @@
   ListView.prototype.onJoinChange = function (e) {
     var t = e && e.target;
     var j = this.join;
-    if (t && (t === j.left || t === j.right || t === j.shape)) this.syncJoin();
+    if (t && t.classList && t.classList.contains('sideview-cols-box') && j.colsHost.contains(t)) this.onColsBox(t);
+    else if (t && (t === j.left || t === j.right || t === j.shape)) this.syncJoin();
     else this.onJoinForm();
   };
 
@@ -925,6 +1026,7 @@
   ListView.prototype.onJoinForm = function () {
     var j = this.join;
     if (!j) return;
+    this.syncCols();
     var sig = this.joinFormSig();
     if (j.resultSig !== null && j.resultSig !== sig) {
       j.resultSig = null;
@@ -1050,6 +1152,8 @@
     if (step && f.rule) eng.pipeline.setJoinRule(step.id, f.rule);
     // "No rule" clears a rule an earlier add left on the same pair, so the code matches the form
     else if (step && step.rule) eng.pipeline.setJoinRule(step.id, null);
+    // the form's choice of columns (all ticked: none stored); a step in the other direction has another right table
+    if (step && step.table === f.table && step.right === f.right) eng.pipeline.setJoinCols(step.id, f.cols);
     j.add.disabled = true;
     if (step) this.focusPipelineItem(step.id);
   };

@@ -491,3 +491,16 @@ test_that("Computer Use GUI: Scenario 17 - Columns picker, derive_vars_merged() 
     expect_true(isTRUE(s17[[nm]]), info = nm)
   }
 })
+
+# ==============================================================================
+# Scenario 18: Columns picker in the list view (form and Pipeline section)
+# ==============================================================================
+test_that("Computer Use GUI: Scenario 18 - Columns picker in the list view", {
+  res <- run_gui_test_scenarios()
+  s18 <- res$scenario18
+
+  expect_gt(length(s18), 0)
+  for (nm in names(s18)) {
+    expect_true(isTRUE(s18[[nm]]), info = nm)
+  }
+})

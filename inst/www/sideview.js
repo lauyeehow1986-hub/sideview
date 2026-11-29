@@ -5384,7 +5384,18 @@ function sendToShiny(name, value) {
     this.colsOpen = id;
     this.ruleDraft = null;
     this.renderPipeline();
-    this.focusRuleControl(id, '.sideview-cols-box');
+    this.focusColsOpen(id);
+  };
+
+  /** Focus the first box a person can change (a rule's column is locked), else the All button. */
+  SideviewEngine.prototype.focusColsOpen = function (id) {
+    var root = this.colsRoot(id);
+    if (!root) return;
+    var boxes = root.querySelectorAll('.sideview-cols-box');
+    for (var i = 0; i < boxes.length; i++) {
+      if (!boxes[i].disabled && !boxes[i].hasAttribute('disabled') && boxes[i].focus) { boxes[i].focus(); return; }
+    }
+    this.focusColsBtn(id, 'all');
   };
 
   /** Tick or untick one column (one undo step), then put the focus back on its box. */
@@ -6148,7 +6159,8 @@ function sendToShiny(name, value) {
         out.push(port.dataset.colName);
       }
     });
-    return out;
+    // no virtual table and no ports yet: the columns are not known (an empty list would read as none)
+    return out.length ? out : null;
   };
 
   /**

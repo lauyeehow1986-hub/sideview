@@ -3703,6 +3703,10 @@ html.sv-standalone body {
   margin: 8px 0;
 }
 
+.sideview-container .sideview-lv-colsbox {
+  margin: 8px 0;
+}
+
 .sideview-container .sideview-lv-field {
   display: flex;
   flex-direction: column;
