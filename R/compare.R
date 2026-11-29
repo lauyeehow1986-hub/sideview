@@ -73,7 +73,34 @@ sv_compare_by <- function(by, old_name, new_name) {
   if (length(by) > sv_derive_max_pairs) {
     stop(sprintf("A derived table takes at most %d key pairs.", sv_derive_max_pairs), call. = FALSE)
   }
+  # the changed table adds these three columns beside the key (any case: duckdb ignores it)
+  taken <- by[tolower(by) %in% c("column", "old", "new")]
+  if (length(taken)) {
+    stop(sprintf("Column %s cannot be a key: the changed table has its own column of that name. Rename it first.",
+                 taken[1L]), call. = FALSE)
+  }
   by
+}
+
+# Refuses a data column that has a name compare makes for itself, which would silently replace values: the text
+# key helper .sv_k<i>, and <name>.old / <name>.new beside a column both versions have (dplyr would then rename the
+# joined columns that compare reads). Any case, as duckdb ignores it.
+sv_compare_check_names <- function(old, new, keys) {
+  all_names <- unique(c(names(old), names(new)))
+  refuse <- function(made, use) {
+    hit <- all_names[tolower(all_names) == tolower(made)]
+    if (length(hit)) {
+      stop(sprintf("Rename column %s: compare uses that name for %s.", hit[1L], use), call. = FALSE)
+    }
+  }
+  for (i in seq_along(keys)) {
+    if (isTRUE(keys[[i]]$text)) refuse(paste0(".sv_k", i), paste("the key", keys[[i]]$name))
+  }
+  # a key of one kind is a join column and gets no suffix
+  joined <- vapply(Filter(function(k) !isTRUE(k$text), keys), function(k) k$name, "")
+  for (nm in setdiff(intersect(names(new), names(old)), joined)) {
+    for (suffix in c(".old", ".new")) refuse(paste0(nm, suffix), paste("column", nm))
+  }
 }
 
 # The plan from `old` and `new`: data frames, or 0-row samples of them (types, zones and factor levels are all it
@@ -96,8 +123,10 @@ sv_compare_plan_core <- function(old, new, by, old_name, new_name) {
          from_old = sv_stack_tname(zo), from_new = sv_stack_tname(zn), zone_old = zone(zo), zone_new = zone(zn),
          tz_text_old = NA_character_, tz_text_new = NA_character_)
   })
+  sv_compare_check_names(old, new, keys)
   compared <- list()
   type_changed <- list()
+  not_compared <- character(0)
   for (nm in setdiff(intersect(names(new), names(old)), by)) {
     o <- old[[nm]]; n <- new[[nm]]
     lst <- sv_stack_is_list(o) || sv_stack_is_list(n)
@@ -108,9 +137,11 @@ sv_compare_plan_core <- function(old, new, by, old_name, new_name) {
         zone_old = zone(o), zone_new = zone(n), tz_text_old = NA_character_, tz_text_new = NA_character_)
     } else if (!identical(to, tn)) {
       type_changed[[length(type_changed) + 1L]] <- list(column = nm, old = to, new = tn)
+    } else {
+      not_compared <- c(not_compared, nm)
     }
   }
-  list(by = by, keys = keys, compared = compared, type_changed = type_changed,
+  list(by = by, keys = keys, compared = compared, type_changed = type_changed, not_compared = not_compared,
        only_old = setdiff(names(old), names(new)), only_new = setdiff(names(new), names(old)),
        lazy = FALSE)
 }
@@ -199,7 +230,8 @@ sv_compare_rows <- function(old, new, plan) {
     same = nrow(both) - n_changed,
     repeated_keys = nrow(rep_keys), repeated_rows_old = rows_in(o), repeated_rows_new = rows_in(n),
     repeated_sample = sample,
-    compared = nms, type_changed = plan$type_changed, only_old = plan$only_old, only_new = plan$only_new,
+    compared = nms, type_changed = plan$type_changed, not_compared = plan$not_compared,
+    only_old = plan$only_old, only_new = plan$only_new,
     per_column = per_column, changed_values = nrow(changed))
   list(added = added, removed = removed, changed = changed, summary = summary)
 }
@@ -322,12 +354,19 @@ sv_compare_code <- function(plan, refs, kinds, op) {
 #'
 #' Compared columns are those in both versions with the same type kind, so an integer column
 #' equals a double column of the same values and a factor equals a character column. A column
-#' whose kind differs is listed in `type_changed`, not compared. Key columns are not compared.
+#' whose kind differs is listed in `type_changed`, not compared. A column that cannot be compared
+#' for another reason, such as a list column in both versions, is listed in `not_compared`.
+#' Key columns are not compared.
 #' Equality is exact; `NA` and `NaN` in both versions are the same, and one of them against a
 #' value is a change. Key columns of differing kinds are matched as text.
 #'
 #' The `changed` table has the key columns, then `column`, `old` and `new` (the values as text,
 #' missing values `NA`), ordered by key and then by the column's position in `new`.
+#'
+#' Some names are refused, so that no value is silently replaced: a key called `column`, `old`
+#' or `new`; a column `x.old` or `x.new` when both versions have a column `x` (a key matched
+#' with its own type does not count); and, when the n-th key column differs in kind, a column
+#' `.sv_k` followed by n. The check ignores case. Rename the column and compare again.
 #'
 #' When either version is a duckdb or Arrow table, both are compared on one duckdb connection
 #' and nothing is collected: the counts come from queries, and `added`, `removed` and `changed`
@@ -342,7 +381,8 @@ sv_compare_code <- function(plan, refs, kinds, op) {
 #'   duckdb or Arrow table the suggestion reads the first 50 rows of each version.
 #' @return An object of class `sv_compare`: `old_name`, `new_name`, `by`, the row counts `n_old`,
 #'   `n_new`, `n_added`, `n_removed`, `n_changed`, `same`, the repeated-key counts, `per_column` (changed
-#'   rows per compared column), `text` (summary lines) and `open` (button labels), plus the tables
+#'   rows per compared column), `not_compared` (column names), `text` (summary lines) and `open`
+#'   (button labels), plus the tables
 #'   `added`, `removed` and `changed`, and `code`.
 #' @export
 #' @examples

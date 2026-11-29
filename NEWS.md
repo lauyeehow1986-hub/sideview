@@ -3,6 +3,16 @@
 Pharmaverse code (E2): an eligible left join can be written with `admiral::derive_vars_merged()`, and a join step has a
 Columns picker. Checked with unit tests, the mock-DOM tests, real-browser tests and by hand in RStudio.
 
+## Compare no longer loses values without saying so
+
+* `sv_compare()` and the compare tab now refuse names that clashed with the ones compare makes for itself. Before, they
+  gave wrong results with no error: a key called `column`, `old` or `new` was overwritten in the changed table; a
+  column `x.old` or `x.new` beside a shared column `x` could report changes between identical tables; and a data
+  column `.sv_k1` beside a key of differing kinds could hide a real change. The message says which column to rename.
+  The check ignores case, as duckdb does.
+* A shared column that cannot be compared, such as a list column in both versions, is now named: in a "Not compared"
+  summary line and in the new `not_compared` field of the result. Before, it was left out without a word.
+
 ## Columns picker on join steps
 
 * A join step has a **Columns** button (drawer builder, and the list view's Join form and Pipeline section). It opens a

@@ -3107,3 +3107,22 @@ test_that("compare_request answers a lazy card from queries and matches the in-m
   expect_true(length(sizes) > 0L)
   expect_lt(max(sizes), n)
 })
+
+test_that("compare: lazy cards refuse clashing names and list what is not compared", {
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("arrow")
+  clash <- data.frame(id = 1:2, score = c(1, 2), score.old = c(100, 200))
+  keyed <- data.frame(new = 1:2, v = c("a", "b"))
+  lst <- data.frame(id = 1:2, v = 1:2); lst$l <- list(c(1, 2), 3)
+  lst2 <- lst; lst2$l <- list(c(1, 2), 4)
+  for (kinds in list(c("duckdb", "duckdb"), c("arrow", "arrow"))) {
+    info <- paste(kinds, collapse = "/")
+    objs <- stk_objs(list(o = clash, n = clash), kinds)
+    expect_error(sv_compare(objs$o, objs$n, by = "id"), "Rename column score.old", fixed = TRUE, info = info)
+    objs <- stk_objs(list(o = keyed, n = keyed), kinds)
+    expect_error(sv_compare(objs$o, objs$n, by = "new"), "Column new cannot be a key", fixed = TRUE, info = info)
+    r <- cmp_expect_same(lst, lst2, "id", kinds, info)
+    expect_equal(r$lazy$not_compared, "l", info = info)
+    expect_equal(r$lazy$compared, "v", info = info)
+  }
+})
