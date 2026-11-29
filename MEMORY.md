@@ -378,6 +378,20 @@ Each sub-project gets its own spec, plan and build, in this order:
    fallback, workspace-version warning and migration slot, r-universe.
 
 ## Backlog (future rounds, not yet scheduled)
+- **E2 follow-ups** (0.12.0, from the task reviews and the final review 2026-11-29; none gives a silently different join result):
+  - list view: when Add makes or reuses a join step in the reverse direction, the Columns choice is dropped with no notice (toast, or map it);
+    when `columnsBefore` is null the "already in" fallback reads the raw card columns, so it misses columns from an earlier join;
+    one Add can make up to 3 undo steps (connections, rule, cols);
+  - `applyState` does not call `disableMissing`, so chosen columns are not re-checked after Open on other data (the code then fails loudly;
+    pre-existing for other step types);
+  - a chosen column that a date rule also uses is dropped from `cols` at load and does not come back if the rule is removed;
+  - module `$code()` can stay dplyr while the drawer shows admiral when the check reply lands after the snapshot debounce (a `checks` emit
+    skips `scheduleSnapshot`, pre-existing);
+  - `requireNamespace("admiral")` loads admiral into the session on the first join check (the plan chose this expression);
+  - docs: say in the CDISC article that an ADaM join on USUBJID alone usually stops at "STUDYID is in both tables"; add STUDYID to the keys;
+  - tests: no end-to-end admiral fixture for rule 8 (Strict with `unmatched`); `expect_error` without a message match in the later-cut test;
+    inline setup duplicated in test-merged.R; the custom-step test relies on `cols`; no module test for `admiral_installed`;
+    mock-DOM scenario 18 restores its `focus` stub outside try/finally; the list view form picker has no real-browser Tab/Space test.
 - **CDISC / pharmaverse follow-ups** (0.5.0 shipped recognition, badges, labels, codebook domain, `sv_read_cdisc()`):
   - Join keys (0.6.0) minors, deferred: `format(dup)` prints `1e+05` at R/cdisc_keys.R:232 (use `scientific = FALSE, trim = TRUE`);
     an ADSL without STUDYID joined by USUBJID alone gets no note 3 (`sv_keys_natural`); `spell` uses the left card's spelling for
