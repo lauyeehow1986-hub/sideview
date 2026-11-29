@@ -690,6 +690,21 @@ html.sv-standalone body {
   border-color: var(--sv-border);
 }
 
+.sideview-container .sideview-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* off-screen in effect, but still selectable, for the Copy fallback */
+.sideview-container .sideview-copy-buffer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
 .sideview-btn.active {
   background: var(--sv-primary-subtle);
   color: var(--sv-primary-text);

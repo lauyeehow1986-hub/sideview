@@ -33,6 +33,15 @@ Columns picker. Checked with unit tests, the mock-DOM tests, real-browser tests 
 * A pharmaverse-style workspace saved with 0.11.0 may now open with `admiral` code where it had a `dplyr` join. The result
   of the code is the same.
 
+## Copy button and disabled buttons
+
+* **Copy** now works in a viewer frame that refuses the browser's clipboard API: it falls back to selecting the code
+  and running the browser's copy command. Before, it showed "Copied!" although nothing had been copied.
+* If both ways fail, an error message says so and nothing is cleared. Before, a failed copy with Auto-clear on removed
+  the pipeline.
+* Disabled buttons that had no style of their own, such as the list view's **Add join step** before **Check join**,
+  are now dimmed.
+
 # sideview 0.11.0 (development)
 
 Pharmaverse code (E1): a SUPP-- merge can be written with `metatools::combine_supp()`. Development version; the release

@@ -14,7 +14,7 @@ list view and the console, not only on the canvas.
 | C | Accessibility testing (axe-core, AX-tree tests, NVDA script, CI a11y job) | done, 0.8.0 (PR #12, NVDA fixes #19) |
 | B | Keyboard and low vision (access switch) | done, 0.9.0 (PR #20, version bump #22) |
 | D | Unmatched / dropped rows as cards; stack two tables and compare columns; compare data cuts by key | **D1 done, on `main` (42256d2; docs PR #23, a11y test fix PR #24)**; **D2 (stack) done, on `main` (PR #31; all RStudio checks confirmed by the user: gadget, duckdb, Arrow, widget, list view)**; build notes `plans/2026-11-17-d2-stack-design.md`, plan `plans/2026-11-17-d2-stack-implementation.md`; **D3 (compare data cuts) done, on `main` (PR #34; docs PR #35; all RStudio checks confirmed by the user; version 0.10.0 in DESCRIPTION)**; spec `plans/2026-11-16-derived-cards-design.md`, D1 plan `plans/2026-11-16-derived-cards-d1-implementation.md`; version bumped to 0.10.0 with D3 |
-| E | Order agreed 2026-11-22: **E1** `metatools::combine_supp()` code style for SUPP merges; **E2** ADSL merges written with `admiral::derive_vars_merged()`; then `dm` import and export; `pointblank` export; `metacore` spec check (labelled "spec check") | **E1 design approved 2026-11-22**: `plans/2026-11-22-e1-combine-supp-design.md`; plan `plans/2026-11-22-e1-combine-supp-implementation.md` (7 tasks); **E1 done (0.11.0): PR #37 merged 2026-11-29 (b805d63, head 1667433, CI green); RStudio check steps 1-7 passed (user, 2026-11-29)**; **E2 (0.12.0, branch `e/derive-vars-merged`, PR #39): RStudio check steps 1-8 passed (user, 2026-11-29; dialog, and step 8 also pane and browser)** |
+| E | Order agreed 2026-11-22: **E1** `metatools::combine_supp()` code style for SUPP merges; **E2** ADSL merges written with `admiral::derive_vars_merged()`; then `dm` import and export; `pointblank` export; `metacore` spec check (labelled "spec check") | **E1 design approved 2026-11-22**: `plans/2026-11-22-e1-combine-supp-design.md`; plan `plans/2026-11-22-e1-combine-supp-implementation.md` (7 tasks); **E1 done (0.11.0): PR #37 merged 2026-11-29 (b805d63, head 1667433, CI green); RStudio check steps 1-7 passed (user, 2026-11-29)**; **E2 done (0.12.0): PR #39 merged 2026-11-29 (c56e4db); RStudio check steps 1-8 passed (user, 2026-11-29; dialog, and step 8 also pane and browser)** |
 
 Other pending tasks:
 - [x] CI workflow was invalid since the a11y job (steps context in job env): fixed in PR #21 (2026-11-16).
@@ -378,10 +378,6 @@ Each sub-project gets its own spec, plan and build, in this order:
    fallback, workspace-version warning and migration slot, r-universe.
 
 ## Backlog (future rounds, not yet scheduled)
-- **From the E2 RStudio check** (2026-11-29; both also on `main` before E2, not fixed):
-  - **Copy** in the RStudio dialog left the old clipboard text. `copy-code` (sideview.js) calls `navigator.clipboard.writeText()` without
-    handling a failure and shows "Copied!" anyway; that the dialog blocks the write is suspected, not confirmed;
-  - list view **Add join step** is disabled until **Check join** succeeds, but no greyed-out style was found for it in sideview.css.
 - **E2 follow-ups** (0.12.0, from the task reviews and the final review 2026-11-29; none gives a silently different join result):
   - list view: when Add makes or reuses a join step in the reverse direction, the Columns choice is dropped with no notice (toast, or map it);
     when `columnsBefore` is null the "already in" fallback reads the raw card columns, so it misses columns from an earlier join;
@@ -455,6 +451,20 @@ Each sub-project gets its own spec, plan and build, in this order:
 
 
 ## Log
+
+### 2026-11-29 - Copy button and disabled-button style (branch `fix/copy-clipboard`)
+- **Cause:** `copy-code` ignored the result of `navigator.clipboard.writeText()`. In headless Chrome, a frame from another
+  address without `allow="clipboard-write"` rejects it ("blocked because of a permissions policy"), while
+  `document.execCommand('copy')` works there. RStudio 2025.05.1's web code sets `allowfullscreen` and no `allow` was found, so
+  this is the likely cause in its dialog; the dialog itself was not inspected. With Auto-clear on, the failed copy also
+  cleared the pipeline.
+- **Fix:** `copyText()` (sideview.js) falls back to `copyBySelection()`; success is reported and auto-clear runs only after a
+  copy that worked. A general `.sideview-container .sideview-btn:disabled` style was added.
+- **Tests:** test-copy-browser.R (real clicks in a frame). The first four tests failed before the fix, for the expected reasons;
+  the fifth (clipboard allowed) was added after it. Full `NOT_CRAN=true devtools::test()` (38 files): 34,092 pass, 0 fail, 0 error,
+  0 skip; 1,840 warnings, all "restarting interrupted promise evaluation" in test-layout-browser.R. After it, the new
+  helpers were only moved within sideview.js; test-copy-browser.R and test-computer-use-gui.R were rerun and passed.
+  `devtools::check()` was not run. **Not yet checked by hand in RStudio.**
 
 ### 2026-11-29 - E2: `admiral::derive_vars_merged()` and the join Columns picker, version 0.12.0 (branch `e/derive-vars-merged`, not pushed)
 - **Change:** a join step has an optional `cols` (null/absent = all, `[]` = none; `effectiveCols()`, `setJoinCols()`) with a Columns picker in the drawer and the list view (Join form and Pipeline section); with `cols` the join writes `dplyr::select(<right>, keys, rule y columns, cols)`, without it the code is byte-identical to 0.11.0. In the pharmaverse style an eligible left join is written with `admiral::derive_vars_merged()` (`mergedFor()`, eight rules, facts from `joinFacts`, `setTables` `columns`/`partial`, `knownColumnsBefore()`); no R twin. The `join_diagnostics_request` reply has the R-only `admiral_installed`. `cols` travels in workspace state (schema unchanged); an older sideview ignores it and brings in every column. A pharmaverse-style 0.11.0 workspace may now open with admiral code, same result.
