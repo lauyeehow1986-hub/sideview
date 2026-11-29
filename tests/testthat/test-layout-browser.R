@@ -3692,3 +3692,179 @@ test_that("gadget: the Code select writes combine_supp(), the step line and the 
   expect_identical(trimws(d$diag), "3 of 3 SUPP rows matched")
   expect_equal(attr(b, "sv_errors")(), character())
 })
+
+# ---- Columns picker (E2): the drawer and the list view, with real input ----
+# A gadget on helper-cdisc.R's dvm_base pair (adae joined to adsl on STUDYID and USUBJID). Clicks and keys are
+# real input; a <select> has no real-input path in chromote, so its value is set and `change` is dispatched.
+
+sv_cols_page <- function() {
+  skip_if_no_browser()
+  root <- sv_pkg_root()
+  if (!nzchar(root)) skip("Columns picker browser tests need the source tree (helper-cdisc.R)")
+  helper <- normalizePath(file.path(root, "tests", "testthat", "helper-cdisc.R"), winslash = "/")
+  app <- sv_start_app(app_expr = sprintf(
+    "{ source('%s'); f <- sv_dvm_fixtures()$dvm_base; sideview(adae = f$x, adsl = f$y, run = FALSE) }", helper))
+  b <- sv_open_page(app$url)
+  withr::defer_parent({ try(b$close(), silent = TRUE); try(app$proc$kill(), silent = TRUE) })
+  expect_true(attr(b, "sv_ready"))
+  b
+}
+
+sv_cols_code <- function(b) sv_js(b, "document.querySelector('.sideview-code-text').textContent")
+sv_cols_style <- function(b, value) {
+  sv_js(b, sprintf("(() => { const s = document.querySelector('.sideview-code-select'); s.value = %s;
+    s.dispatchEvent(new Event('change', {bubbles: true})); return true; })()", sv_json(value)))
+}
+sv_cols_step <- function(b) sv_js(b, "window._sideviewInstance.pipeline.steps.filter(s => s.kind === 'join').map(s => ({ id: s.id, cols: s.cols === undefined ? null : s.cols }))")
+
+# Rectangles of the picker's boxes and of the join controls of one step (an overlap count and the page overflow).
+sv_cols_layout <- function(b, id) sv_js(b, sprintf("(() => {
+  const li = document.querySelector('.sideview-step[data-step-id=' + JSON.stringify(%s) + ']');
+  const hit = (a, c) => a.left < c.right - 0.5 && c.left < a.right - 0.5 && a.top < c.bottom - 0.5 && c.top < a.bottom - 0.5;
+  const rect = e => e.getBoundingClientRect();
+  const boxes = [...li.querySelectorAll('.sideview-cols-item')];
+  const others = ['.sideview-step-jointype', '.sideview-step-rule', '.sideview-step-strict-label', '.sideview-step-cols']
+    .map(q => li.querySelector(q)).filter(Boolean);
+  let overlap = 0;
+  boxes.forEach(x => others.forEach(o => { if (hit(rect(x), rect(o))) overlap++; }));
+  for (let i = 0; i < boxes.length; i++) for (let k = i + 1; k < boxes.length; k++) if (hit(rect(boxes[i]), rect(boxes[k]))) overlap++;
+  const row = li.querySelector('.sideview-cols-row'), rr = rect(row);
+  const outside = boxes.filter(x => rect(x).left < rr.left - 0.5 || rect(x).right > rr.right + 0.5).length;
+  const drawer = document.querySelector('.sideview-drawer');
+  return { n: boxes.length, overlap: overlap, outside: outside,
+    ownLine: boxes.length > 0 && rect(li.querySelector('.sideview-cols-btn')).bottom <= rect(boxes[0]).top + 1,
+    pageOverflow: document.documentElement.scrollWidth - window.innerWidth,
+    drawerOverflow: drawer.scrollWidth - drawer.clientWidth, rowOverflow: row.scrollWidth - row.clientWidth }; })()", sv_json(id)))
+
+test_that("gadget: the Columns picker in the drawer, with real input, writes select() and derive_vars_merged()", {
+  b <- sv_cols_page()
+  eng <- "window._sideviewInstance"
+  id <- sv_js(b, sprintf("(() => { const e = %s;
+    e.pipeline.add({ kind: 'join', table: 'adae', right: 'adsl', type: 'left_join',
+      by: [{ left: 'STUDYID', right: 'STUDYID' }, { left: 'USUBJID', right: 'USUBJID' }] }, 'join');
+    return e.pipeline.steps[0].id; })()", eng))
+  sv_set_viewport(b, 1400, 900)
+  root_sel <- ".sideview-container"
+  sv_supp_drawer(b, root_sel, open = TRUE)
+  sv_supp_click(b, paste(root_sel, '.sideview-drawer-tab[data-tab="pipeline"]'))
+  step <- sprintf('.sideview-step[data-step-id="%s"]', id)
+  sv_supp_click(b, paste(step, ".sideview-step-cols"))
+  expect_true(sv_wait_js(b, sprintf("!!document.querySelector(%s)", sv_json(paste(step, ".sideview-cols-row"))), 15))
+  # Task 5 finding 1: the first open counts the right table's columns (8 minus the 2 keys), no empty-list state
+  expect_identical(sv_js(b, sprintf("document.querySelector(%s).textContent", sv_json(paste(step, ".sideview-cols-heading")))),
+                   "Columns from adsl (6 of 6)")
+  expect_false(grepl("dplyr::select(", sv_cols_code(b), fixed = TRUE))
+  # Task 5 finding 2: a box holds the focus on open
+  expect_true(sv_js(b, "document.activeElement.classList.contains('sideview-cols-box')"))
+  # untick SEX with the mouse
+  sv_supp_click(b, paste(step, '.sideview-cols-box[data-col="SEX"]'))
+  expect_true(sv_wait_js(b, "document.querySelector('.sideview-code-text').textContent.includes('dplyr::select(')", 15))
+  code <- sv_cols_code(b)
+  expect_match(code, "dplyr::select(adsl", fixed = TRUE)
+  expect_false(grepl("SEX", code, fixed = TRUE))
+  expect_identical(sv_js(b, sprintf("document.querySelector(%s).textContent", sv_json(paste(step, ".sideview-cols-heading")))),
+                   "Columns from adsl (5 of 6)")
+  # the pharmaverse style writes derive_vars_merged() with the same columns
+  sv_cols_style(b, "pharmaverse")
+  expect_true(sv_wait_js(b, "document.querySelector('.sideview-code-text').textContent.includes('admiral::derive_vars_merged(')", 30))
+  code <- sv_cols_code(b)
+  expect_false(grepl("SEX", code, fixed = TRUE))
+  expect_match(code, "new_vars = admiral::exprs(", fixed = TRUE)
+  sv_cols_style(b, "dplyr")
+  # the layout, wide and narrow: the boxes wrap onto their own line and touch nothing else
+  for (sz in list(c(1400, 900), c(560, 520))) {
+    sv_set_viewport(b, sz[1], sz[2])
+    sv_supp_drawer(b, root_sel, open = TRUE)
+    sv_supp_click(b, paste(root_sel, '.sideview-drawer-tab[data-tab="pipeline"]'))
+    expect_true(sv_wait_js(b, sprintf("!!document.querySelector(%s)", sv_json(paste(step, ".sideview-cols-row"))), 15))
+    lay <- sv_cols_layout(b, id)
+    label <- paste(sz, collapse = "x")
+    expect_equal(lay$n, 6, info = label)
+    expect_equal(lay$overlap, 0, info = label)
+    expect_equal(lay$outside, 0, info = label)
+    expect_true(lay$ownLine, info = label)
+    expect_lte(lay$pageOverflow, 1)
+    expect_lte(lay$drawerOverflow, 1)
+    expect_lte(lay$rowOverflow, 1)
+  }
+  sv_set_viewport(b, 1400, 900)
+  expect_equal(attr(b, "sv_errors")(), character())
+})
+
+test_that("gadget: the Columns picker in the list view, with real input and the keyboard", {
+  b <- sv_cols_page()
+  eng <- "window._sideviewInstance"
+  sv_set_viewport(b, 1400, 900)
+  sv_js(b, paste0(eng, ".setView('list'); true"))
+  join <- "document.querySelector('.sideview-listview [data-sv-lv-body=\"join\"]')"
+  pick <- function(field, value, idx = 0) sv_js(b, sprintf("(() => { const s = %s.querySelectorAll('select[data-sv-field=%s]')[%d];
+    s.value = %s; s.dispatchEvent(new Event('change', {bubbles: true})); return s.value; })()", join, sv_json(field), idx, sv_json(value)))
+  heading <- function() sv_js(b, sprintf("(() => { const h = %s.querySelector('.sideview-cols-heading'); return h ? h.textContent : null; })()", join))
+  expect_null(heading())
+  pick("rule-shape", "none")
+  pick("left-table", "adae"); pick("right-table", "adsl")
+  # two key pairs: STUDYID in both tables would otherwise clash and keep the step in dplyr
+  sv_js(b, sprintf("[...%s.querySelectorAll('button')].find(x => x.textContent === 'Add another key pair').click(); true", join))
+  pick("left-column", "STUDYID", 0); pick("right-column", "STUDYID", 0)
+  pick("left-column", "USUBJID", 1); pick("right-column", "USUBJID", 1)
+  expect_identical(heading(), "Columns from adsl (6 of 6)")
+  # real mouse: scroll the box into view, then click it
+  box <- '.sideview-listview [data-sv-lv-body="join"] .sideview-cols-box[data-col="SEX"]'
+  sv_js(b, sprintf("document.querySelector(%s).scrollIntoView({ block: 'center' }); true", sv_json(box)))
+  sv_supp_click(b, box)
+  expect_identical(heading(), "Columns from adsl (5 of 6)")
+  # the picker's boxes do not touch the form's own controls
+  r <- sv_js(b, sprintf("(() => { const hit = (a, c) => a.left < c.right - 0.5 && c.left < a.right - 0.5 && a.top < c.bottom - 0.5 && c.top < a.bottom - 0.5;
+    const boxes = [...%s.querySelectorAll('.sideview-cols-item')].map(x => x.getBoundingClientRect());
+    const others = [...%s.querySelectorAll('.sideview-lv-field, .sideview-lv-actions button, .sideview-lv-pair')].map(x => x.getBoundingClientRect());
+    let n = 0; boxes.forEach(x => others.forEach(o => { if (hit(x, o)) n++; }));
+    return { n: n, page: document.documentElement.scrollWidth - window.innerWidth }; })()", join, join))
+  expect_equal(r$n, 0)
+  expect_lte(r$page, 1)
+  # Check join, then Add join step, with real clicks
+  btn <- function(label) sprintf("[...document.querySelectorAll('.sideview-listview [data-sv-lv-body=\"join\"] button')].find(x => x.textContent === %s)", sv_json(label))
+  click_btn <- function(label) {
+    sv_js(b, sprintf("(() => { const x = %s; x.scrollIntoView({ block: 'center' }); x.setAttribute('data-sv-test', 'go'); return true; })()", btn(label)))
+    sv_supp_click(b, '.sideview-listview [data-sv-test="go"]')
+    sv_js(b, "document.querySelector('[data-sv-test]').removeAttribute('data-sv-test'); true")
+  }
+  click_btn("Check join")
+  expect_true(sv_wait_js(b, sprintf("!%s.disabled", btn("Add join step")), 30))
+  click_btn("Add join step")
+  expect_true(sv_wait_js(b, sprintf("%s.pipeline.steps.some(s => s.kind === 'join')", eng), 15))
+  st <- sv_cols_step(b)
+  expect_length(st, 1)
+  expect_false("SEX" %in% unlist(st[[1]]$cols))
+  expect_true(all(c("AGE", "TRT01A") %in% unlist(st[[1]]$cols)))
+  expect_false(grepl("SEX", sv_cols_code(b), fixed = TRUE))
+  expect_match(sv_cols_code(b), "dplyr::select(adsl", fixed = TRUE)
+  # pharmaverse in the list view
+  sv_cols_style(b, "pharmaverse")
+  expect_true(sv_wait_js(b, "document.querySelector('.sideview-code-text').textContent.includes('admiral::derive_vars_merged(')", 30))
+  expect_false(grepl("SEX", sv_cols_code(b), fixed = TRUE))
+  sv_cols_style(b, "dplyr")
+  # the Pipeline section's picker: open it with the mouse, Tab and Space edit the step
+  id <- st[[1]]$id
+  step <- sprintf('.sideview-listview .sideview-step[data-step-id="%s"]', id)
+  sv_js(b, sprintf("document.querySelector(%s).scrollIntoView({ block: 'center' }); true", sv_json(paste(step, ".sideview-step-cols"))))
+  sv_supp_click(b, paste(step, ".sideview-step-cols"))
+  expect_true(sv_wait_js(b, sprintf("!!document.querySelector(%s)", sv_json(paste(step, ".sideview-cols-row"))), 15))
+  expect_identical(sv_js(b, sprintf("document.querySelector(%s).textContent", sv_json(paste(step, ".sideview-cols-heading")))),
+                   "Columns from adsl (5 of 6)")
+  focused <- function() sv_js(b, "(document.activeElement.dataset || {}).col || null")
+  first <- focused()
+  expect_false(is.null(first))
+  sv_key(b, "Tab", "Tab", 9L)
+  second <- focused()
+  expect_false(is.null(second))
+  expect_false(identical(first, second))
+  before <- unlist(sv_cols_step(b)[[1]]$cols)
+  b$Input$dispatchKeyEvent(type = "keyDown", key = " ", code = "Space", text = " ", windowsVirtualKeyCode = 32L)
+  b$Input$dispatchKeyEvent(type = "keyUp", key = " ", code = "Space", windowsVirtualKeyCode = 32L)
+  expect_true(sv_wait_js(b, sprintf("%s.pipeline.steps.find(x => x.kind === 'join').cols.length !== %d", eng, length(before)), 15))
+  after <- unlist(sv_cols_step(b)[[1]]$cols)
+  expect_false(identical(sort(after), sort(before)))
+  # the toggled box keeps the focus
+  expect_identical(focused(), second)
+  expect_equal(attr(b, "sv_errors")(), character())
+})

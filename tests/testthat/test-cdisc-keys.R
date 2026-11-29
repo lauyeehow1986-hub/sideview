@@ -343,6 +343,31 @@ test_that("join_diagnostics_request carries cdisc_notes as an array", {
   })
 })
 
+test_that("join_diagnostics_request carries admiral_installed on non-error replies only", {
+  fx <- sv_cdisc_fixtures()
+  tabs <- list(sv_normalize(fx$dm, name = "dm"), sv_normalize(fx$ae, name = "ae"))
+  req <- list(id = "j", left = "dm", right = "ae", by = list(list(left = "USUBJID", right = "USUBJID")))
+  last <- function(session) {
+    m <- Filter(function(m) m$type == "sideview_join_diagnostics", session$userData$custom_messages)
+    m[[length(m)]]$message
+  }
+  want <- requireNamespace("admiral", quietly = TRUE) && utils::packageVersion("admiral") >= "1.1.0"
+  shiny::testServer(sideview_server(tabs), {
+    session$setInputs(join_diagnostics_request = req)
+    msg <- last(session)
+    expect_true("admiral_installed" %in% names(msg))
+    expect_true(is.logical(msg$admiral_installed) && length(msg$admiral_installed) == 1L)
+    expect_identical(msg$admiral_installed, want)
+  })
+  bad <- req; bad$by <- list(list(left = "NOPE", right = "USUBJID"))
+  shiny::testServer(sideview_server(tabs), {
+    session$setInputs(join_diagnostics_request = bad)
+    msg <- last(session)
+    expect_true(!is.null(msg$error))
+    expect_false("admiral_installed" %in% names(msg))
+  })
+})
+
 test_that("supp note: the SUPP hint replaces the summarise note, both orders", {
   fx <- sv_cdisc_fixtures()
   cards <- sv_cdisc_cards(list(ae = fx$ae, suppae = fx$suppae))

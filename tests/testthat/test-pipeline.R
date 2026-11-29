@@ -2150,3 +2150,212 @@ test_that("undo and redo of compare steps, and a state round trip, keep args.pla
   expect_identical(out$plan$compared[[1]]$name, "sev")
   expect_true(out$same)
 })
+
+# ---- chosen columns on a join (cols) ------------------------------------------------------------
+
+cols_js <- "
+  const mk = (pipe, type) => {
+    const p = new P.Pipeline({pipe: pipe || '%>%'});
+    p.addJoinKey('adae', 'adsl', 'STUDYID', 'STUDYID', type || 'left_join');
+    p.addJoinKey('adae', 'adsl', 'USUBJID', 'USUBJID');
+    p.setTables({adae: {columns: ['STUDYID', 'USUBJID', 'AEDECOD']},
+                 adsl: {columns: ['STUDYID', 'USUBJID', 'SUBJID', 'TRT01A', 'TRTSDT', 'SEX']}});
+    return p;
+  };
+"
+
+test_that("select wraps the right table only with cols", {
+  out <- run_pipeline_js(paste0(cols_js, "
+    const res = {};
+    ['%>%', '|>'].forEach(pipe => {
+      const plain = mk(pipe).compose();
+      const p = mk(pipe);
+      const id = p.steps[0].id;
+      p.setJoinCols(id, ['TRT01A', 'SEX']);
+      const withCols = p.compose();
+      p.setJoinCols(id, null);
+      res[pipe] = {plain: plain, withCols: withCols, cleared: p.compose(), ok: 'cols' in p.steps[0]};
+    });
+    out = res;
+  "))
+  for (pipe in c("%>%", "|>")) {
+    r <- out[[pipe]]
+    expect_match(r$withCols, "dplyr::left_join(dplyr::select(adsl, STUDYID, USUBJID, TRT01A, SEX), by = ",
+                 fixed = TRUE)
+    expect_parses(r$withCols)
+    # cleared, the code is the code of a join that never had cols
+    expect_identical(r$cleared, r$plain)
+    expect_false(r$ok)
+    expect_identical(r$plain, paste0("adae ", pipe, "\n  dplyr::left_join(adsl, by = c(\"STUDYID\", \"USUBJID\"))"))
+  }
+})
+
+test_that("an empty cols list selects the keys only, and odd names are backticked", {
+  out <- run_pipeline_js(paste0(cols_js, "
+    const p = mk();
+    const id = p.steps[0].id;
+    p.setJoinCols(id, []);
+    const none = p.compose();
+    const noneText = p.describe(p.steps[0]);
+    p.setJoinCols(id, ['TRT 01P']);
+    out = {none: none, noneText: noneText, odd: p.compose(), stored: p.steps[0].cols};
+  "))
+  expect_match(out$none, "dplyr::select(adsl, STUDYID, USUBJID)", fixed = TRUE)
+  expect_parses(out$none)
+  expect_match(out$noneText, " · no columns", fixed = TRUE)
+  expect_match(out$odd, "dplyr::select(adsl, STUDYID, USUBJID, `TRT 01P`)", fixed = TRUE)
+  expect_parses(out$odd)
+})
+
+test_that("a key added later is selected once and leaves effectiveCols", {
+  out <- run_pipeline_js(paste0(cols_js, "
+    const p = mk();
+    const id = p.steps[0].id;
+    p.setJoinCols(id, ['SUBJID', 'SEX']);
+    p.addJoinKey('adae', 'adsl', 'USUBJID', 'SUBJID');
+    out = {eff: p.effectiveCols(p.steps[0]), code: p.compose(), text: p.describe(p.steps[0]),
+           stored: p.steps[0].cols};
+  "))
+  expect_identical(unlist(out$eff), "SEX")
+  sel <- regmatches(out$code, regexpr("dplyr::select[(][^)]*[)]", out$code))
+  expect_identical(lengths(regmatches(sel, gregexpr("[ ,(]SUBJID[,)]", sel))), 1L)
+  expect_match(out$code, "dplyr::select(adsl, STUDYID, USUBJID, SUBJID, SEX)", fixed = TRUE)
+  expect_true(endsWith(out$text, " · SEX"))
+  # the stored list is left alone
+  expect_identical(unlist(out$stored), c("SUBJID", "SEX"))
+})
+
+test_that("a semi or anti join ignores cols, and left brings the select back", {
+  out <- run_pipeline_js(paste0(cols_js, "
+    const semiPlain = mk('%>%', 'semi_join').compose();
+    const p = mk();
+    const id = p.steps[0].id;
+    p.setJoinCols(id, ['TRT01A']);
+    const left1 = p.compose();
+    p.update(id, {type: 'semi_join'});
+    const semi = p.compose();
+    const eff = p.effectiveCols(p.steps[0]);
+    const text = p.describe(p.steps[0]);
+    const refused = p.setJoinCols(id, ['SEX']);
+    p.update(id, {type: 'left_join'});
+    out = {semiPlain: semiPlain, semi: semi, eff: eff, text: text, refused: refused,
+           left1: left1, left2: p.compose(), stored: p.steps[0].cols};
+  "))
+  expect_identical(out$semi, out$semiPlain)
+  expect_null(out$eff)
+  expect_false(grepl("TRT01A", out$text, fixed = TRUE))
+  expect_false(out$refused)
+  expect_identical(out$left2, out$left1)
+  expect_match(out$left2, "dplyr::select(adsl, STUDYID, USUBJID, TRT01A)", fixed = TRUE)
+  expect_identical(unlist(out$stored), "TRT01A")
+})
+
+test_that("setJoinCols orders, clears and counts undo steps", {
+  out <- run_pipeline_js(paste0(cols_js, "
+    const p = mk();
+    const id = p.steps[0].id;
+    const depth = () => p.undoStack.length;
+    const d0 = depth();
+    const first = p.setJoinCols(id, ['SEX', 'TRT01A', 'SEX', 'USUBJID']);
+    const stored = p.steps[0].cols.slice();
+    const d1 = depth();
+    const again = p.setJoinCols(id, ['TRT01A', 'SEX']);
+    const d2 = depth();
+    const second = p.setJoinCols(id, ['TRT01A', 'SEX', 'NEWCOL']);
+    const withNew = p.steps[0].cols.slice();
+    const third = p.setJoinCols(id, ['SUBJID', 'TRT01A', 'TRTSDT', 'SEX']);
+    const full = 'cols' in p.steps[0];
+    const d3 = depth();
+    const fourth = p.setJoinCols(id, ['TRT01A']);
+    const d4 = depth();
+    const cleared = p.setJoinCols(id, null);
+    const d5 = depth();
+    p.undo();
+    const restored = p.steps[0].cols.slice();
+    // the right table's columns are not known: the given order stays
+    const q = new P.Pipeline();
+    q.addJoinKey('a', 'b', 'id', 'id');
+    q.setJoinCols(q.steps[0].id, ['z', 'y']);
+    out = {first: first, stored: stored, again: again, d0: d0, d1: d1, d2: d2, second: second, withNew: withNew,
+           third: third, full: full, d3: d3, fourth: fourth, d4: d4, cleared: cleared, d5: d5,
+           restored: restored, unknown: q.steps[0].cols};
+  "))
+  expect_true(out$first)
+  expect_identical(unlist(out$stored), c("TRT01A", "SEX"))
+  expect_identical(out$d1, out$d0 + 1L)
+  expect_false(out$again)
+  expect_identical(out$d2, out$d1)
+  expect_true(out$second)
+  expect_identical(unlist(out$withNew), c("TRT01A", "SEX", "NEWCOL"))
+  # every other column ticked: no list is stored
+  expect_true(out$third)
+  expect_false(out$full)
+  expect_true(out$fourth)
+  expect_true(out$cleared)
+  expect_identical(out$d5, out$d4 + 1L)
+  expect_identical(unlist(out$restored), "TRT01A")
+  expect_identical(unlist(out$unknown), c("z", "y"))
+})
+
+test_that("describe shortens a long cols list and puts it before the rule label", {
+  out <- run_pipeline_js(paste0(cols_js, "
+    const p = mk();
+    const id = p.steps[0].id;
+    const t = [];
+    p.setJoinCols(id, ['TRT01A', 'TRTSDT', 'SEX']); t.push(p.describe(p.steps[0]));
+    const r = new P.Pipeline();
+    r.addJoinKey('visits', 'labs', 'id', 'id');
+    const rid = r.steps[0].id;
+    r.setTables({visits: {kinds: {vdate: 'Date'}}, labs: {kinds: {ldate: 'Date'}}});
+    r.setJoinRule(rid, {shape: 'window', xCol: 'vdate', yCol: 'ldate', from: -7, to: 7});
+    r.setJoinCols(rid, ['lval']);
+    out = {t: t, rule: r.describe(r.steps[0])};
+    const s = new P.Pipeline();
+    s.addJoinKey('a', 'b', 'id', 'id');
+    s.setJoinCols(s.steps[0].id, ['A', 'B', 'C', 'D', 'E']);
+    out.five = s.describe(s.steps[0]);
+  "))
+  expect_identical(out$t[[1]], "left join adsl on STUDYID, USUBJID · TRT01A, TRTSDT, SEX")
+  expect_true(endsWith(out$five, " · A, B, C + 2 more"))
+  expect_true(endsWith(out$rule, "on id · lval · ldate within -7..+7 days of vdate"))
+})
+
+test_that("normalize drops a non-array cols", {
+  out <- run_pipeline_js("
+    const p = new P.Pipeline();
+    p.load({steps: [{kind: 'join', table: 'a', right: 'b', by: [{left: 'id', right: 'id'}], cols: 'TRT01A'},
+                    {kind: 'join', table: 'a', right: 'c', by: [{left: 'id', right: 'id'}], cols: ['X']}]});
+    out = {first: 'cols' in p.steps[0], second: p.steps[1].cols};
+  ")
+  expect_false(out$first)
+  expect_identical(unlist(out$second), "X")
+})
+
+test_that("disableMissing names a lost chosen column", {
+  out <- run_pipeline_js(paste0(cols_js, "
+    const p = mk();
+    p.setJoinCols(p.steps[0].id, ['TRT01A', 'SEX']);
+    const r = p.disableMissing('adsl', ['STUDYID', 'USUBJID', 'SEX']);
+    out = {disabled: r.disabled.length, missing: r.missing, enabled: p.steps[0].enabled};
+  "))
+  expect_identical(out$disabled, 1L)
+  expect_identical(unlist(out$missing), "TRT01A")
+  expect_false(out$enabled)
+})
+
+test_that("setTables keeps columns and partial", {
+  out <- run_pipeline_js("
+    const p = new P.Pipeline();
+    const a = p.setTables({t: {columns: ['a', 'b'], partial: true}, u: {}});
+    const same = p.setTables({t: {columns: ['a', 'b'], partial: true}, u: {}});
+    const changed = p.setTables({t: {columns: ['a', 'b', 'c'], partial: true}, u: {}});
+    out = {a: a, same: same, changed: changed, t: p.tables.t, u: p.tables.u};
+  ")
+  expect_true(out$a)
+  expect_false(out$same)
+  expect_true(out$changed)
+  expect_identical(unlist(out$t$columns), c("a", "b", "c"))
+  expect_true(out$t$partial)
+  expect_null(out$u$columns)
+  expect_false(out$u$partial)
+})

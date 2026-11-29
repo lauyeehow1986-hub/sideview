@@ -247,3 +247,104 @@ supp_run <- function(code, ...) {
 sv_cdisc_cards <- function(tables, cdisc = "auto") {
   sv_cdisc_finalize(sv_normalize_cards(tables), cdisc)
 }
+
+# ---- derive_vars_merged() fixtures (E2): synthetic adae / adsl pairs for the admiral form ----
+# Each fixture is list(x, y, by, cols, type, strict). `x` is the left table (adae), `y` the right
+# (adsl), `by` a named character vector (names = left columns, values = right columns), `cols` NULL
+# (all columns) or the chosen right columns, `strict` NULL or the stored join check arguments.
+sv_dvm_fixtures <- function() {
+  adsl <- data.frame(
+    STUDYID = "SV-001",
+    USUBJID = c("S-01", "S-02", "S-03", "S-04", "S-05", NA),
+    SUBJID = c("01", "02", "03", "04", "05", "06"),
+    TRT01A = c("A", "B", "A", "B", "A", "B"),
+    TRTSDT = as.Date("2024-01-01") + c(0, 1, 2, 3, 4, 5),
+    SEX = c("F", "M", "F", "M", "F", "M"),
+    AGE = c(34, 51, 62, 45, 29, 70),
+    `TRT 01P` = c("A", "B", "A", "B", "A", "B"),
+    stringsAsFactors = FALSE, check.names = FALSE)
+  attr(adsl$TRT01A, "label") <- "Actual Treatment"
+  attr(adsl$TRTSDT, "label") <- "Treatment Start Date"
+  attr(adsl$AGE, "label") <- "Age"
+  adae <- data.frame(
+    STUDYID = "SV-001",
+    USUBJID = c("S-02", "S-01", "S-02", NA, "S-04", NA, "S-09", "S-05"),
+    AESEQ = 1:8,
+    AETERM = c("Headache", "Nausea", "Rash", "Cough", "Fever", "Cough", "Rash", "Nausea"),
+    AESEV = c("MILD", "MODERATE", "MILD", "SEVERE", "MILD", "MILD", "MODERATE", "MILD"),
+    stringsAsFactors = FALSE)
+  by <- c(STUDYID = "STUDYID", USUBJID = "USUBJID")
+  mk <- function(x = adae, y = adsl, by. = by, cols = NULL, strict = NULL)
+    list(x = x, y = y, by = by., cols = cols, type = "left_join", strict = strict)
+  base <- mk()
+  ren <- adsl
+  names(ren)[names(ren) == "USUBJID"] <- "SUBJ"
+  fct <- adae
+  fct$USUBJID <- factor(fct$USUBJID)
+  tbl <- adae
+  class(tbl) <- c("tbl_df", "tbl", "data.frame")
+  clash <- adae
+  clash$AGE <- seq_len(nrow(clash))
+  dup <- adsl[c(1:6, 3), ]
+  dup_na <- adsl[c(1:6, 6), ]
+  cut_dup <- adsl[c(1:6, 2), ]
+  cut_clash <- adsl
+  cut_clash$AESEV <- "X"
+  list(
+    dvm_base = base,
+    dvm_subset = mk(cols = c("TRT01A", "TRTSDT")),
+    dvm_none = mk(cols = character(0)),
+    dvm_nonsyn = mk(cols = "TRT 01P"),
+    dvm_renamed = mk(y = ren, by. = c(STUDYID = "STUDYID", USUBJID = "SUBJ")),
+    dvm_fct = mk(x = fct),
+    dvm_tbl = mk(x = tbl),
+    dvm_strict_rel = mk(strict = list(left_join = list(relationship = "many-to-one"))),
+    dvm_clash = mk(x = clash),
+    dvm_dup = mk(y = dup),
+    dvm_dup_na = mk(y = dup_na),
+    dvm_cut_dup = mk(y = cut_dup),
+    dvm_cut_clash = mk(y = cut_clash)
+  )
+}
+
+# Compose the join of f$x (adae) to f$y (adsl) through the pipeline. `style` NULL leaves the style
+# unset. Facts are what the join check would report: no error, the repeated-key count from R.
+dvm_compose <- function(f, style = "pharmaverse", pipe = "%>%") {
+  keys <- unname(f$by)
+  dups <- duplicated(f$y[, keys, drop = FALSE])
+  n_dup <- nrow(unique(f$y[dups, keys, drop = FALSE]))
+  pairs <- unname(Map(function(l, r) list(left = l, right = r), names(f$by), unname(f$by)))
+  strict <- if (is.null(f$strict)) "" else sprintf(
+    "p.setJoinStrict(J.id, true); p.setJoinCheck(sig, %s);", jsonlite::toJSON(f$strict, auto_unbox = TRUE))
+  cols <- if (is.null(f$cols)) "" else sprintf("p.setJoinCols(J.id, %s);",
+                                              jsonlite::toJSON(as.list(f$cols), auto_unbox = TRUE))
+  run_pipeline_js(sprintf("
+    const p = new P.Pipeline(); p.setPipe(%s); %s
+    p.setTables({adae: {columns: %s}, adsl: {columns: %s}});
+    p.addJoinKeys('adae', 'adsl', %s, %s);
+    const J = p.steps[0];
+    const sig = p.joinSig(J);
+    p.setJoinFacts(sig, {dup_keys_y: %d, error: false});
+    %s
+    %s
+    out = p.compose();",
+    jsonlite::toJSON(pipe, auto_unbox = TRUE),
+    if (is.null(style)) "" else sprintf("p.setStyle(%s);", jsonlite::toJSON(style, auto_unbox = TRUE)),
+    jsonlite::toJSON(as.list(names(f$x)), auto_unbox = TRUE), jsonlite::toJSON(as.list(names(f$y)), auto_unbox = TRUE),
+    jsonlite::toJSON(pairs, auto_unbox = TRUE), jsonlite::toJSON(f$type, auto_unbox = TRUE),
+    n_dup, cols, strict))
+}
+
+# Run composed code with adae = f$x and adsl = f$y (or the given adsl).
+dvm_run <- function(code, f, adsl = f$y) {
+  env <- list2env(list(adae = f$x, adsl = adsl), parent = globalenv())
+  env$`%>%` <- dplyr::`%>%`
+  eval(parse(text = code), envir = env)
+}
+
+# Two results are the same data frame, values, attributes and column order (row names aside).
+dvm_same <- function(a, b) {
+  rownames(a) <- NULL
+  rownames(b) <- NULL
+  identical(a, b)
+}

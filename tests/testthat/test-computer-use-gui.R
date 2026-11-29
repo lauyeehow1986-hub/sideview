@@ -478,3 +478,29 @@ test_that("Computer Use GUI: Scenario 16 - Code select, combine_supp step and pa
     expect_true(isTRUE(s16[[nm]]), info = nm)
   }
 })
+
+# ==============================================================================
+# Scenario 17: Columns picker, derive_vars_merged() step line and panel line
+# ==============================================================================
+test_that("Computer Use GUI: Scenario 17 - Columns picker, derive_vars_merged() step and panel lines", {
+  res <- run_gui_test_scenarios()
+  s17 <- res$scenario17
+
+  expect_gt(length(s17), 0)
+  for (nm in names(s17)) {
+    expect_true(isTRUE(s17[[nm]]), info = nm)
+  }
+})
+
+# ==============================================================================
+# Scenario 18: Columns picker in the list view (form and Pipeline section)
+# ==============================================================================
+test_that("Computer Use GUI: Scenario 18 - Columns picker in the list view", {
+  res <- run_gui_test_scenarios()
+  s18 <- res$scenario18
+
+  expect_gt(length(s18), 0)
+  for (nm in names(s18)) {
+    expect_true(isTRUE(s18[[nm]]), info = nm)
+  }
+})

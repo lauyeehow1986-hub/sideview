@@ -1,6 +1,6 @@
 Package: sideview
 Title: Explore and Join Many Tables on a Zoomable Canvas
-Version: 0.11.0
+Version: 0.12.0
 Authors@R: c(
     person("Yee How", "Lau", email = "lauyeehow1986@gmail.com", role = c("aut", "cre", "cph"))
   )
@@ -32,6 +32,7 @@ Imports:
 Suggests:
     testthat (>= 3.0.0),
     shinytest2,
+    admiral (>= 1.1.0),
     arrow,
     bit64,
     haven,

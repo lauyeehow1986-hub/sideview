@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">sideview</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.11.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.12.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -35,6 +35,24 @@
       <small>Source: <a href="https://github.com/lauyeehow1986-hub/sideview/blob/HEAD/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.12.0" id="sideview-0120-development">sideview 0.12.0 (development)<a class="anchor" aria-label="anchor" href="#sideview-0120-development"></a></h2>
+<p>Pharmaverse code (E2): an eligible left join can be written with <code><a href="https:/pharmaverse.github.io/admiral/v1.5.0/cran-release/reference/derive_vars_merged.html">admiral::derive_vars_merged()</a></code>, and a join step has a Columns picker. Checked with unit tests and the mock-DOM tests; not yet checked by hand in RStudio.</p>
+<div class="section level3">
+<h3 id="columns-picker-on-join-steps-0-12-0">Columns picker on join steps<a class="anchor" aria-label="anchor" href="#columns-picker-on-join-steps-0-12-0"></a></h3>
+<ul><li>A join step has a <strong>Columns</strong> button (drawer builder, and the list view’s Join form and Pipeline section). It opens a list of the right table’s columns with a checkbox each, and <strong>All</strong> / <strong>None</strong> buttons. The join then brings in only the ticked columns: <code>dplyr::select(&lt;right&gt;, &lt;keys&gt;, &lt;ticked columns&gt;)</code> replaces the bare right table, in both code styles and both pipes. Right keys are always kept and are not listed; the columns a date rule uses are always kept and shown ticked and locked.</li>
+<li>Ticking every column stores no list, so the join keeps bringing in every column, including one that a later data cut adds. With a list, a new column in the right table is not brought in; the picker shows it unticked. <code>None</code> is allowed.</li>
+<li>The step line names the chosen columns (<code>TRT01A, TRTSDT, SEX</code>, or <code>A, B, C + 4 more</code>, or <code>no columns</code>). Semi and anti joins ignore the list and have no picker; a right table with steps of its own that change its columns disables the button and says why.</li>
+<li>The list is saved in the workspace state as an optional <code>cols</code> field on the join step (the schema is unchanged). Opening such a workspace in an older sideview ignores <code>cols</code> and brings in every column.</li>
+</ul></div>
+<div class="section level3">
+<h3 id="admiralderive_vars_merged-0-12-0"><code>admiral::derive_vars_merged()</code><a class="anchor" aria-label="anchor" href="#admiralderive_vars_merged-0-12-0"></a></h3>
+<ul><li>In the pharmaverse style an eligible left join is written as <code>&lt;left chain&gt; %&gt;% admiral::derive_vars_merged(dataset_add = &lt;right&gt;, by_vars = admiral::exprs(...), new_vars = admiral::exprs(...))</code>, with <code>relationship =</code> when Strict has one. <code>new_vars</code> is left out when the join brings in every column.</li>
+<li>As for <code>combine_supp()</code>, sideview writes it only when its result (values, labels, row order and column order) equals the <code>dplyr</code> code’s. Otherwise the join stays <code>dplyr</code> and the step line says why: the join is not a left join, it has a date rule, a table is an arrow or duckdb table, the right table has steps of its own, the join check failed or saw only part of the right table, keys repeat in the right table (<code>derive_vars_merged()</code> would stop), a column is in both tables, or Strict’s <code>unmatched = "error"</code> is set. A join whose check has not come back yet stays <code>dplyr</code> and says nothing.</li>
+<li>The join check panel shows <code>derive_vars_merged(): yes</code> or <code>derive_vars_merged(): no, &lt;reason&gt;</code> in the pharmaverse style. In the gadget or a module the step line says when <code>admiral</code> 1.1.0 or later is not installed (the reply has an R-only <code>admiral_installed</code> field; the widget cannot know). <code>admiral</code> (1.1.0 or later) is in <code>Suggests</code>.</li>
+<li>A pharmaverse-style workspace saved with 0.11.0 may now open with <code>admiral</code> code where it had a <code>dplyr</code> join. The result of the code is the same.</li>
+</ul></div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.11.0" id="sideview-0110-development">sideview 0.11.0 (development)<a class="anchor" aria-label="anchor" href="#sideview-0110-development"></a></h2>
 <p>Pharmaverse code (E1): a SUPP– merge can be written with <code><a href="https://pharmaverse.github.io/metatools/reference/combine_supp.html" class="external-link">metatools::combine_supp()</a></code>. Development version; the release number is decided at merge time. Checked with unit tests and real-browser tests (headless Chrome); not yet checked by hand in RStudio.</p>
@@ -283,7 +301,7 @@
 <div class="section level3">
 <h3 id="shiny-module-and-proxy-0-4-0">Shiny module and proxy<a class="anchor" aria-label="anchor" href="#shiny-module-and-proxy-0-4-0"></a></h3>
 <ul><li>
-<strong><code><a href="../reference/sideviewUI.html">sideviewUI()</a></code> / <code><a href="../reference/sideviewUI.html">sideviewServer()</a></code></strong> put an R-backed canvas into your own Shiny app, several per page. The server returns a proxy with the reactives <code><a href="https://rstudio.github.io/htmltools/reference/builder.html" class="external-link">code()</a></code>, <code>pipeline()</code>, <code>state()</code> and <code>cards()</code>, and <code>sideviewProxy(id)</code> reaches the same canvas from elsewhere in the session. <code>cards =</code> can be a reactive; <code><a href="https://rdrr.io/pkg/shiny/man/req.html" class="external-link">req()</a></code> in it means “no cards yet”. Lazy (arrow / duckdb) cards in a module show their true size, not “First 500 of …”, because R serves the whole table.</li>
+<strong><code><a href="../reference/sideviewUI.html">sideviewUI()</a></code> / <code><a href="../reference/sideviewUI.html">sideviewServer()</a></code></strong> put an R-backed canvas into your own Shiny app, several per page. The server returns a proxy with the reactives <code>code()</code>, <code>pipeline()</code>, <code>state()</code> and <code>cards()</code>, and <code>sideviewProxy(id)</code> reaches the same canvas from elsewhere in the session. <code>cards =</code> can be a reactive; <code>req()</code> in it means “no cards yet”. Lazy (arrow / duckdb) cards in a module show their true size, not “First 500 of …”, because R serves the whole table.</li>
 <li>
 <strong>Verbs:</strong> <code><a href="../reference/sv_add_card.html">sv_add_card()</a></code>, <code><a href="../reference/sv_add_card.html">sv_replace_card()</a></code>, <code><a href="../reference/sv_add_card.html">sv_remove_card()</a></code>, <code><a href="../reference/sv_add_card.html">sv_set_state()</a></code> and <code><a href="../reference/sv_add_card.html">sv_highlight()</a></code>, which pipe. A replace keeps the card’s place and size, re-checks the join keys, and <strong>disables, not deletes</strong>, any pipeline step that names a column the new table lacks (a <code>mutate</code> expression that uses it included), with one toast. A replace also keeps the card’s header sort and filter, so the canvas still agrees with the code.</li>
 <li>

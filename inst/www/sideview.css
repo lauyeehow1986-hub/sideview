@@ -1795,6 +1795,116 @@ html.sv-standalone body {
   outline-offset: 1px;
 }
 
+/* The Columns button and picker of a join step: which right-table columns the join brings in */
+.sideview-container .sideview-step-cols {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 3px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--sv-radius-sm);
+  background: none;
+  color: var(--sv-text-muted);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.sideview-container .sideview-step-cols:hover:not(:disabled) {
+  background: var(--sv-hover-overlay);
+}
+
+.sideview-container .sideview-step-cols.has-cols,
+.sideview-container .sideview-step-cols.is-open {
+  color: var(--sv-primary-text);
+  background: var(--sv-primary-subtle);
+}
+
+.sideview-container .sideview-step-cols:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.sideview-container .sideview-cols-row {
+  flex: 1 0 100%;
+  box-sizing: border-box;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  order: 2;
+  margin-top: 2px;
+  padding: 6px;
+  border: 1px solid var(--sv-border-light);
+  border-radius: var(--sv-radius-sm);
+  background: var(--sv-surface-secondary);
+  color: var(--sv-text);
+}
+
+.sideview-container .sideview-cols-heading {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--sv-text);
+  overflow-wrap: anywhere;
+}
+
+.sideview-container .sideview-cols-btn {
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--sv-border);
+  border-radius: var(--sv-radius-sm);
+  background: var(--sv-surface);
+  color: var(--sv-text);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.sideview-container .sideview-cols-break {
+  flex: 1 0 100%;
+  height: 0;
+}
+
+.sideview-container .sideview-cols-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 1 11em;
+  min-width: 0;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.sideview-container .sideview-cols-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sideview-container .sideview-cols-note {
+  flex: 0 0 auto;
+  color: var(--sv-text-muted);
+  white-space: pre;
+}
+
+.sideview-container .sideview-cols-box:disabled {
+  cursor: not-allowed;
+}
+
+.sideview-container.sv-narrow .sideview-cols-item {
+  flex: 1 0 100%;
+}
+
+.sideview-container .sideview-cols-row :focus-visible,
+.sideview-container .sideview-step-cols:focus-visible {
+  outline: 2px solid var(--sv-focus-ring);
+  outline-offset: 1px;
+}
+
 .sideview-container .sideview-joincheck {
   margin-bottom: 12px;
   padding: 10px;
@@ -3590,6 +3700,10 @@ html.sv-standalone body {
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 8px 12px;
+  margin: 8px 0;
+}
+
+.sideview-container .sideview-lv-colsbox {
   margin: 8px 0;
 }
 

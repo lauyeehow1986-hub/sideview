@@ -85,6 +85,9 @@ class MockElement {
     return parseFloat(this.style.height) || (this.classList.contains('sideview-card') ? 240 : 30);
   }
 
+  get firstChild() { return this.children.length ? this.children[0] : null; }
+  get lastChild() { return this.children.length ? this.children[this.children.length - 1] : null; }
+
   get nextSibling() {
     if (!this.parentElement) return null;
     const idx = this.parentElement.children.indexOf(this);
@@ -2118,6 +2121,370 @@ function runAllScenarios() {
   s16_d.engine.destroy();
   s16_P.suppCheck = s16_orig;
   results.scenario16 = s16_r;
+
+  // ---------------------------------------------------------------------------
+  // SCENARIO 17: the Columns picker, the derive_vars_merged() step line and the panel line (E2)
+  const s17_r = {};
+  const s17_un = function (t) { return String(t).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&'); };
+  const s17_card = function (name, cols, rows, extra) {
+    const data = {};
+    cols.forEach(function (c, i) { data[c] = rows.map(function (r) { return r[i]; }); });
+    return Object.assign({ id: 'card_' + name, name: name, type: 'grid', x: name === 'adae' ? 10 : 400, y: 10,
+      dims: [rows.length, cols.length], data: data, col_types: s16_chr(cols), col_inexact: [] }, extra || {});
+  };
+  const s17_adslCols = ['USUBJID', 'AGE', 'SEX', 'RACE', 'TRT01A', 'TRTSDT'];
+  const s17_adslRows = [['P1', 30, 'F', 'A', 'X', 'd1'], ['P2', 40, 'M', 'B', 'Y', 'd2']];
+  const s17_adsl = function (extra) { return s17_card('adsl', s17_adslCols, s17_adslRows, extra); };
+  const s17_adae = function (cols, extra) {
+    return s17_card('adae', cols, [['P1', 'HEAD', 31, 'd3'].slice(0, cols.length), ['P2', 'RASH', 41, 'd4'].slice(0, cols.length)], extra);
+  };
+  const s17_make = function (cards, style, type) {
+    const a = s16_make(cards);
+    const e = a.engine;
+    // the widget path: hasR() was true while the engine started, so read the cards' basis again
+    e.syncTableMeta();
+    if (style) e.pipeline.setStyle(style);
+    const step = e.pipeline.add({
+      kind: 'join', table: 'adae', right: 'adsl', type: type || 'left_join',
+      by: [{ left: 'USUBJID', right: 'USUBJID' }]
+    }, 'join');
+    a.step = step;
+    a.li = function () { return a.el.querySelector('.sideview-step[data-step-id="' + step.id + '"]'); };
+    a.cur = function () { return e.pipeline.find(step.id); };
+    a.btn = function () { return a.li().querySelector('.sideview-step-cols'); };
+    a.root = function () { return a.li().querySelector('.sideview-cols-row'); };
+    a.heading = function () { const r = a.root(); return r ? r.querySelector('.sideview-cols-heading').textContent : null; };
+    a.boxes = function () { const r = a.root(); return r ? r.querySelectorAll('.sideview-cols-box') : []; };
+    a.box = function (col) { return a.boxes().filter(function (b) { return s17_un(b.dataset.col) === col; })[0]; };
+    a.ticked = function (b) { return b.hasAttribute('checked'); };
+    a.title = function () { return s17_un(a.li().querySelector('.sideview-step-text').getAttribute('title')); };
+    a.toggle = function (col, on) {
+      const b = a.box(col);
+      b.checked = on;
+      s16_fire(b, 'change');
+    };
+    return a;
+  };
+  const s17_adaeFull = ['USUBJID', 'AETERM', 'AGE', 'AESTDT'];
+  const s17_a = s17_make([s17_adae(s17_adaeFull), s17_adsl()]);
+  const s17_e = s17_a.engine;
+  const s17_id = s17_a.step.id;
+
+  // the button: on left, inner, right and full joins; not on semi and anti; labelled and collapsed
+  s17_r.button_labelled = !!s17_a.btn() && s17_a.btn().textContent === 'Columns' &&
+    s17_a.btn().getAttribute('aria-label') === 'Columns from adsl' && s17_a.btn().getAttribute('aria-expanded') === 'false' &&
+    s17_a.btn().dataset.stepAction === 'cols' && !s17_a.btn().hasAttribute('disabled');
+  const s17_types = {};
+  ['left_join', 'inner_join', 'right_join', 'full_join', 'semi_join', 'anti_join'].forEach(function (t) {
+    s17_e.pipeline.update(s17_id, { type: t });
+    s17_types[t] = !!s17_a.btn();
+  });
+  s17_e.pipeline.update(s17_id, { type: 'left_join' });
+  s17_r.button_on_four_types = s17_types.left_join && s17_types.inner_join && s17_types.right_join && s17_types.full_join;
+  s17_r.button_absent_on_semi_anti = !s17_types.semi_join && !s17_types.anti_join;
+
+  // a summarise step on adsl: the button is disabled, with the reason
+  const s17_sum = s17_e.pipeline.add({ kind: 'summarise', table: 'adsl', by: ['USUBJID'], aggs: [{ fn: 'n' }] });
+  s17_r.disabled_with_title = s17_a.btn().hasAttribute('disabled') &&
+    s17_a.btn().getAttribute('title') === 'adsl has steps that change its columns';
+  s17_e.pipeline.remove(s17_sum.id);
+  s17_r.enabled_again = !s17_a.btn().hasAttribute('disabled');
+
+  // opening the picker
+  s17_a.btn().click();
+  s17_r.opens = !!s17_a.root() && s17_a.root().dataset.stepId === s17_id && s17_a.btn().getAttribute('aria-expanded') === 'true' &&
+    s17_a.heading() === 'Columns from adsl (5 of 5)';
+  s17_r.one_box_per_non_key_column = s17_a.boxes().map(function (b) { return s17_un(b.dataset.col); }).join() === 'AGE,SEX,RACE,TRT01A,TRTSDT' &&
+    s17_a.boxes().every(function (b) { return s17_a.ticked(b); });
+  const s17_ageLabel = s17_a.box('AGE').parentElement;
+  s17_r.already_mark = s17_ageLabel.textContent.replace(/\s+/g, ' ').indexOf('(already in adae)') >= 0 &&
+    s17_a.box('SEX').parentElement.textContent.indexOf('already') < 0;
+  s17_r.all_none_buttons = s17_a.root().querySelectorAll('.sideview-cols-btn').map(function (b) { return b.textContent + '|' + b.getAttribute('title'); }).join() ===
+    'All|Every column, including ones a later data cut adds,None|null';
+
+  // editing: untick SEX
+  const s17_undo0 = s17_e.pipeline.undoStack.length;
+  s17_a.toggle('SEX', false);
+  s17_r.untick_heading = s17_a.heading() === 'Columns from adsl (4 of 5)';
+  s17_r.untick_cols = JSON.stringify(s17_a.cur().cols) === JSON.stringify(['AGE', 'RACE', 'TRT01A', 'TRTSDT']);
+  s17_r.untick_one_undo_step = s17_e.pipeline.undoStack.length === s17_undo0 + 1;
+  s17_r.untick_select_in_drawer = s17_a.el.querySelector('.sideview-code-text').textContent.indexOf('dplyr::select(') >= 0;
+  s17_r.untick_box_state = !s17_a.ticked(s17_a.box('SEX')) && s17_a.ticked(s17_a.box('AGE'));
+  s17_r.untick_step_line = s17_a.title().indexOf(' · AGE, RACE, TRT01A + 1 more') > 0;
+  s17_r.picker_stays_open = !!s17_a.root();
+  // None, then All
+  s17_a.root().querySelectorAll('.sideview-cols-btn')[1].click();
+  s17_r.none = s17_a.heading() === 'Columns from adsl (0 of 5)' && JSON.stringify(s17_a.cur().cols) === '[]' &&
+    s17_a.title().indexOf(' · no columns') > 0;
+  s17_a.root().querySelectorAll('.sideview-cols-btn')[0].click();
+  s17_r.all = s17_a.heading() === 'Columns from adsl (5 of 5)' && !('cols' in s17_a.cur()) &&
+    s17_a.el.querySelector('.sideview-code-text').textContent.indexOf('dplyr::select(') < 0;
+  // ticking the last unticked box stores no list
+  s17_a.toggle('SEX', false);
+  s17_a.toggle('SEX', true);
+  s17_r.tick_back_clears_cols = !('cols' in s17_a.cur()) && s17_a.heading() === 'Columns from adsl (5 of 5)';
+
+  // a rule column is ticked, disabled and marked; the picker and the rule row close each other
+  s17_e.pipeline.setTables(Object.assign({}, s17_e.pipeline.tables, {
+    adae: Object.assign({}, s17_e.pipeline.tables.adae, { kinds: Object.assign({}, s17_e.pipeline.tables.adae.kinds, { AESTDT: 'Date' }) }),
+    adsl: Object.assign({}, s17_e.pipeline.tables.adsl, { kinds: Object.assign({}, s17_e.pipeline.tables.adsl.kinds, { TRTSDT: 'Date' }) })
+  }));
+  s17_e.pipeline.setJoinRule(s17_id, { shape: 'before', xCol: 'AESTDT', yCol: 'TRTSDT', inclusive: true });
+  s17_r.rule_set = !!s17_a.cur().rule;
+  s17_r.rule_keeps_picker_open = !!s17_a.root();
+  const s17_tsd = s17_a.box('TRTSDT');
+  s17_r.rule_column_locked = !!s17_tsd && s17_tsd.hasAttribute('disabled') && s17_a.ticked(s17_tsd) &&
+    s17_tsd.parentElement.textContent.indexOf('(used by the date rule)') >= 0;
+  s17_a.root().querySelectorAll('.sideview-cols-btn')[1].click();
+  s17_r.none_keeps_rule_column = s17_a.heading() === 'Columns from adsl (1 of 5)';
+  s17_a.root().querySelectorAll('.sideview-cols-btn')[0].click();
+  s17_a.li().querySelector('.sideview-step-rule').click();
+  s17_r.rule_row_closes_picker = !s17_a.root() && !!s17_a.li().querySelector('.sideview-rule-row');
+  s17_a.btn().click();
+  s17_r.picker_closes_rule_row = !!s17_a.root() && !s17_a.li().querySelector('.sideview-rule-row') &&
+    s17_e.ruleDraft === null && s17_e.colsOpen === s17_id;
+  s17_a.btn().click();
+  s17_r.second_click_closes = !s17_a.root() && s17_a.btn().getAttribute('aria-expanded') === 'false';
+  s17_e.pipeline.setJoinRule(s17_id, null);
+
+  // Review Focus 3: a new right column while cols is set: unticked, and n is one higher
+  s17_e.pipeline.setJoinCols(s17_id, ['SEX']);
+  s17_a.btn().click();
+  const s17_open1 = s17_a.heading();
+  const s17_meta = JSON.parse(JSON.stringify(s17_e.pipeline.tables));
+  s17_meta.adsl.columns = s17_meta.adsl.columns.concat(['NEWCOL']);
+  s17_e.pipeline.setTables(s17_meta);
+  s17_e.renderPipeline();
+  s17_r.new_column_unticked = s17_open1 === 'Columns from adsl (1 of 5)' && s17_a.heading() === 'Columns from adsl (1 of 6)' &&
+    !!s17_a.box('NEWCOL') && !s17_a.ticked(s17_a.box('NEWCOL')) && s17_a.ticked(s17_a.box('SEX'));
+  s17_a.btn().click();
+  s17_e.destroy();
+
+  // the step line and the panel line: both styles, a clean join (adae has no AGE)
+  const s17_fresh = function (style, adsl, adae) {
+    const a = s17_make([s17_adae(adae || ['USUBJID', 'AETERM', 'AESTDT']), adsl || s17_adsl()], style);
+    return a;
+  };
+  const s17_box = function (a) {
+    if (!a.el.querySelector('.sideview-joincheck')) {
+      const p = new MockElement('DIV');
+      p.className = 'sideview-joincheck';
+      a.el.appendChild(p);
+    }
+    return a.el.querySelector('.sideview-joincheck');
+  };
+  const s17_panel = function (a) {
+    s17_box(a);
+    a.engine.activateDrawerTab('discrepancy');
+    a.engine.showJoinCheck(a.step.id);
+    const p = s17_box(a).querySelector('.sideview-joincheck-merged');
+    return p ? s17_un(p.textContent) : null;
+  };
+  const s17_d = s17_fresh('dplyr');
+  s17_d.engine.pipeline.setJoinCols(s17_d.step.id, ['SEX', 'AGE']);
+  s17_r.dplyr_cols_text = s17_d.title().indexOf(' · AGE, SEX') > 0 && s17_d.title().indexOf('derive_vars_merged') < 0 &&
+    s17_d.title().indexOf('dplyr:') < 0;
+  s17_r.dplyr_no_panel_line = s17_panel(s17_d) === null;
+  s17_d.engine.destroy();
+  const s17_p = s17_fresh('pharmaverse');
+  s17_r.pharmaverse_note = s17_p.title().slice(-' · derive_vars_merged()'.length) === ' · derive_vars_merged()';
+  s17_r.pharmaverse_code = s17_p.el.querySelector('.sideview-code-text').textContent.indexOf('admiral::derive_vars_merged(') >= 0;
+  s17_r.pharmaverse_panel_yes = s17_panel(s17_p) === 'derive_vars_merged(): yes';
+  s17_p.engine.pipeline.setJoinCols(s17_p.step.id, ['SEX']);
+  s17_r.pharmaverse_cols_then_note = s17_p.title().indexOf(' · SEX') > 0 &&
+    s17_p.title().slice(-' · derive_vars_merged()'.length) === ' · derive_vars_merged()' &&
+    s17_p.title().indexOf(' · SEX') < s17_p.title().indexOf(' · derive_vars_merged()');
+  // R says admiral is missing: only an explicit false
+  const s17_sig = s17_p.engine.joinDiagSig(s17_p.cur());
+  s17_p.engine.joinDiag[s17_sig].admiral_installed = false;
+  s17_p.engine.renderPipeline();
+  s17_r.not_installed_note = s17_p.title().slice(-' · needs admiral 1.1.0 or later to run'.length) === ' · needs admiral 1.1.0 or later to run' &&
+    s17_p.title().indexOf('derive_vars_merged()') < 0;
+  delete s17_p.engine.joinDiag[s17_sig].admiral_installed;
+  s17_p.engine.renderPipeline();
+  s17_r.unknown_installed_no_warning = s17_p.title().indexOf('needs admiral') < 0 && s17_p.title().indexOf(' · derive_vars_merged()') > 0;
+  s17_p.engine.destroy();
+  // a repeated key in adsl
+  const s17_dup = s17_fresh('pharmaverse', s17_card('adsl', s17_adslCols,
+    [['P1', 30, 'F', 'A', 'X', 'd1'], ['P1', 31, 'F', 'A', 'X', 'd1'], ['P2', 40, 'M', 'B', 'Y', 'd2']]));
+  const s17_dupNote = ' · dplyr: 1 key repeats in adsl; derive_vars_merged() would stop';
+  s17_r.dup_note = s17_dup.title().slice(-s17_dupNote.length) === s17_dupNote;
+  s17_r.dup_panel_no = s17_panel(s17_dup) === 'derive_vars_merged(): no, 1 key repeats in adsl; derive_vars_merged() would stop';
+  s17_r.dup_code_is_dplyr = s17_dup.el.querySelector('.sideview-code-text').textContent.indexOf('admiral::') < 0;
+  s17_dup.engine.destroy();
+  // a column in both tables (AGE)
+  const s17_clash = s17_fresh('pharmaverse', null, s17_adaeFull);
+  s17_r.clash_panel_no = s17_panel(s17_clash) === 'derive_vars_merged(): no, AGE is in both tables';
+  s17_clash.engine.destroy();
+  // a semi join: no panel line
+  const s17_semi = s17_fresh('pharmaverse', null, null);
+  s17_semi.engine.pipeline.update(s17_semi.step.id, { type: 'semi_join' });
+  s17_r.semi_no_panel_line = s17_panel(s17_semi) === null && s17_semi.title().indexOf('derive_vars_merged') < 0;
+  s17_semi.engine.destroy();
+  // no note before the reply (the gadget asks R, which has not answered)
+  const s17_wait = s17_make([s17_adae(['USUBJID', 'AETERM']), s17_adsl()], null);
+  s17_wait.engine.hasR = function () { return true; };
+  s17_wait.engine.pipeline.setStyle('pharmaverse');
+  s17_wait.engine.joinDiag = {};
+  s17_wait.engine.joinDiagPending = {};
+  s17_wait.engine.pipeline.clearJoinChecks();
+  s17_wait.engine.renderPipeline();
+  s17_r.pending_no_note = s17_wait.title().indexOf('derive_vars_merged') < 0 && s17_wait.title().indexOf('dplyr:') < 0 &&
+    s17_wait.li().querySelector('.sideview-step-diag').textContent.indexOf('Checking') === 0;
+  const s17_wsig = s17_wait.engine.joinDiagSig(s17_wait.cur());
+  s17_wait.engine.onJoinDiagnostics({
+    id: s17_wsig, status: 'ok', relationship: 'one-to-one', by: [{ left: 'USUBJID', right: 'USUBJID' }],
+    n_x: 2, n_y: 2, matched_x: 2, matched_y: 2, match_rate_x: 1, match_rate_y: 1, distinct_x: 2, distinct_y: 2,
+    distinct_matched: 2, dup_keys_x: 0, dup_keys_y: 0, na_x: 0, na_y: 0,
+    rows: { left_join: 2, inner_join: 2, semi_join: 2, anti_join: 0 }, unmatched_x: [], unmatched_y: [],
+    type_issues: [], warnings: [], hints: [], strict_args: {}, admiral_installed: false
+  });
+  s17_r.reply_adds_note = s17_wait.title().slice(-' · needs admiral 1.1.0 or later to run'.length) === ' · needs admiral 1.1.0 or later to run';
+  s17_wait.engine.destroy();
+
+  // the widget: a truncated card is a preview, so the join check saw only part of it
+  const s17_trunc = s17_fresh('pharmaverse', s17_adsl({ truncated: true, totalRows: 3000 }));
+  const s17_partialNote = ' · dplyr: the join check saw only part of adsl';
+  s17_r.truncated_card_is_preview = s17_trunc.engine.cardElByName('adsl').dataset.rowsBasis === 'preview' &&
+    s17_trunc.engine.pipeline.tables.adsl.partial === true;
+  s17_r.partial_note = s17_trunc.title().slice(-s17_partialNote.length) === s17_partialNote;
+  s17_trunc.engine.destroy();
+
+  // Review Focus 5: names that are markup or hold a quote
+  const s17_oddCols = ['USUBJID', '<b>x</b>', 'a"b'];
+  const s17_odd = s17_make([s17_adae(['USUBJID', 'AETERM']), s17_card('adsl', s17_oddCols, [['P1', 1, 2], ['P2', 3, 4]])]);
+  s17_odd.btn().click();
+  s17_r.odd_names_escaped = !!s17_odd.root() && s17_odd.root().querySelectorAll('b').length === 0 &&
+    s17_odd.root().textContent.indexOf('&lt;b&gt;x&lt;/b&gt;') >= 0 && s17_odd.heading() === 'Columns from adsl (2 of 2)';
+  const s17_html = s17_odd.engine.colsPickerHtml({ right: 'r<i>', table: 't"', columns: ['<b>x</b>', 'a"b'], ticked: null,
+    locked: [], already: ['a"b'], idPrefix: 'p' });
+  s17_r.builder_escapes = s17_html.indexOf('<b>') < 0 && s17_html.indexOf('<i>') < 0 &&
+    s17_html.indexOf('data-col="a&quot;b"') > 0 && s17_html.indexOf('(already in t&quot;)') > 0 &&
+    s17_html.indexOf('Columns from r&lt;i&gt; (2 of 2)') > 0;
+  // a browser decodes the attribute; the mock keeps it as written
+  const s17_qb = s17_odd.boxes().filter(function (b) { return s17_un(b.dataset.col) === 'a"b'; })[0];
+  s17_qb.dataset.col = 'a"b';
+  s17_qb.checked = false;
+  s16_fire(s17_qb, 'change');
+  s17_r.quote_name_toggles = JSON.stringify(s17_odd.cur().cols) === JSON.stringify(['<b>x</b>']) &&
+    s17_odd.heading() === 'Columns from adsl (1 of 2)';
+  s17_odd.engine.destroy();
+  results.scenario17 = s17_r;
+
+  // ---- scenario 18: the Columns picker in the list view (Task 6) ----
+  const s18_r = {};
+  // the mock focus() does nothing: record it, so focus can be checked (put back after the scenario)
+  const s18_focus = MockElement.prototype.focus;
+  MockElement.prototype.focus = function () { document.activeElement = this; };
+  eval(fs.readFileSync(path.join(path.dirname(sideviewPath), 'sv-listview.js'), 'utf8'));
+  const s18_make = function (cards) {
+    const a = s16_make(cards);
+    a.engine.syncTableMeta();
+    a.engine.setView('list');
+    a.lv = a.engine.listView;
+    a.form = function () { return a.lv.join.form; };
+    a.picker = function () { return a.form().querySelector('.sideview-cols-row'); };
+    a.heading = function () { const r = a.picker(); return r ? r.querySelector('.sideview-cols-heading').textContent : null; };
+    a.boxes = function () { const r = a.picker(); return r ? r.querySelectorAll('.sideview-cols-box') : []; };
+    a.box = function (col) { return a.boxes().filter(function (b) { return s17_un(b.dataset.col) === col; })[0]; };
+    a.setSel = function (sel, v) { sel.value = v; s16_fire(sel, 'change'); };
+    a.fill = function (left, right, type) {
+      const j = a.lv.join;
+      a.setSel(j.shape, 'none');
+      a.setSel(j.left, left);
+      a.setSel(j.right, right);
+      a.setSel(j.pairs[0].pair.left, 'USUBJID');
+      a.setSel(j.pairs[0].pair.right, 'USUBJID');
+      if (type) a.setSel(j.type, type);
+    };
+    a.toggle = function (col, on) { const b = a.box(col); b.checked = on; s16_fire(b, 'change'); };
+    a.add = function () { a.lv.join.check.click(); a.lv.join.add.click(); };
+    a.step = function () { return a.engine.pipeline.steps.filter(function (s) { return s.kind === 'join'; })[0]; };
+    a.btn = function (which) {
+      return a.picker().querySelectorAll('.sideview-cols-btn').filter(function (b) { return b.dataset.colsAction === which; })[0];
+    };
+    return a;
+  };
+  const s18_a = s18_make([s17_adae(s17_adaeFull), s17_adsl()]);
+  s18_r.no_picker_before_right_table = !s18_a.picker();
+  s18_a.fill('adae', 'adsl');
+  s18_r.picker_when_right_chosen = !!s18_a.picker() && s18_a.heading() === 'Columns from adsl (5 of 5)' &&
+    s18_a.picker().getAttribute('data-form') === 'join' &&
+    s18_a.boxes().map(function (b) { return s17_un(b.dataset.col); }).join() === 'AGE,SEX,RACE,TRT01A,TRTSDT';
+  s18_r.picker_between_rule_and_check = (function () {
+    const kids = s18_a.form().children.map(function (c) { return c.className; });
+    const at = function (re) { return kids.findIndex(function (c) { return re.test(c); }); };
+    return at(/sideview-lv-colsbox/) > at(/sideview-lv-rulebox/) && at(/sideview-lv-colsbox/) < at(/sideview-lv-actions/);
+  })();
+  s18_r.already_mark = s18_a.box('AGE').parentElement.textContent.indexOf('(already in adae)') >= 0;
+  s18_a.toggle('SEX', false);
+  s18_r.focus_stays_on_box = !!document.activeElement && document.activeElement.dataset.col === 'SEX';
+  s18_r.untick_updates_heading = s18_a.heading() === 'Columns from adsl (4 of 5)' && !s18_a.box('SEX').hasAttribute('checked');
+  s18_r.read_join_cols = JSON.stringify(s18_a.lv.readJoin().cols) === JSON.stringify(['AGE', 'RACE', 'TRT01A', 'TRTSDT']);
+  // changing the right table resets the choice
+  s18_a.setSel(s18_a.lv.join.right, 'adae');
+  s18_r.reset_on_right_change = s18_a.lv.readJoin().cols === null;
+  s18_a.setSel(s18_a.lv.join.right, 'adsl');
+  s18_a.fill('adae', 'adsl');
+  s18_r.back_to_all = s18_a.heading() === 'Columns from adsl (5 of 5)' && s18_a.lv.readJoin().cols === null;
+  // Add join step with SEX unticked
+  s18_a.toggle('SEX', false);
+  s18_a.add();
+  s18_r.add_sets_cols = !!s18_a.step() && JSON.stringify(s18_a.step().cols) === JSON.stringify(['AGE', 'RACE', 'TRT01A', 'TRTSDT']);
+  s18_r.code_drops_sex = s18_a.engine.pipeline.compose().indexOf('SEX') < 0 &&
+    s18_a.engine.pipeline.compose().indexOf('dplyr::select(adsl') >= 0;
+  // adding again on the same pair with every box ticked removes cols
+  s18_a.btn('all').click();
+  s18_r.all_button_resets = s18_a.lv.readJoin().cols === null && s18_a.heading() === 'Columns from adsl (5 of 5)';
+  s18_a.add();
+  s18_r.add_again_removes_cols = s18_a.engine.pipeline.steps.filter(function (s) { return s.kind === 'join'; }).length === 1 &&
+    s18_a.step().cols === undefined;
+  // None keeps no optional column
+  s18_a.btn('none').click();
+  s18_r.none_button = JSON.stringify(s18_a.lv.readJoin().cols) === '[]' && s18_a.heading() === 'Columns from adsl (0 of 5)';
+  // semi and anti joins bring no columns: no picker, no cols
+  s18_a.setSel(s18_a.lv.join.type, 'semi_join');
+  s18_r.no_picker_for_semi = !s18_a.picker() && s18_a.lv.readJoin().cols === null;
+  s18_a.setSel(s18_a.lv.join.type, 'left_join');
+  s18_r.picker_back_for_left = !!s18_a.picker();
+
+  // the Pipeline section's picker edits the step like the drawer's
+  const s18_stepSel = '.sideview-step[data-step-id="' + s18_a.step().id + '"]';
+  s18_a.el.querySelector(s18_stepSel + ' .sideview-step-cols').click();
+  const s18_proot = s18_a.el.querySelector(s18_stepSel + ' .sideview-cols-row');
+  s18_r.pipeline_picker_opens = !!s18_proot && s18_proot.dataset.stepId === s18_a.step().id && s18_a.engine.view === 'list';
+  const s18_pb = s18_proot.querySelectorAll('.sideview-cols-box').filter(function (b) { return s17_un(b.dataset.col) === 'AGE'; })[0];
+  s18_pb.checked = false;
+  s16_fire(s18_pb, 'change');
+  s18_r.pipeline_picker_edits_step = JSON.stringify(s18_a.step().cols) === JSON.stringify(['SEX', 'RACE', 'TRT01A', 'TRTSDT']);
+
+  // keyboard: every box is a real checkbox in the tab order
+  const s18_boxes = s18_a.el.querySelectorAll(s18_stepSel + ' .sideview-cols-box');
+  s18_r.boxes_in_tab_order = s18_boxes.length === 5 && s18_boxes.every(function (b) {
+    return b.getAttribute('type') === 'checkbox' && b.getAttribute('tabindex') !== '-1';
+  });
+  s18_a.engine.destroy();
+
+  // Task 5 finding 2: opening the picker focuses the first enabled box, not a locked rule column
+  const s18_lock = s17_make([s17_adae(s17_adaeFull), s17_adsl()]);
+  s18_lock.engine.pipeline.setJoinRule(s18_lock.step.id, { shape: 'before', xCol: 'AESTDT', yCol: 'AGE', inclusive: true });
+  s18_lock.btn().click();
+  s18_r.lock_fixture_has_disabled_box = s18_lock.boxes().filter(function (b) { return b.hasAttribute('disabled'); }).length >= 1;
+  s18_r.focus_first_enabled_box = !!document.activeElement && !!document.activeElement.classList &&
+    document.activeElement.classList.contains('sideview-cols-box') && !document.activeElement.hasAttribute('disabled');
+  s18_lock.engine.destroy();
+
+  // Task 5 finding 1: a card with no ports and no virtual table has unknown columns, not none
+  const s18_unk = s16_make([s17_adae(s17_adaeFull), s17_adsl()]);
+  const s18_adslEl = s18_unk.engine.cardElByName('adsl');
+  s18_adslEl._virtualTable = null;
+  s18_adslEl.querySelectorAll('.sideview-col-port').forEach(function (p) { p.remove(); });
+  s18_r.card_without_ports_is_unknown = s18_unk.engine.cardColNames('adsl') === null;
+  s18_unk.engine.syncTableMeta();
+  s18_r.unknown_not_recorded_empty = !(s18_unk.engine.pipeline.tables.adsl && Array.isArray(s18_unk.engine.pipeline.tables.adsl.columns));
+  s18_unk.engine.destroy();
+  MockElement.prototype.focus = s18_focus;
+  results.scenario18 = s18_r;
 
   // snapshots wait for the debounce, so they finish after the synchronous scenarios
   results.__later = function () {

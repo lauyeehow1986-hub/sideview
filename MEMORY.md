@@ -14,7 +14,7 @@ list view and the console, not only on the canvas.
 | C | Accessibility testing (axe-core, AX-tree tests, NVDA script, CI a11y job) | done, 0.8.0 (PR #12, NVDA fixes #19) |
 | B | Keyboard and low vision (access switch) | done, 0.9.0 (PR #20, version bump #22) |
 | D | Unmatched / dropped rows as cards; stack two tables and compare columns; compare data cuts by key | **D1 done, on `main` (42256d2; docs PR #23, a11y test fix PR #24)**; **D2 (stack) done, on `main` (PR #31; all RStudio checks confirmed by the user: gadget, duckdb, Arrow, widget, list view)**; build notes `plans/2026-11-17-d2-stack-design.md`, plan `plans/2026-11-17-d2-stack-implementation.md`; **D3 (compare data cuts) done, on `main` (PR #34; docs PR #35; all RStudio checks confirmed by the user; version 0.10.0 in DESCRIPTION)**; spec `plans/2026-11-16-derived-cards-design.md`, D1 plan `plans/2026-11-16-derived-cards-d1-implementation.md`; version bumped to 0.10.0 with D3 |
-| E | Order agreed 2026-11-22: **E1** `metatools::combine_supp()` code style for SUPP merges; **E2** ADSL merges written with `admiral::derive_vars_merged()`; then `dm` import and export; `pointblank` export; `metacore` spec check (labelled "spec check") | **E1 design approved 2026-11-22**: `plans/2026-11-22-e1-combine-supp-design.md`; plan `plans/2026-11-22-e1-combine-supp-implementation.md` (7 tasks); **E1 done (0.11.0): PR #37 merged 2026-11-29 (b805d63, head 1667433, CI green); RStudio check steps 1-7 passed (user, 2026-11-29); E2 is next** |
+| E | Order agreed 2026-11-22: **E1** `metatools::combine_supp()` code style for SUPP merges; **E2** ADSL merges written with `admiral::derive_vars_merged()`; then `dm` import and export; `pointblank` export; `metacore` spec check (labelled "spec check") | **E1 design approved 2026-11-22**: `plans/2026-11-22-e1-combine-supp-design.md`; plan `plans/2026-11-22-e1-combine-supp-implementation.md` (7 tasks); **E1 done (0.11.0): PR #37 merged 2026-11-29 (b805d63, head 1667433, CI green); RStudio check steps 1-7 passed (user, 2026-11-29)**; **E2 (0.12.0, branch `e/derive-vars-merged`, PR #39): RStudio check steps 1-8 passed (user, 2026-11-29; dialog, and step 8 also pane and browser)** |
 
 Other pending tasks:
 - [x] CI workflow was invalid since the a11y job (steps context in job env): fixed in PR #21 (2026-11-16).
@@ -378,6 +378,24 @@ Each sub-project gets its own spec, plan and build, in this order:
    fallback, workspace-version warning and migration slot, r-universe.
 
 ## Backlog (future rounds, not yet scheduled)
+- **From the E2 RStudio check** (2026-11-29; both also on `main` before E2, not fixed):
+  - **Copy** in the RStudio dialog left the old clipboard text. `copy-code` (sideview.js) calls `navigator.clipboard.writeText()` without
+    handling a failure and shows "Copied!" anyway; that the dialog blocks the write is suspected, not confirmed;
+  - list view **Add join step** is disabled until **Check join** succeeds, but no greyed-out style was found for it in sideview.css.
+- **E2 follow-ups** (0.12.0, from the task reviews and the final review 2026-11-29; none gives a silently different join result):
+  - list view: when Add makes or reuses a join step in the reverse direction, the Columns choice is dropped with no notice (toast, or map it);
+    when `columnsBefore` is null the "already in" fallback reads the raw card columns, so it misses columns from an earlier join;
+    one Add can make up to 3 undo steps (connections, rule, cols);
+  - `applyState` does not call `disableMissing`, so chosen columns are not re-checked after Open on other data (the code then fails loudly;
+    pre-existing for other step types);
+  - a chosen column that a date rule also uses is dropped from `cols` at load and does not come back if the rule is removed;
+  - module `$code()` can stay dplyr while the drawer shows admiral when the check reply lands after the snapshot debounce (a `checks` emit
+    skips `scheduleSnapshot`, pre-existing);
+  - `requireNamespace("admiral")` loads admiral into the session on the first join check (the plan chose this expression);
+  - docs: say in the CDISC article that an ADaM join on USUBJID alone usually stops at "STUDYID is in both tables"; add STUDYID to the keys;
+  - tests: no end-to-end admiral fixture for rule 8 (Strict with `unmatched`); `expect_error` without a message match in the later-cut test;
+    inline setup duplicated in test-merged.R; the custom-step test relies on `cols`; no module test for `admiral_installed`;
+    mock-DOM scenario 18 restores its `focus` stub outside try/finally; the list view form picker has no real-browser Tab/Space test.
 - **CDISC / pharmaverse follow-ups** (0.5.0 shipped recognition, badges, labels, codebook domain, `sv_read_cdisc()`):
   - Join keys (0.6.0) minors, deferred: `format(dup)` prints `1e+05` at R/cdisc_keys.R:232 (use `scientific = FALSE, trim = TRUE`);
     an ADSL without STUDYID joined by USUBJID alone gets no note 3 (`sv_keys_natural`); `spell` uses the left card's spelling for
@@ -437,6 +455,14 @@ Each sub-project gets its own spec, plan and build, in this order:
 
 
 ## Log
+
+### 2026-11-29 - E2: `admiral::derive_vars_merged()` and the join Columns picker, version 0.12.0 (branch `e/derive-vars-merged`, not pushed)
+- **Change:** a join step has an optional `cols` (null/absent = all, `[]` = none; `effectiveCols()`, `setJoinCols()`) with a Columns picker in the drawer and the list view (Join form and Pipeline section); with `cols` the join writes `dplyr::select(<right>, keys, rule y columns, cols)`, without it the code is byte-identical to 0.11.0. In the pharmaverse style an eligible left join is written with `admiral::derive_vars_merged()` (`mergedFor()`, eight rules, facts from `joinFacts`, `setTables` `columns`/`partial`, `knownColumnsBefore()`); no R twin. The `join_diagnostics_request` reply has the R-only `admiral_installed`. `cols` travels in workspace state (schema unchanged); an older sideview ignores it and brings in every column. A pharmaverse-style 0.11.0 workspace may now open with admiral code, same result.
+- **Docs (Task 7):** version 0.12.0, NEWS, CLAUDE.md (`cols`/`effectiveCols`, `admiral_installed`, "Pharmaverse joins (0.12.0)"), cdisc article section, README bullet, `devtools::document()` (no change), site rebuilt (`docs/CLAUDE.*`, `docs/MEMORY.*` and their search.json entries removed). The sv-listview.js header comment now says the column picker is the one place escaped HTML is used (`syncCols`).
+- **Verified (automated only, Task 7, Windows):** `pkgdown::check_pkgdown()`: no problems. `NOT_CRAN=true devtools::test(filter = 'browser|gui', invert = TRUE)` (browser and gui files left out on this machine, they stall; the controller runs them at finishing): FAIL 0, WARN 0, SKIP 0, PASS 30712. `devtools::check()`: 0 errors, 0 warnings, 1 NOTE (`''NULL''` in the check directory, the same environment NOTE as in E1); its tests step ran 128 minutes (skips node tests as on CI). `pkgdown::build_site(preview = FALSE)` built.
+- **Known edge:** `cardColNames()` now returns null when nothing is known, so a card with zero columns makes `cardRows` say "not on the canvas".
+- **Final-review fix wave (2026-11-29):** NEWS now says right keys are kept and not listed while a date rule's columns are kept, ticked and locked; `cols` is cleaned (unique non-empty strings, no right keys or rule columns) in `normalize` and `effectiveColsOf` through one helper shared with `setJoinCols`; a join check reply without a usable `dup_keys_y` is unknown (the check stays pending) instead of 0, except an error reply; rule 3 also refuses a lazy SUPP table of an earlier enabled `supp` step on the left chain. Tests in test-merged.R.
+- **Status:** built, awaiting RStudio check. Not checked by hand in RStudio; the checks are recorded here after the user reports them.
 
 ### 2026-11-23 - E1: `metatools::combine_supp()` code style for SUPP merges, version 0.11.0 (branch `e/combine-supp`)
 - **Change:** `code_style = c("dplyr", "pharmaverse")` on `sideview()`, `sideview_ui()`, `sideview_widget()`, `sideviewServer()` (`save_sideview(code_style = NULL)` keeps the widget's style); the pipeline bar has a Code select and the pipeline state carries `style` (no schema bump). A SUPP check has a `combine_supp` field: the R and lazy checks return `{ok, reason, prep}`, the JS check adds `installed: null`, and only the server handler (R/app_server.R) sets `installed` to `TRUE`/`FALSE`; an eligible merge is composed as prep lines + a guard block + `<parent chain> %>% metatools::combine_supp(<supp>_q)`, otherwise it stays dplyr and the step line says why. The merge panel and `print.sv_supp_check()` show `combine_supp(): yes / no, <reason>`. New message `sideview_code_style`. Design `plans/2026-11-22-e1-combine-supp-design.md`, plan `plans/2026-11-22-e1-combine-supp-implementation.md`.
