@@ -1,3 +1,38 @@
+# sideview 0.12.0 (development)
+
+Pharmaverse code (E2): an eligible left join can be written with `admiral::derive_vars_merged()`, and a join step has a
+Columns picker. Checked with unit tests and the mock-DOM tests; not yet checked by hand in RStudio.
+
+## Columns picker on join steps
+
+* A join step has a **Columns** button (drawer builder, and the list view's Join form and Pipeline section). It opens a
+  list of the right table's columns with a checkbox each, and **All** / **None** buttons. The join then brings in only the
+  ticked columns: `dplyr::select(<right>, <keys>, <ticked columns>)` replaces the bare right table, in both code styles
+  and both pipes. Right keys and the columns of a date rule are always kept and are not listed as choices.
+* Ticking every column stores no list, so the join keeps bringing in every column, including one that a later data cut
+  adds. With a list, a new column in the right table is not brought in; the picker shows it unticked. `None` is allowed.
+* The step line names the chosen columns (`TRT01A, TRTSDT, SEX`, or `A, B, C + 4 more`, or `no columns`). Semi and anti
+  joins ignore the list and have no picker; a right table with steps of its own that change its columns disables the
+  button and says why.
+* The list is saved in the workspace state as an optional `cols` field on the join step (the schema is unchanged).
+  Opening such a workspace in an older sideview ignores `cols` and brings in every column.
+
+## `admiral::derive_vars_merged()`
+
+* In the pharmaverse style an eligible left join is written as `<left chain> %>% admiral::derive_vars_merged(dataset_add =
+  <right>, by_vars = admiral::exprs(...), new_vars = admiral::exprs(...))`, with `relationship =` when Strict has
+  one. `new_vars` is left out when the join brings in every column.
+* As for `combine_supp()`, sideview writes it only when its result (values, labels, row order and column order) equals the
+  `dplyr` code's. Otherwise the join stays `dplyr` and the step line says why: the join is not a left join, it has a date
+  rule, a table is an arrow or duckdb table, the right table has steps of its own, the join check failed or saw only part
+  of the right table, keys repeat in the right table (`derive_vars_merged()` would stop), a column is in both tables, or
+  Strict's `unmatched = "error"` is set. A join whose check has not come back yet stays `dplyr` and says nothing.
+* The join check panel shows `derive_vars_merged(): yes` or `derive_vars_merged(): no, <reason>` in the pharmaverse style.
+  In the gadget or a module the step line says when `admiral` 1.1.0 or later is not installed (the reply has an R-only
+  `admiral_installed` field; the widget cannot know). `admiral` (1.1.0 or later) is in `Suggests`.
+* A pharmaverse-style workspace saved with 0.11.0 may now open with `admiral` code where it had a `dplyr` join. The result
+  of the code is the same.
+
 # sideview 0.11.0 (development)
 
 Pharmaverse code (E1): a SUPP-- merge can be written with `metatools::combine_supp()`. Development version; the release

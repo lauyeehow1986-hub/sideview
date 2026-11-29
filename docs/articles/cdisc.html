@@ -28,7 +28,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">sideview</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.11.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.12.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -272,6 +272,42 @@ pass over the data, and they work for arrow and duckdb cards too. They
 do not change what Strict writes.</p>
 </div>
 <div class="section level3">
+<h3 id="columns-and-derive_vars_merged">Columns and <code>derive_vars_merged()</code><a class="anchor" aria-label="anchor" href="#columns-and-derive_vars_merged"></a>
+</h3>
+<p>A join step has a <strong>Columns</strong> button. It lists the right
+table’s columns, and the join then brings in only the ones you tick
+(keys and the columns of a date rule are always kept). With every column
+ticked nothing is stored, so a column that a later data cut adds is
+still brought in. The code gets a <code>select()</code> on the right
+table:</p>
+<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">adae</span> <span class="op">%&gt;%</span></span>
+<span>  <span class="fu">dplyr</span><span class="fu">::</span><span class="fu"><a href="https://dplyr.tidyverse.org/reference/mutate-joins.html" class="external-link">left_join</a></span><span class="op">(</span><span class="fu">dplyr</span><span class="fu">::</span><span class="fu"><a href="https://dplyr.tidyverse.org/reference/select.html" class="external-link">select</a></span><span class="op">(</span><span class="va">adsl</span>, <span class="va">STUDYID</span>, <span class="va">USUBJID</span>, <span class="va">TRT01A</span>, <span class="va">TRTSDT</span><span class="op">)</span>, by <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"STUDYID"</span>, <span class="st">"USUBJID"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
+<p>In the pharmaverse style (<code>code_style = "pharmaverse"</code>),
+an eligible left join is written with
+<code><a href="https:/pharmaverse.github.io/admiral/v1.5.0/cran-release/reference/derive_vars_merged.html">admiral::derive_vars_merged()</a></code> instead, and the ticked
+columns become <code>new_vars</code>:</p>
+<div class="sourceCode" id="cb10"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">adae</span> <span class="op">%&gt;%</span></span>
+<span>  <span class="fu">admiral</span><span class="fu">::</span><span class="fu"><a href="https:/pharmaverse.github.io/admiral/v1.5.0/cran-release/reference/derive_vars_merged.html">derive_vars_merged</a></span><span class="op">(</span></span>
+<span>    dataset_add <span class="op">=</span> <span class="va">adsl</span>,</span>
+<span>    by_vars <span class="op">=</span> <span class="fu">admiral</span><span class="fu">::</span><span class="fu"><a href="https://rlang.r-lib.org/reference/defusing-advanced.html" class="external-link">exprs</a></span><span class="op">(</span><span class="va">STUDYID</span>, <span class="va">USUBJID</span><span class="op">)</span>,</span>
+<span>    new_vars <span class="op">=</span> <span class="fu">admiral</span><span class="fu">::</span><span class="fu"><a href="https://rlang.r-lib.org/reference/defusing-advanced.html" class="external-link">exprs</a></span><span class="op">(</span><span class="va">TRT01A</span>, <span class="va">TRTSDT</span><span class="op">)</span></span>
+<span>  <span class="op">)</span></span></code></pre></div>
+<p>As for <code>combine_supp()</code>, sideview writes it only when its
+result equals the <code>dplyr</code> code’s. The join stays
+<code>dplyr</code>, with the reason on the step line, when the join is
+not a left join or has a date rule, when a table is an arrow or duckdb
+table, when the right table has steps of its own, when the join check
+failed or saw only part of the right table, when keys repeat in the
+right table (<code>derive_vars_merged()</code> would stop), when a
+column is in both tables, or when Strict has
+<code>unmatched = "error"</code>. The join check panel shows
+<code>derive_vars_merged(): yes</code> or
+<code>derive_vars_merged(): no, &lt;reason&gt;</code>. Running the code
+needs <code>admiral</code> 1.1.0 or later.</p>
+</div>
+<div class="section level3">
 <h3 id="what-join-keys-do-not-do">What join keys do not do<a class="anchor" aria-label="anchor" href="#what-join-keys-do-not-do"></a>
 </h3>
 <ul>
@@ -322,7 +358,7 @@ guards that stop the code if the data no longer fits the plan.</p>
 </h3>
 <p><code><a href="../reference/sv_supp_check.html">sv_supp_check()</a></code> is the check behind the button. It runs
 on the study above:</p>
-<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb11"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">chk</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/sv_supp_check.html">sv_supp_check</a></span><span class="op">(</span><span class="va">ae</span>, <span class="va">suppae</span>, parent_name <span class="op">=</span> <span class="st">"ae"</span>, supp_name <span class="op">=</span> <span class="st">"suppae"</span><span class="op">)</span></span>
 <span><span class="va">chk</span><span class="op">$</span><span class="va">status</span></span>
 <span><span class="co">#&gt; [1] "ok"</span></span>
@@ -528,7 +564,7 @@ step line show <code>Merge check unavailable</code>, and the code stays
 generated code in this example is 130 lines, 125 of them the guard block
 from <code>local({</code> to <code>})</code>. Most of the block is
 replaced by a comment below; the code the app writes has all of it:</p>
-<div class="sourceCode" id="cb10"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">suppqual_q</span> <span class="op">&lt;-</span> <span class="va">suppqual</span> <span class="op">%&gt;%</span></span>
 <span>  <span class="fu">dplyr</span><span class="fu">::</span><span class="fu"><a href="https://dplyr.tidyverse.org/reference/filter.html" class="external-link">filter</a></span><span class="op">(</span><span class="va">RDOMAIN</span> <span class="op">==</span> <span class="st">"AE"</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/eval.html" class="external-link">local</a></span><span class="op">(</span><span class="op">{</span></span>
@@ -590,7 +626,7 @@ view the same offers are plain buttons.</p>
 <p>The console gives the same rows. A synthetic adverse event table with
 one subject that is not in <code>dm</code>, and a <code>SUPP--</code>
 table with one orphan and one bad <code>IDVARVAL</code>:</p>
-<div class="sourceCode" id="cb11"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb13"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">ae2</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/cbind.html" class="external-link">rbind</a></span><span class="op">(</span><span class="va">ae</span>, <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span>STUDYID <span class="op">=</span> <span class="va">sid</span>, DOMAIN <span class="op">=</span> <span class="st">"AE"</span>, USUBJID <span class="op">=</span> <span class="st">"SV-001-999"</span>, AESEQ <span class="op">=</span> <span class="fl">1L</span>,</span>
 <span>                            AETERM <span class="op">=</span> <span class="st">"Dizziness"</span>, AESEV <span class="op">=</span> <span class="st">"MILD"</span>, stringsAsFactors <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="fu"><a href="../reference/sv_unmatched.html">sv_unmatched</a></span><span class="op">(</span><span class="va">ae2</span>, <span class="va">dm</span>, <span class="st">"USUBJID"</span><span class="op">)</span></span>
@@ -633,7 +669,7 @@ column is spelt <code>Age</code> in one table and <code>AGE</code> in
 another. <code><a href="../reference/sv_stack_check.html">sv_stack_check()</a></code> compares the columns of 2 to 8
 tables and says, for each column, its type in every table, its label,
 and what a stack would do with it. A synthetic two-wave example:</p>
-<div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb14"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">wave1</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span>USUBJID <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"S-01"</span>, <span class="st">"S-02"</span><span class="op">)</span>, AGE <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">34</span>, <span class="fl">51</span><span class="op">)</span>, SEX <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"F"</span>, <span class="st">"M"</span><span class="op">)</span>,</span>
 <span>                    stringsAsFactors <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span>
 <span><span class="va">wave2</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span>USUBJID <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"S-03"</span>, <span class="st">"S-04"</span><span class="op">)</span>, Age <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"29"</span>, <span class="st">"40"</span><span class="op">)</span>, SEX <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"M"</span>, <span class="st">"M"</span><span class="op">)</span>,</span>
@@ -654,7 +690,7 @@ differs is cast to the type the check shows (or the one you choose), a
 value that cannot be cast becomes <code>NA</code> and is counted, and
 the stacked table has exactly the sum of the rows. A <code>source</code>
 column holds each row’s table name.</p>
-<div class="sourceCode" id="cb13"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb15"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">chk</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/sv_stack_check.html">sv_stack_check</a></span><span class="op">(</span><span class="va">wave1</span>, <span class="va">wave2</span>, rename <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span>Age <span class="op">=</span> <span class="st">"AGE"</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="fu"><a href="../reference/sv_stack.html">sv_stack</a></span><span class="op">(</span><span class="va">wave1</span>, <span class="va">wave2</span>, check <span class="op">=</span> <span class="va">chk</span><span class="op">)</span></span>
 <span><span class="co">#&gt;   source USUBJID AGE SEX</span></span>

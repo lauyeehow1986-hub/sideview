@@ -9,7 +9,8 @@
  * Transform, Pipeline and Code each have their own render and result hooks below).
  *
  * Everything is built with DOM calls and textContent: a table, column or file name is never parsed
- * as HTML.
+ * as HTML. The one exception is the join column picker: the engine builds it as escaped HTML
+ * (colsPickerHtml) and syncCols sets it with innerHTML.
  */
 (function (global) {
   'use strict';

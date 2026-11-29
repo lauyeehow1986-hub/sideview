@@ -72,6 +72,12 @@ Or install the development version from GitHub:
   [`metatools::combine_supp()`](https://pharmaverse.github.io/metatools/reference/combine_supp.html)
   when its result equals the `dplyr` code’s, and says why when it does
   not. Running that code needs `metatools` 0.3.0 or later.
+- **Join Columns and `admiral`**: a join step has a **Columns** picker
+  to bring in only some of the right table’s columns, and in the
+  pharmaverse style an eligible left join is written with
+  [`admiral::derive_vars_merged()`](https:/pharmaverse.github.io/admiral/v1.5.0/cran-release/reference/derive_vars_merged.html)
+  when its result equals the `dplyr` code’s, and says why when it does
+  not. Running that code needs `admiral` 1.1.0 or later.
 - **Date-Window Joins**: Click the calendar on a join step to join on a
   date rule (a window of days, between, nearest before or after,
   overlaps). The join check shows the rows the rule dropped, and

@@ -123,6 +123,34 @@ counts already in the check, so they cost no extra pass over the data,
 and they work for arrow and duckdb cards too. They do not change what
 Strict writes.
 
+### Columns and `derive_vars_merged()`
+
+A join step has a **Columns** button. It lists the right table’s
+columns, and the join then brings in only the ones you tick (keys and
+the columns of a date rule are always kept). With every column ticked
+nothing is stored, so a column that a later data cut adds is still
+brought in. The code gets a `select()` on the right table:
+
+`adae`` ``%>%`` `` ``dplyr``::`[`left_join`](https://dplyr.tidyverse.org/reference/mutate-joins.html)`(``dplyr``::`[`select`](https://dplyr.tidyverse.org/reference/select.html)`(``adsl``, ``STUDYID``, ``USUBJID``, ``TRT01A``, ``TRTSDT``)``, by ``=`` `[`c`](https://rdrr.io/r/base/c.html)`(``"STUDYID"``, ``"USUBJID"``)``)`
+
+In the pharmaverse style (`code_style = "pharmaverse"`), an eligible
+left join is written with
+[`admiral::derive_vars_merged()`](https:/pharmaverse.github.io/admiral/v1.5.0/cran-release/reference/derive_vars_merged.html)
+instead, and the ticked columns become `new_vars`:
+
+`adae`` ``%>%`` `` ``admiral``::`[`derive_vars_merged`](https:/pharmaverse.github.io/admiral/v1.5.0/cran-release/reference/derive_vars_merged.html)`(`` `` dataset_add ``=`` ``adsl``,`` `` by_vars ``=`` ``admiral``::`[`exprs`](https://rlang.r-lib.org/reference/defusing-advanced.html)`(``STUDYID``, ``USUBJID``)``,`` `` new_vars ``=`` ``admiral``::`[`exprs`](https://rlang.r-lib.org/reference/defusing-advanced.html)`(``TRT01A``, ``TRTSDT``)`` `` ``)`
+
+As for `combine_supp()`, sideview writes it only when its result equals
+the `dplyr` code’s. The join stays `dplyr`, with the reason on the step
+line, when the join is not a left join or has a date rule, when a table
+is an arrow or duckdb table, when the right table has steps of its own,
+when the join check failed or saw only part of the right table, when
+keys repeat in the right table (`derive_vars_merged()` would stop), when
+a column is in both tables, or when Strict has `unmatched = "error"`.
+The join check panel shows `derive_vars_merged(): yes` or
+`derive_vars_merged(): no, <reason>`. Running the code needs `admiral`
+1.1.0 or later.
+
 ### What join keys do not do
 
 - `RELREC` tables, and tables without `USUBJID` (`TS`, `TA`, `TE`), are
