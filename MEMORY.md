@@ -464,7 +464,10 @@ Each sub-project gets its own spec, plan and build, in this order:
   the fifth (clipboard allowed) was added after it. Full `NOT_CRAN=true devtools::test()` (38 files): 34,092 pass, 0 fail, 0 error,
   0 skip; 1,840 warnings, all "restarting interrupted promise evaluation" in test-layout-browser.R. After it, the new
   helpers were only moved within sideview.js; test-copy-browser.R and test-computer-use-gui.R were rerun and passed.
-  `devtools::check()` was not run. **Not yet checked by hand in RStudio.**
+  `devtools::check()` was not run. **Checked by hand in RStudio (reported by the user, 2026-11-30): all steps passed.** Steps: in the dialog,
+  Copy with Auto-clear off (pasted in Notepad: the join code, join kept) and on (code pasted, join then cleared); list
+  view Join, "Add join step" dimmed until Check join; Copy again with `viewer = "pane"` and `viewer = "browser"`.
+  Which of the two copy methods ran in each viewer was not inspected.
 
 ### 2026-11-29 - E2: `admiral::derive_vars_merged()` and the join Columns picker, version 0.12.0 (branch `e/derive-vars-merged`, not pushed)
 - **Change:** a join step has an optional `cols` (null/absent = all, `[]` = none; `effectiveCols()`, `setJoinCols()`) with a Columns picker in the drawer and the list view (Join form and Pipeline section); with `cols` the join writes `dplyr::select(<right>, keys, rule y columns, cols)`, without it the code is byte-identical to 0.11.0. In the pharmaverse style an eligible left join is written with `admiral::derive_vars_merged()` (`mergedFor()`, eight rules, facts from `joinFacts`, `setTables` `columns`/`partial`, `knownColumnsBefore()`); no R twin. The `join_diagnostics_request` reply has the R-only `admiral_installed`. `cols` travels in workspace state (schema unchanged); an older sideview ignores it and brings in every column. A pharmaverse-style 0.11.0 workspace may now open with admiral code, same result.
