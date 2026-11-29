@@ -446,6 +446,8 @@
     this._seq = 0;
     this.tables = {};
     this.checks = {};   // join-check results by joinSig(): not state (no undo, never saved)
+    // join facts ({dup_keys_y, error}) by joinSig(): what derive_vars_merged() needs; not state either
+    this.joinFacts = {};
     // 'dplyr' | 'pharmaverse': how a SUPP merge is written (E1). State, but not undoable (as pipe).
     this.style = opts.style === 'pharmaverse' ? 'pharmaverse' : 'dplyr';
     // the merge checks' combine_supp fields by step key: not state (no undo, never saved)
@@ -935,6 +937,22 @@
   var ROW_CHANGING = { join: 1, filter: 1, summarise: 1, reshape: 1, custom: 1 };
   var STRICT_LAZY_REASON = 'Strict runs in R only: duckdb rejects relationship and unmatched, and arrow ignores them';
 
+  /** The index of `step` among `steps` (by identity, else by id); -1 when it is not there. */
+  function indexOfStep(steps, step) {
+    var at = steps.indexOf(step);
+    if (at < 0) {
+      for (var i = 0; i < steps.length; i++) if (steps[i].id !== undefined && steps[i].id === step.id) { at = i; break; }
+    }
+    return at;
+  }
+
+  /** True when the right table of a join has an enabled step of its own (custom and derive do not count). */
+  function rightHasOwnSteps(steps, step) {
+    return step.right !== step.table && steps.some(function (x) {
+      return x.table === step.right && x.kind !== 'custom' && x.kind !== 'derive';
+    });
+  }
+
   /**
    * Whether Strict may write relationship / unmatched into a join step: { ok, reason }.
    * The join check looks at the two original tables, so the arguments are only valid when this join
@@ -945,19 +963,13 @@
     if (!step || step.kind !== 'join') return { ok: false, reason: 'Strict applies to joins only.' };
     if (this.lazyKind(step.table) || this.lazyKind(step.right)) return { ok: false, reason: STRICT_LAZY_REASON };
     var steps = this.steps.filter(function (x) { return x.enabled !== false; });
-    var at = steps.indexOf(step);
-    if (at < 0) {
-      for (var i = 0; i < steps.length; i++) if (steps[i].id !== undefined && steps[i].id === step.id) { at = i; break; }
-    }
+    var at = indexOfStep(steps, step);
     var earlier = at < 0 ? [] : steps.slice(0, at);
     var changed = earlier.some(function (x) { return x.table === step.table && ROW_CHANGING[x.kind]; });
     if (changed) {
       return { ok: false, reason: 'Strict applies only to a join on the original tables: an earlier step changes the rows' };
     }
-    var prepared = step.right !== step.table && steps.some(function (x) {
-      return x.table === step.right && x.kind !== 'custom' && x.kind !== 'derive';
-    });
-    if (prepared) {
+    if (rightHasOwnSteps(steps, step)) {
       return { ok: false, reason: 'Strict applies only to a join on the original tables: ' + step.right + ' has steps of its own' };
     }
     return { ok: true, reason: '' };
@@ -2618,10 +2630,151 @@
   };
 
   Pipeline.prototype.clearJoinChecks = function () {
-    if (!Object.keys(this.checks).length) return false;
+    if (!Object.keys(this.checks).length && !Object.keys(this.joinFacts).length) return false;
     this.checks = {};
+    this.joinFacts = {};
     this.emit('checks');
     return true;
+  };
+
+  /**
+   * Remember what the join check found for a join signature, as {dup_keys_y, error} (null forgets
+   * it). derive_vars_merged() needs it: no facts for a signature means the check is pending. Not
+   * pipeline state: no undo, never saved. Emits 'checks' only when the stored value changed.
+   */
+  Pipeline.prototype.setJoinFacts = function (sig, facts) {
+    var had = Object.prototype.hasOwnProperty.call(this.joinFacts, sig);
+    if (facts === null || facts === undefined) {
+      if (!had) return false;
+      delete this.joinFacts[sig];
+    } else {
+      var next = { dup_keys_y: Number(facts.dup_keys_y) || 0, error: facts.error === true };
+      if (had && JSON.stringify(this.joinFacts[sig]) === JSON.stringify(next)) return false;
+      this.joinFacts[sig] = next;
+    }
+    this.emit('checks');
+    return true;
+  };
+
+  /**
+   * The right table's columns a join step brings in: its chosen ones (effectiveCols), else every
+   * column the right table has before the join except the right keys. null when those are not known.
+   */
+  Pipeline.prototype.broughtIn = function (step) {
+    var chosen = effectiveColsOf(step);
+    if (chosen) return chosen;
+    var tr = this.tables[step.right];
+    var known = tr && tr.columns ? this.columnsBefore(step.right, tr.columns) : null;
+    if (!known) return null;
+    var keys = rightKeys(step);
+    return known.filter(function (c) { return keys.indexOf(c) < 0; });
+  };
+
+  /**
+   * The columns `step.table` has on its chain just before `step`: the card's columns carried
+   * through the enabled steps before it. A semi or anti join adds none; another join adds what it
+   * brings in and its rule's y columns. null when they are not known: no `columns` on the card,
+   * a summarise, reshape or custom step, a join whose right columns are not known, or a name a
+   * join brings that is already there (dplyr would rename it .x / .y).
+   */
+  Pipeline.prototype.knownColumnsBefore = function (step) {
+    if (!step) return null;
+    var tl = this.tables[step.table];
+    if (!tl || !tl.columns) return null;
+    var cols = tl.columns.slice();
+    var steps = this.steps.filter(function (x) { return x.enabled !== false; });
+    var at = indexOfStep(steps, step);
+    var earlier = at < 0 ? steps : steps.slice(0, at);
+    for (var i = 0; i < earlier.length; i++) {
+      var s = earlier[i];
+      if (s.table !== step.table || s.kind === 'derive') continue;
+      if (s.kind === 'summarise' || s.kind === 'reshape' || s.kind === 'custom') return null;
+      if (s.kind === 'join') {
+        if (s.type === 'semi_join' || s.type === 'anti_join') continue;
+        var add = this.broughtIn(s);
+        if (!add) return null;
+        add = add.concat(ruleYCols(s.rule).filter(function (c) { return add.indexOf(c) < 0; }));
+        for (var j = 0; j < add.length; j++) {
+          if (cols.indexOf(add[j]) >= 0) return null;
+          cols.push(add[j]);
+        }
+        continue;
+      }
+      stepColumns(s, cols);
+    }
+    return cols;
+  };
+
+  function andMore(names) {
+    return names.length <= 3 ? names.join(', ') :
+      names.slice(0, 3).join(', ') + ' and ' + (names.length - 3) + ' more';
+  }
+
+  /**
+   * The rules that decide whether a join may be written as admiral::derive_vars_merged(), without
+   * the style test: { ok, reason, rule }. `rule` is the failing rule's number (1 to 8), 'type' for a
+   * semi or anti join (reason null), 'pending' when no join facts are stored for the join (reason
+   * null), or null when ok. Rules 1 to 4 need no facts and come first.
+   */
+  Pipeline.prototype.mergedRule = function (step) {
+    if (!step || step.kind !== 'join') return { ok: false, reason: 'derive_vars_merged() applies to joins only.', rule: 'type' };
+    if (step.type === 'semi_join' || step.type === 'anti_join') return { ok: false, reason: null, rule: 'type' };
+    var no = function (n, reason) { return { ok: false, reason: reason, rule: n }; };
+    if ((step.type || 'left_join') !== 'left_join') return no(1, 'derive_vars_merged() is a left join');
+    if (step.rule) return no(2, 'a date rule has no derive_vars_merged() form');
+    var steps = this.steps.filter(function (x) { return x.enabled !== false; });
+    var at = indexOfStep(steps, step);
+    // rule 3: the first lazy table on the chain (an earlier lazy join moves it out of memory)
+    var names = [step.table, step.right];
+    (at < 0 ? [] : steps.slice(0, at)).forEach(function (x) {
+      if (x.kind === 'join' && x.table === step.table && x.right) names.push(x.right);
+    });
+    for (var i = 0; i < names.length; i++) {
+      var lk = this.lazyKind(names[i]);
+      if (lk) return no(3, 'derive_vars_merged() needs data frames: ' + names[i] + ' is ' +
+        (lk === 'arrow' ? 'an arrow' : 'a duckdb') + ' table');
+    }
+    if (rightHasOwnSteps(steps, step)) return no(4, step.right + ' has steps of its own');
+    var sig = this.joinSig(step);
+    var f = Object.prototype.hasOwnProperty.call(this.joinFacts, sig) ? this.joinFacts[sig] : null;
+    if (!f) return { ok: false, reason: null, rule: 'pending' };
+    var tr = this.tables[step.right];
+    if (f.error) return no(5, 'the join check failed');
+    if (tr && tr.partial === true) return no(5, 'the join check saw only part of ' + step.right);
+    if (f.dup_keys_y > 0) {
+      return no(6, (f.dup_keys_y === 1 ? '1 key repeats in ' : f.dup_keys_y + ' keys repeat in ') +
+        step.right + '; derive_vars_merged() would stop');
+    }
+    var before = this.knownColumnsBefore(step);
+    if (!before) return no(7, 'the columns of ' + step.table + ' before this join are not known');
+    var brought = this.broughtIn(step);
+    if (!brought) return no(7, 'the columns of ' + step.right + ' before this join are not known');
+    var clash = brought.filter(function (c) { return before.indexOf(c) >= 0; });
+    if (clash.length) return no(7, andMore(clash) + (clash.length === 1 ? ' is' : ' are') + ' in both tables');
+    if (step.strict && this.strictApplies(step).ok) {
+      var chk = this.checks[sig];
+      var sa = chk && Object.prototype.hasOwnProperty.call(chk, 'left_join') ? chk.left_join : null;
+      if (sa && typeof sa.relationship === 'string' && sa.unmatched) {
+        return no(8, 'Strict\'s unmatched = "error" has no derive_vars_merged() form');
+      }
+    }
+    return { ok: true, reason: null, rule: null };
+  };
+
+  /** The rules without the style test: { ok, reason } (pending: ok false, reason null). */
+  Pipeline.prototype.mergedApplies = function (step) {
+    var r = this.mergedRule(step);
+    return { ok: r.ok, reason: r.reason };
+  };
+
+  /**
+   * Whether compose() writes derive_vars_merged() for a join step: { ok, reason, rule }. The dplyr
+   * style never does ('style'); otherwise the order is: semi / anti ('type'), rules 1 to 4, 'pending'
+   * (no join facts yet), rules 5 to 8. `rule` is null when ok.
+   */
+  Pipeline.prototype.mergedFor = function (step) {
+    if (this.style !== 'pharmaverse') return { ok: false, reason: null, rule: 'style' };
+    return this.mergedRule(step);
   };
 
   /**
