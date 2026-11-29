@@ -203,11 +203,39 @@
     return a.fn === 'n' || !a.col ? 'n' : a.fn + '_' + a.col;
   }
 
+  /** The right table's columns a date rule reads (never in `cols`). */
+  function ruleYCols(rule) {
+    var out = [];
+    if (rule) [rule.yCol, rule.yFrom, rule.yTo].forEach(function (c) {
+      if (typeof c === 'string' && c !== '' && out.indexOf(c) < 0) out.push(c);
+    });
+    return out;
+  }
+
+  /** The right keys of a join step, in order, without repeats. */
+  function rightKeys(step) {
+    var out = [];
+    (step.by || []).forEach(function (p) { if (out.indexOf(p.right) < 0) out.push(p.right); });
+    return out;
+  }
+
+  /**
+   * The chosen right columns a join step brings in: `cols` less the right keys and the rule's y columns,
+   * in stored order. null when `cols` is absent (all columns) or the join is semi or anti (they bring none).
+   */
+  function effectiveColsOf(step) {
+    if (!step || step.kind !== 'join' || !Array.isArray(step.cols)) return null;
+    if (step.type === 'semi_join' || step.type === 'anti_join') return null;
+    var skip = rightKeys(step).concat(ruleYCols(step.rule));
+    return step.cols.filter(function (c) { return skip.indexOf(c) < 0; });
+  }
+
   /**
    * The dplyr verb calls a step contributes to its table's chain.
    * `ctx` (optional) describes the chain at this point: `copy` adds copy = TRUE to a join
    * (duckdb joined to a data frame) and `kind` ('arrow' | 'duckdb') is the lazy backend.
    * `strict` ({ relationship, unmatched? }, from the join check) is written into an in-memory join.
+   * `cols` (effectiveColsOf(step), set by compose()) wraps the right side in select().
    */
   function verbs(step, refFor, ctx) {
     ctx = ctx || {};
@@ -215,6 +243,16 @@
       case 'join': {
         var type = JOIN_TYPES.indexOf(step.type) >= 0 ? step.type : 'left_join';
         if (!step.by || !step.by.length) return [];
+        // The chosen columns: the right side is select(<right>, keys, rule y columns, cols).
+        var rightOf = function () {
+          var ref = refFor(step.right);
+          if (!ctx.cols) return ref;
+          var keep = [];
+          rightKeys(step).concat(ruleYCols(step.rule), ctx.cols).forEach(function (c) {
+            if (keep.indexOf(c) < 0) keep.push(c);
+          });
+          return 'dplyr::select(' + [ref].concat(keep.map(ident)).join(', ') + ')';
+        };
         // Strict: the arguments the join check found, only on a join in memory (dbplyr and arrow
         // joins have no relationship / unmatched). They come after na_matches and before copy.
         var strictTail = '';
@@ -234,13 +272,13 @@
             var op = (rr.shape === 'before' ? '>' : '<') + (rr.inclusive === false ? '' : '=');
             var cond = ident(rr.xCol) + ' ' + op + ' ';
             if (type === 'semi_join' || type === 'anti_join') {
-              return ['dplyr::' + type + '(' + refFor(step.right) + ', by = ' +
+              return ['dplyr::' + type + '(' + rightOf() + ', by = ' +
                 joinByCall(step.by, cond + ident(rr.yCol)) + tail];
             }
             return [
               // .sv_row is only a per-row tag, so ROW_NUMBER() OVER () needs no ORDER BY.
               'dplyr::mutate(.sv_row = dplyr::row_number())',
-              'dplyr::' + type + '(dplyr::mutate(' + refFor(step.right) + ', .sv_yd = ' + ident(rr.yCol) +
+              'dplyr::' + type + '(dplyr::mutate(' + rightOf() + ', .sv_yd = ' + ident(rr.yCol) +
                 '), by = ' + joinByCall(step.by, cond + '.sv_yd') + tail,
               'dplyr::group_by(.sv_row)',
               'dplyr::filter(' + (type === 'left_join' ? 'is.na(.sv_yd) | ' : '') + '.sv_yd == ' +
@@ -251,11 +289,11 @@
           }
           var parts = ruleParts(rr, ctx.kindOf, lazy);
           if (parts) {
-            return parts.pre.concat(['dplyr::' + type + '(' + refFor(step.right) + ', by = ' +
+            return parts.pre.concat(['dplyr::' + type + '(' + rightOf() + ', by = ' +
               joinByCall(step.by, parts.expr) + tail], parts.post);
           }
         }
-        return ['dplyr::' + type + '(' + refFor(step.right) + ', by = ' + joinBy(step.by) +
+        return ['dplyr::' + type + '(' + rightOf() + ', by = ' + joinBy(step.by) +
           strictTail + (ctx.copy ? ', copy = TRUE' : '') + ')'];
       }
       case 'reshape': {
@@ -350,6 +388,11 @@
       case 'join': {
         var text = (step.type || 'left_join').replace('_', ' ') + ' ' + step.right + ' on ' +
           (step.by || []).map(function (p) { return p.left === p.right ? p.left : p.left + ' = ' + p.right; }).join(', ');
+        var chosen = effectiveColsOf(step);
+        if (chosen) {
+          text += ' \u00b7 ' + (!chosen.length ? 'no columns' : chosen.slice(0, 3).join(', ') +
+            (chosen.length > 3 ? ' + ' + (chosen.length - 3) + ' more' : ''));
+        }
         if (step.rule) {
           if (ctx && typeof ctx.joinRuleProblem === 'function' && ctx.joinRuleProblem(step)) {
             return text + ' · Rule needs fixing';
@@ -415,6 +458,8 @@
    * Tell the pipeline which tables are lazy: `meta = { <name>: { lazy: 'arrow'|'duckdb'|null,
    * codeRef: string, kinds: { <column>: 'Date'|'date-time'|'numeric'|... } } }`. It decides how joins
    * are written and whether the code ends in collect(); `kinds` lets a date rule be checked.
+   * `columns` (the card's column names in order) and `partial` (true when the rows are only a preview)
+   * are optional too.
    * It is not pipeline state (undo, saved workspaces): the cards carry it.
    */
   Pipeline.prototype.setTables = function (meta) {
@@ -426,6 +471,11 @@
         codeRef: typeof m.codeRef === 'string' && m.codeRef !== '' ? m.codeRef : null,
         kinds: tableKinds(m.kinds)
       };
+      // the card's column order (absent: not known) and whether its rows are only a preview
+      if (Array.isArray(m.columns)) {
+        next[name].columns = m.columns.filter(function (c) { return typeof c === 'string'; });
+      }
+      next[name].partial = m.partial === true;
     });
     if (JSON.stringify(next) === JSON.stringify(this.tables)) return false;
     this.tables = next;
@@ -496,6 +546,7 @@
     var s = clone(step);
     if (!s.id) s.id = this.newId();
     if (s.enabled === undefined) s.enabled = true;
+    if ('cols' in s && s.kind === 'join' && !Array.isArray(s.cols)) delete s.cols;
     return s;
   };
 
@@ -828,7 +879,7 @@
       var endCols = unknown ? null : cols;
       self.steps.forEach(function (s) {
         if (s.kind !== 'join' || s.right !== table || s.table === table || !live(s) || !endCols) return;
-        var need = (s.by || []).map(function (b) { return b.right; }).concat(ruleCols(s.rule, 'y'));
+        var need = (s.by || []).map(function (b) { return b.right; }).concat(ruleCols(s.rule, 'y'), effectiveColsOf(s) || []);
         var miss = lack(endCols, need);
         if (miss.length) { note(s, miss); s.enabled = false; }
       });
@@ -1658,6 +1709,7 @@
           if (cbk.wrap) wrapHead(cbk.wrap[0], cbk.wrap[1]);
           rightRef = cbk.rightRef;
           if (cbk.copy) ctx.copy = true;
+          ctx.cols = effectiveColsOf(s);
           kind = cbk.kind;
           con = cbk.con;
           // The rule forms: `kind` is the chain's backend now that any cross-backend move above has
@@ -2479,6 +2531,45 @@
       // a nearest match keeps the left rows only: right and full joins become a left join
       if ((s.rule.shape === 'before' || s.rule.shape === 'after') &&
           (s.type === 'right_join' || s.type === 'full_join')) s.type = 'left_join';
+    });
+  };
+
+  /** The chosen right columns of a join step (cols less keys and rule columns), or null for all of them. */
+  Pipeline.prototype.effectiveCols = function (step) { return effectiveColsOf(step); };
+
+  /**
+   * Choose the right table's columns a join brings in (null: all of them, now and on later data cuts).
+   * The list is put in the right table's column order and loses the keys and the rule's y columns; one
+   * that covers every other column of a known right table is stored as no list. One undo step; false
+   * when nothing changed, and for a semi or anti join (they bring no columns).
+   */
+  Pipeline.prototype.setJoinCols = function (id, cols) {
+    var self = this;
+    var step = this.find(id);
+    if (!step || step.kind !== 'join') return false;
+    if (step.type === 'semi_join' || step.type === 'anti_join') return false;
+    var list = null;
+    if (Array.isArray(cols)) {
+      var skip = rightKeys(step).concat(ruleYCols(step.rule));
+      list = [];
+      cols.forEach(function (c) {
+        if (typeof c === 'string' && skip.indexOf(c) < 0 && list.indexOf(c) < 0) list.push(c);
+      });
+      var tr = this.tables[step.right];
+      var known = tr && tr.columns ? this.columnsBefore(step.right, tr.columns) : null;
+      if (known) {
+        var pos = function (c) { var i = known.indexOf(c); return i < 0 ? known.length : i; };
+        // a stable sort: names the table does not have keep their given order at the end
+        list = list.map(function (c, i) { return { c: c, i: i }; }).sort(function (a, b) {
+          return pos(a.c) - pos(b.c) || a.i - b.i;
+        }).map(function (o) { return o.c; });
+        var rest = known.filter(function (c) { return skip.indexOf(c) < 0; });
+        if (rest.every(function (c) { return list.indexOf(c) >= 0; })) list = null;
+      }
+    }
+    return this.change('cols', function () {
+      var s = self.find(id);
+      if (list) s.cols = list; else delete s.cols;
     });
   };
 

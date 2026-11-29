@@ -558,3 +558,27 @@ test_that("pipeline style round-trips through the state JSON; a state without it
   expect_null(back$pipeline$style)
   expect_false(grepl("style", sv_state_json(back), fixed = TRUE))
 })
+
+test_that("chosen columns of a join round-trip through the state JSON and the pipeline", {
+  js <- paste0('{"version":"0.3.0","cards":[],"pipeline":{"code":"","active_tab":"pipeline","pipe":"%>%",',
+               '"steps":[{"kind":"join","table":"adae","right":"adsl","type":"left_join",',
+               '"by":[{"left":"USUBJID","right":"USUBJID"}],"id":"s1","enabled":true,"cols":["TRT01A"]},',
+               '{"kind":"join","table":"adae","right":"adlb","type":"left_join",',
+               '"by":[{"left":"USUBJID","right":"USUBJID"}],"id":"s2","enabled":true}]}}')
+  st <- sv_state_from_json(js)
+  expect_identical(st$pipeline$steps[[1]]$cols, list("TRT01A"))
+  expect_null(st$pipeline$steps[[2]]$cols)
+  out <- sv_state_json(st)
+  expect_match(out, '"cols":["TRT01A"]', fixed = TRUE)
+  expect_equal(lengths(regmatches(out, gregexpr('"cols"', out, fixed = TRUE))), 1)
+  json <- jsonlite::toJSON(jsonlite::fromJSON(out, simplifyVector = FALSE)$pipeline, auto_unbox = TRUE)
+  res <- run_pipeline_js(sprintf("
+    const p = new P.Pipeline();
+    p.load(JSON.parse(%s));
+    out = {first: p.steps[0].cols, second: 'cols' in p.steps[1], code: p.compose()};
+  ", jsonlite::toJSON(as.character(json), auto_unbox = TRUE)))
+  expect_identical(unlist(res$first), "TRT01A")
+  expect_false(res$second)
+  expect_match(res$code, "dplyr::select(adsl, USUBJID, TRT01A)", fixed = TRUE)
+  expect_false(grepl("select(adlb", res$code, fixed = TRUE))
+})

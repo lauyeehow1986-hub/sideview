@@ -300,6 +300,7 @@ compose_rule_cases <- function(cases, kinds = rule_kinds) {
       });
       p.setTables(m);
       if (c.rule) p.setJoinRule(p.steps[0].id, c.rule);
+      if (c.cols) p.setJoinCols(p.steps[0].id, c.cols);
       // c.then: [[right, xCol, yCol]] key joins of c.left added after the rule join
       (c.then || []).forEach(b => p.addJoinKey(c.left, b[0], b[1], b[2], 'left_join'));
       return p.compose();
@@ -1219,5 +1220,54 @@ test_that("strict with a rule runs on the data the check saw", {
     if (is.null(got)) next
     want <- refs[[cs$name]](jf[[cs$type]])
     expect_equal(nrow(got), nrow(want), label = cs$label)
+  }
+})
+
+test_that("chosen columns select the right table on every backend", {
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("arrow")
+  skip_if_not_installed("dbplyr")
+  tabs <- rule_tables("Date", 11)
+  # a missing key matches a missing key in dplyr, not in SQL: keep the keys present
+  tabs$x <- tabs$x[!is.na(tabs$x$id), ]
+  tabs$y <- tabs$y[!is.na(tabs$y$id), ]
+  con <- DBI::dbConnect(duckdb::duckdb())
+  withr::defer(DBI::dbDisconnect(con, shutdown = TRUE))
+  for (nm in names(tabs[c("x", "y")])) DBI::dbWriteTable(con, nm, tabs[[nm]])
+  x <- tabs$x
+  y <- tabs$y
+  kinds <- list(x = list(xd = "Date", xe = "Date"), y = list(yd = "Date", ys = "Date", ye = "Date"))
+  window <- list(shape = "window", xCol = "xd", yCol = "yd", from = -7, to = 7)
+  before <- list(shape = "before", xCol = "xd", yCol = "yd", inclusive = TRUE)
+  refs <- list(
+    plain = dplyr::left_join(x, dplyr::select(y, id, ye), by = "id", relationship = "many-to-many"),
+    window = x |> dplyr::mutate(.sv_lo = xd - 7, .sv_hi = xd + 7) |>
+      dplyr::left_join(dplyr::select(y, id, yd, ye),
+                       by = dplyr::join_by(id, between(y$yd, x$.sv_lo, x$.sv_hi)), na_matches = "never") |>
+      dplyr::select(-.sv_lo, -.sv_hi),
+    before = dplyr::left_join(x, dplyr::select(y, id, yd, ye),
+                              by = dplyr::join_by(id, closest(xd >= yd)), na_matches = "never")
+  )
+  rules <- list(plain = NULL, window = window, before = before)
+  cases <- list()
+  for (combo in lazy_rule_combos) for (nm in names(refs)) for (pipe in c("%>%", "|>")) {
+    cases[[length(cases) + 1]] <- list(label = paste(nm, paste(combo, collapse = "x"), pipe), name = nm,
+                                       left = "x", right = "y", rule = rules[[nm]], cols = list("ye"),
+                                       lazy = lazy_rule_map("x", "y", combo), pipe = pipe)
+  }
+  code <- compose_rule_cases(cases, kinds)
+  for (i in seq_along(cases)) {
+    cs <- cases[[i]]
+    expect_parses(code[[i]], cs$label)
+    expect_true(grepl("dplyr::select(", code[[i]], fixed = TRUE), label = cs$label)
+    env <- lazy_rule_env(tabs, if (is.null(cs$lazy)) list() else cs$lazy, con)
+    got <- tryCatch(run_lazy_rule(code[[i]], env), error = function(e) {
+      fail(paste0(cs$label, ": ", conditionMessage(e), "
+", code[[i]])); NULL
+    })
+    if (is.null(got)) next
+    expect_equal(norm_rule_rows(got), norm_rule_rows(refs[[cs$name]]), tolerance = 1e-12,
+                 ignore_attr = TRUE, label = cs$label)
+    expect_false("ys" %in% names(got), label = cs$label)
   }
 })
