@@ -332,6 +332,11 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
       )
     }
     if (is.null(result$error)) {
+      # R-only: the browser shows a notice when derive_vars_merged() cannot run here
+      result$admiral_installed <- requireNamespace("admiral", quietly = TRUE) &&
+        utils::packageVersion("admiral") >= "1.1.0"
+    }
+    if (is.null(result$error)) {
       # as.list so zero or one offers stay a JSON array
       result$derive_offers <- tryCatch(
         as.list(sv_derive_offers_join(result, req$left, req$right, by_cols, rule)),
