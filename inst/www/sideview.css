@@ -690,6 +690,11 @@ html.sv-standalone body {
   border-color: var(--sv-border);
 }
 
+/* display: inline-flex above would otherwise show a hidden button */
+.sideview-container .sideview-btn[hidden] {
+  display: none;
+}
+
 .sideview-container .sideview-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
@@ -2481,6 +2486,16 @@ html.sv-standalone body {
 .sideview-toast.visible {
   opacity: 1;
   transform: translateY(0);
+}
+
+/* a toast lets the pointer through; its button takes it while the toast is showing */
+.sideview-container .sideview-toast-action {
+  margin-left: 10px;
+  white-space: nowrap;
+}
+
+.sideview-container .sideview-toast.visible .sideview-toast-action {
+  pointer-events: auto;
 }
 
 .sideview-toast-success {

@@ -1063,6 +1063,19 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
       }, once = TRUE)
     }
   }
+  # Gadget: a dm's keys are drawn when the canvas opens (a module has no canvas yet at this point).
+  # Registered after the derived cards above, so their tables are on the canvas first.
+  if (!isTRUE(module)) {
+    dm_rows <- sv_dm_mapping_rows(current_cards())
+    if (!is.null(dm_rows)) {
+      # one list per row, as in the Auto Map reply: Shiny would send a data frame column by column
+      candidates <- lapply(seq_len(nrow(dm_rows)), function(i) as.list(dm_rows[i, , drop = FALSE]))
+      session$onFlushed(function() {
+        dispatch_message("sideview_suggested_mappings",
+                         list(candidates = candidates, count = length(candidates), open = TRUE))
+      }, once = TRUE)
+    }
+  }
   invisible(list(store = card_store, send = dispatch_message, forget = forget, ctl = ctl,
                  derive_build = derive_build))
 }

@@ -1244,17 +1244,22 @@
     pairs = pairs.filter(function (p) { return p.ft === from && p.tt === to; });
     var kind = rows[0].kind || null;
     var isSupp = kind === 'supp';
-    if (!isSupp) {
+    // a dm group is one foreign key: listed or left out whole
+    var isDm = kind === 'dm';
+    if (isDm && this.engine.dmKeyJoined(from, to, pairs.map(function (p) { return { left: p.fc, right: p.tc }; }))) {
+      return null;
+    }
+    if (!isSupp && !isDm) {
       pairs = pairs.filter(function (p) { return !self.alreadyConnected(p.ft, p.fc, p.tt, p.tc); });
       if (!pairs.length) return null;
     }
     var cols = pairs.map(function (p) { return p.fc === p.tc ? p.fc : p.fc + ' = ' + p.tc; }).join(', ');
     var label = isSupp ? 'merge ' + from + ' into ' + to + ', one column per QNAM' :
-      from + ' to ' + to + ' by ' + cols + (kind && CDISC_KINDS[kind] ? ', ' + CDISC_KINDS[kind] : '') +
-      ', confidence 100%';
+      from + ' to ' + to + ' by ' + cols + (isDm ? ', from the dm' :
+        kind && CDISC_KINDS[kind] ? ', ' + CDISC_KINDS[kind] : '') + ', confidence 100%';
     return {
       label: label,
-      add: function () { return self.addSuggestedGroup(from, to, pairs, isSupp); },
+      add: function () { return self.addSuggestedGroup(from, to, pairs, isSupp, isDm); },
       isSupp: isSupp,
       suppKey: isSupp ? JSON.stringify(['supp', to, from]) : null,
       match: function (s) { return s.group === groupId; }
@@ -1266,16 +1271,22 @@
     return 'Added join ' + p.ft + '.' + p.fc + ' to ' + p.tt + '.' + p.tc + '.';
   };
 
-  ListView.prototype.addSuggestedGroup = function (from, to, pairs, isSupp) {
+  /** The sentence to announce, or null when the join is refused and the item stays. */
+  ListView.prototype.addSuggestedGroup = function (from, to, pairs, isSupp, isDm) {
     var eng = this.engine;
     if (isSupp) {
       eng.requestSuppCheck(to, from, null, { mode: 'add', rdomain: eng.suppRdomain(from, to), list: true });
       return 'Checking the merge of ' + from + ' into ' + to + '.';
     }
     var by = pairs.map(function (p) { return { left: p.fc, right: p.tc }; });
+    if (isDm) {
+      // the canvas's rule: one key for each pair of tables (the refusal is a toast, which is announced)
+      if (eng.dmKeyRefused(from, to, by)) { eng.refuseDmKey(); return null; }
+      if (eng.dmKeyJoined(from, to, by)) return 'That join is already added.';
+    }
     // an existing join in the opposite direction decides: the new keys follow it
-    var opposite = (eng.connections || []).some(function (c) { return c.fromTable === to && c.toTable === from; }) ||
-      eng.pipeline.steps.some(function (s) { return s.kind === 'join' && s.table === to && s.right === from; });
+    var opposite = !isDm && ((eng.connections || []).some(function (c) { return c.fromTable === to && c.toTable === from; }) ||
+      eng.pipeline.steps.some(function (s) { return s.kind === 'join' && s.table === to && s.right === from; }));
     if (opposite) {
       var t = from; from = to; to = t;
       by = by.map(function (p) { return { left: p.right, right: p.left }; });
@@ -1289,6 +1300,7 @@
   ListView.prototype.acceptSuggestion = function (li, it) {
     var eng = this.engine;
     var sentence = it.add();
+    if (sentence === null) return;
     // a SUPP merge is only checked now: keep the item until the merge step exists, so a failed check
     // (clash, no parent row) does not make the suggestion vanish
     if (it.isSupp) {
@@ -1309,6 +1321,7 @@
       if (it.match(s)) { if (s.path && s.path.parentNode) s.path.parentNode.removeChild(s.path); } else keep.push(s);
     });
     eng.suggestedConnections = keep;
+    eng.suggestionsChanged();
     eng.updateConnectors();
     var next = li.nextElementSibling || li.previousElementSibling;
     var held = li.contains(document.activeElement);

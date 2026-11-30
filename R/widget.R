@@ -142,6 +142,8 @@ sideview_widget <- function(...,
   }
   sv_dm_check_names(dots_vals, card_list)
   card_list <- sv_cdisc_finalize(card_list, cdisc)
+  # a dm's keys, read before the payload drops dm_keys; the canvas draws them when it opens
+  dm_rows <- sv_dm_mapping_rows(card_list)
   card_list <- lapply(card_list, function(card) {
     card <- sv_card_payload(card)
     card <- sv_cap_card_rows(card, max_rows)
@@ -166,6 +168,10 @@ sideview_widget <- function(...,
     sv_check_access(options$access)
   }
   options$codeStyle <- code_style
+  # a list of row lists, so one key is still a JSON array
+  if (!is.null(dm_rows)) {
+    options$suggestions <- lapply(seq_len(nrow(dm_rows)), function(i) as.list(dm_rows[i, , drop = FALSE]))
+  }
   if (is.null(options$shortcuts)) options$shortcuts <- getOption("sideview.shortcuts", TRUE)
   if (length(theme$vars)) {
     options$themeVars <- stats::setNames(theme$vars, paste0("--sv-", names(theme$vars)))

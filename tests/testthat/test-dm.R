@@ -479,3 +479,42 @@ test_that("the auto-clean reply for an in-memory dm card reads the table from th
     }
   })
 })
+
+# --- keys drawn when the canvas opens -------------------------------------------
+
+test_that("the widget carries the dm's keys as suggestions to draw on open", {
+  w <- sideview_widget(sv_dm_fixture())
+  rows <- w$x$options$suggestions
+  expect_length(rows, 6L)
+  expect_true(all(vapply(rows, function(r) identical(r$kind, "dm"), TRUE)))
+  expect_setequal(unique(vapply(rows, function(r) r$group, "")),
+                  c("dm:ae~dm#1", "dm:lab results~dm#1", "dm:queries~staff#1", "dm:queries~staff#2"))
+  json <- as.character(jsonlite::toJSON(w$x$options, auto_unbox = TRUE, null = "null", force = TRUE))
+  expect_match(json, '"suggestions":[{', fixed = TRUE)
+  expect_null(sideview_widget(mtcars, iris)$x$options$suggestions)
+})
+
+test_that("the gadget sends the dm's keys once, after the first flush, with open = TRUE", {
+  testthat::skip_if_not_installed("dm")
+  cards <- sv_dm_cards(sv_dm_fixture(), "d")
+  sent <- function(session) Filter(function(m) m$type == "sideview_suggested_mappings",
+                                   session$userData$custom_messages)
+  shiny::testServer(sideview_server(cards), {
+    session$flushReact()
+    m <- sent(session)
+    expect_length(m, 1L)
+    expect_true(m[[1]]$message$open)
+    expect_identical(m[[1]]$message$count, 6L)
+    # one list per row, as in the Auto Map reply
+    expect_length(m[[1]]$message$candidates, 6L)
+    expect_true(all(vapply(m[[1]]$message$candidates, function(r) identical(r$kind, "dm"), TRUE)))
+    expect_null(m[[1]]$message$ns)
+    session$setInputs(sideview_highlight_changed = list())
+    session$flushReact()
+    expect_length(sent(session), 1L)
+  })
+  shiny::testServer(sideview_server(sideview(mtcars, iris, run = FALSE)$cards), {
+    session$flushReact()
+    expect_length(sent(session), 0L)
+  })
+})
