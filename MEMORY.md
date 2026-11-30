@@ -22,15 +22,9 @@ Other pending tasks:
       green after PR #28 (2026-11-17), and the arrow 26 / duckdb 2.0 `test-lazy.R:1101` failure did not show.
 - [x] D3 compare: reserved or clashing column names are refused, and columns that cannot be compared are listed
       (branch `fix/compare-silent-loss`, 2026-11-30; see the Log).
-- [ ] CRAN update: CRAN has 0.3.0 (checked 2026-11-30), so the next release is 0.12.0. Release fixes done on
-      `fix/compare-silent-loss` (see the Log); submitted, waiting for CRAN.
-      - [x] CI green on the branch (PR #41, all jobs, including the 3 "lazy tests" jobs; 2026-11-30).
-      - [x] win-builder: R-devel (r90926) and R 4.6.2 both `Status: OK` (2026-11-30).
-      - [x] CI and win-builder environments and results added to `cran-comments.md`.
-      - [x] Rebuild the committed `docs/` site (NEWS.md and README.md changed; 2026-11-30, dev-note pages scrubbed).
-      - [x] The user's go-ahead to submit. Submitted 2026-11-30 13:10 UTC (source 26022cc; see `CRAN-SUBMISSION`).
-      - [ ] The user clicks the confirmation link in CRAN's email.
-      - [ ] CRAN's reply. After acceptance: tag `v0.12.0`.
+- [x] CRAN update: 0.12.0 is on CRAN (page checked 2026-11-30; before it, 0.3.0). Release fixes in PR #41, submission
+      records in PR #42. Submitted 2026-11-30 13:10 UTC from 26022cc; tag `v0.12.0` and the GitHub release are on that
+      commit.
 - [ ] Manual-script gaps for B: checks 2 and 14-19 not walked one by one; High Contrast Night sky not confirmed.
 - [ ] Backlog for B: visible hint/toast when `C` starts a connect; a "dismiss suggestions" control.
 - [ ] Cleanup (only when the user asks): local branches already merged into `main` (`d/d2-stack`, `d2/plan`,
@@ -461,6 +455,14 @@ Each sub-project gets its own spec, plan and build, in this order:
 
 
 ## Log
+
+### 2026-11-30 - sideview 0.12.0 released
+- **CRAN:** the package page shows 0.12.0, published 2026-11-30. The reviewer note left out the compare fix: compare is
+  not in 0.3.0 (checked in its CRAN source), so CRAN users never had that bug.
+- **GitHub:** annotated tag `v0.12.0` on 26022cc (the source of the uploaded file) and release "sideview 0.12.0",
+  marked latest, with the 0.12.0 NEWS section and a link to the changelog.
+- **For next time:** a `pkgdown` job on PR #42 failed because Ubuntu's package servers could not be reached; not a
+  code fault, so the job was rerun.
 
 ### 2026-11-30 - D3 compare fix: RStudio hand checks passed
 - **Verified (reported by the user; code of the merged `main`, fba1107):** all 12 steps passed. Console: normal compare
