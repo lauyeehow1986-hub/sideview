@@ -11,9 +11,11 @@
 #'   the child table on the left, confidence 1. These rows come first, are never
 #'   filtered by `min_confidence` or turned off by `cdisc`, and are kept when a
 #'   table has no rows. Two tables with such a key get no CDISC or heuristic row.
-#'   A foreign key from a table to itself, or to a table that was not passed,
-#'   gives no row. The reason names a `dm` passed as `cards` by the expression
-#'   given (such as its name); otherwise it says "in the dm".
+#'   A foreign key from a table to itself, to a table that was not passed, or
+#'   with a column its tables do not have, gives no row and leaves the other
+#'   suggestions for those tables. When a `dm` is passed, table names must be
+#'   unique across all the tables. The reason names a `dm` passed as `cards` by
+#'   the expression given (such as its name); otherwise it says "in the dm".
 #' @param ... Additional cards or tables passed as positional arguments.
 #' @param min_confidence Minimum confidence threshold (numeric between 0 and 1) for
 #'   returned suggestions (default `0.6`).
@@ -65,6 +67,9 @@ sv_suggest_mappings <- function(cards, ..., min_confidence = 0.6, cdisc = "auto"
     card_list <- c(card_list, dots)
   }
 
+  # the arguments as given: expanding a dm below leaves no trace of it in the list
+  args <- if (sv_is_dm(cards)) c(list(cards), dots) else card_list
+
   # one card per table of a dm in `...` or in the list: only `cards` itself has a usable expression
   if (any(vapply(card_list, sv_is_dm, NA))) {
     card_list <- do.call(c, lapply(seq_along(card_list), function(i) {
@@ -111,6 +116,9 @@ sv_suggest_mappings <- function(cards, ..., min_confidence = 0.6, cdisc = "auto"
       valid_cards[[length(valid_cards) + 1L]] <- card_obj
     }
   }
+
+  # keys name their tables, so a dm does not go with two tables of one name
+  sv_dm_check_names(args, all_cards)
 
   # Declared keys are read before the cards without rows are left out
   dm_rows <- sv_dm_mapping_rows(all_cards)

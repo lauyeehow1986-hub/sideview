@@ -123,7 +123,8 @@ sv_dm_keys_wire <- function(keys) {
 #' @param cards A list of `sideview_card`.
 #' @return A data frame with one row per key column pair and the columns of
 #'   `sv_suggest_mappings()`, the child table as `from_table`; `NULL` when there is no row. A
-#'   foreign key from a table to itself, or to a table that is not among `cards`, gives none.
+#'   foreign key from a table to itself, to a table that is not among `cards`, or with a column
+#'   that its card does not have, gives none: a card can be replaced while another keeps its keys.
 #' @noRd
 sv_dm_mapping_rows <- function(cards) {
   card_names <- vapply(cards, function(card) card$name, "")
@@ -136,6 +137,8 @@ sv_dm_mapping_rows <- function(cards) {
     for (fk in card[["dm_keys"]][["fks"]]) {
       parent <- fk$ref_table
       if (parent == child || !parent %in% card_names) next
+      if (!all(fk$cols %in% sv_keys_colnames(card)) ||
+          !all(fk$ref_cols %in% sv_keys_colnames(cards[[match(parent, card_names)]]))) next
       pair <- sort(c(child, parent))
       pairs <- c(pairs, list(pair))
       k <- sum(vapply(pairs, identical, NA, pair))

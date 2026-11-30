@@ -380,3 +380,84 @@ test_that("a foreign key also replaces the SUPP merge suggestion of its two tabl
   res <- as.data.frame(sv_suggest_mappings(d))
   expect_identical(res$kind, c("dm", "dm"))
 })
+
+test_that("sv_suggest_mappings() refuses clashing table names when a dm is given", {
+  testthat::skip_if_not_installed("dm")
+  d <- dm::dm(p = data.frame(id = 1:3), k = data.frame(pid = 1:3))
+  d <- dm::dm_add_fk(dm::dm_add_pk(d, p, id), k, pid, p)
+  other <- data.frame(pid = 1:3, id = 1:3)
+  msg <- clash_message("'p'")
+  expect_error(sv_suggest_mappings(d, p = other), msg, fixed = TRUE)       # `cards`
+  expect_error(sv_suggest_mappings(list(p = other), d), msg, fixed = TRUE) # `...`
+  expect_error(sv_suggest_mappings(list(d, p = other)), msg, fixed = TRUE) # list element
+  expect_error(sv_suggest_mappings(list(p = other, d)), msg, fixed = TRUE)
+  # the same dm twice would give each foreign key two groups
+  expect_error(sv_suggest_mappings(d, d), clash_message("'p', 'k'"), fixed = TRUE)
+  # also when the clashing name belongs to a table without rows, or the dm holds one table
+  expect_error(sv_suggest_mappings(d, p = other[0, ]), msg, fixed = TRUE)
+  expect_error(sv_suggest_mappings(dm::dm(p = other), p = other), msg, fixed = TRUE)
+})
+
+test_that("sv_suggest_mappings() takes clashing names as before when no dm object is passed", {
+  df <- data.frame(id = 1:3)
+  expect_s3_class(sv_suggest_mappings(list(a = df, a = df)), "sv_mappings")
+  # Auto Map passes cards that came from a dm: the canvas has already checked their names
+  cards <- sv_dm_cards(sv_dm_fixture(), "d")
+  extra <- sv_normalize(sv_cdisc_fixtures()$ae, name = "ae")
+  expect_s3_class(sv_suggest_mappings(c(cards, list(extra))), "sv_mappings")
+})
+
+test_that("a foreign key whose columns the cards lack gives no row and hides nothing", {
+  testthat::skip_if_not_installed("dm")
+  d <- dm::dm(p = data.frame(id = 1:3, site_id = 1:3), k = data.frame(pid = 1:3, site_id = 1:3))
+  d <- dm::dm_add_fk(dm::dm_add_pk(d, p, id), k, pid, p)
+  cards <- sv_dm_cards(d, "d")
+  expect_identical(sv_suggest_mappings(cards)$kind, "dm")
+  inferred <- function(res) {
+    expect_false("dm" %in% res$kind)
+    expect_true(any(res$from_col == "site_id" & res$to_col == "site_id"))
+  }
+  # the parent was replaced by a table without `id`; the child keeps its keys
+  swapped <- cards
+  swapped[[1]] <- sv_normalize(data.frame(site_id = 1:3), name = "p")
+  expect_null(sv_dm_mapping_rows(swapped))
+  inferred(sv_suggest_mappings(swapped))
+  # the child lacks its own key column
+  swapped <- cards
+  swapped[[2]]$data <- data.frame(site_id = 1:3)
+  expect_null(sv_dm_mapping_rows(swapped))
+  inferred(sv_suggest_mappings(swapped))
+})
+
+test_that("one missing column drops the whole key, and a dropped key takes no group number", {
+  cards <- sv_dm_cards(sv_dm_fixture(), "d")
+  names(cards) <- dm_card_names(cards)
+  cards$dm$data$USUBJID <- NULL
+  cards$queries$data$raised_by <- NULL
+  rows <- sv_dm_mapping_rows(unname(cards))
+  expect_identical(rows$from_table, "queries")
+  expect_identical(rows$group, "dm:queries~staff#1")
+  expect_identical(rows$from_col, "closed_by")
+})
+
+test_that("a foreign key running against a CDISC suggestion replaces it too", {
+  testthat::skip_if_not_installed("dm")
+  f <- sv_cdisc_fixtures()
+  expect_true("cdisc:ae~dm" %in% sv_suggest_mappings(list(dm = f$dm, ae = f$ae))$group)
+  d <- dm::dm_add_fk(dm::dm(dm = f$dm, ae = f$ae), dm, c(STUDYID, USUBJID), ae, c(STUDYID, USUBJID))
+  res <- as.data.frame(sv_suggest_mappings(d))
+  expect_identical(res$group, rep("dm:dm~ae#1", 2))
+})
+
+test_that("lazy cards still have the column names the foreign keys are checked against", {
+  testthat::skip_if_not_installed("dm")
+  testthat::skip_if_not_installed("duckdb")
+  testthat::skip_if_not_installed("dbplyr")
+  con <- DBI::dbConnect(duckdb::duckdb())
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  DBI::dbWriteTable(con, "p", data.frame(id = 1:3))
+  DBI::dbWriteTable(con, "k", data.frame(pid = 1:3))
+  d <- dm::dm(p = dplyr::tbl(con, "p"), k = dplyr::tbl(con, "k"))
+  d <- dm::dm_add_fk(dm::dm_add_pk(d, p, id), k, pid, p)
+  expect_identical(sv_suggest_mappings(d)$kind, "dm")
+})

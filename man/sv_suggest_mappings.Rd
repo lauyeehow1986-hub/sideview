@@ -14,9 +14,11 @@ holds, and its foreign keys are suggested: one row per key column pair, with
 the child table on the left, confidence 1. These rows come first, are never
 filtered by \code{min_confidence} or turned off by \code{cdisc}, and are kept when a
 table has no rows. Two tables with such a key get no CDISC or heuristic row.
-A foreign key from a table to itself, or to a table that was not passed,
-gives no row. The reason names a \code{dm} passed as \code{cards} by the expression
-given (such as its name); otherwise it says "in the dm".}
+A foreign key from a table to itself, to a table that was not passed, or
+with a column its tables do not have, gives no row and leaves the other
+suggestions for those tables. When a \code{dm} is passed, table names must be
+unique across all the tables. The reason names a \code{dm} passed as \code{cards} by
+the expression given (such as its name); otherwise it says "in the dm".}
 
 \item{...}{Additional cards or tables passed as positional arguments.}
 
