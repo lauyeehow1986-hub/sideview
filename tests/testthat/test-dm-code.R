@@ -179,3 +179,487 @@ test_that("the gadget fills Pipeline.tables, including a table with no rows", {
   expect_identical(unlist(empty$colNames), c("id", "note"))
   expect_length(attr(b, "sv_errors")(), 0)
 })
+
+# ---- dmCode(): the data model as dm code -----------------------------------------------------------
+
+# Run dmCode() on hand-made cards. `body` sets `cards`, `steps` and `res` (one join-check result
+# per step, null or absent: not checked).
+dm_js <- function(body, pipe = "%>%") {
+  res <- run_pipeline_js(paste0("
+    const card = (name, columns, extra) => Object.assign({ name: name, code_ref: P.ident(name),
+      source: { id: 'memory', label: 'memory' }, tabular: true, derived: false, partial: false,
+      is_lazy: false, lazy_source: null, dm_keys: null, columns: columns }, extra || {});
+    const keys = (pk, uks, fks) => ({ pk: pk || null, uks: uks || [], fks: fks || [] });
+    const fk = (cols, table, refs) => ({ cols: cols, ref_table: table, ref_cols: refs });
+    let nextId = 0;
+    const join = (a, b, pairs, extra) => Object.assign({ id: ++nextId, kind: 'join', table: a,
+      right: b, type: 'left_join', enabled: true,
+      by: pairs.map(p => ({ left: p[0], right: p[1] })) }, extra || {});
+    const uniq = (dx, dy, nx, ny) => ({ dup_keys_x: dx, dup_keys_y: dy, na_x: nx || 0, na_y: ny || 0 });
+    let cards = [], steps = [], res = [];
+    ", body, "
+    const checks = {};
+    steps.forEach((s, i) => { if (res[i]) checks[P.Pipeline.prototype.joinSig.call(null, s)] = res[i]; });
+    out = P.dmCode(cards, checks, { steps: steps, pipe: '", pipe, "' });"))
+  res$notes <- as.character(unlist(res$notes))
+  if (nzchar(res$code)) expect_parses(res$code)
+  res
+}
+
+dm_lines <- function(...) paste(c(...), collapse = " %>%\n  ")
+
+# ae and dm joined on USUBJID, with `check` as the join check's reply
+ae_dm <- function(check, extra = "") {
+  dm_js(paste0("
+    cards = [card('ae', ['USUBJID', 'AESEQ']), card('dm', ['USUBJID', 'AGE'])];
+    steps = [join('ae', 'dm', [['USUBJID', 'USUBJID']])];
+    res = [", check, "];", extra))
+}
+
+test_that("a hand-drawn join makes the unique side the parent", {
+  out <- run_pipeline_js("
+    const cards = [
+      { name: 'ae', code_ref: 'ae', source: { id: 'memory', label: 'memory' }, tabular: true, columns: ['USUBJID', 'AESEQ'] },
+      { name: 'dm', code_ref: 'dm_tbl', source: { id: 'memory', label: 'memory' }, tabular: true, columns: ['USUBJID', 'AGE'] }];
+    const steps = [{ id: 1, kind: 'join', table: 'ae', right: 'dm', type: 'left_join', enabled: true,
+                     by: [{ left: 'USUBJID', right: 'USUBJID' }] }];
+    const sig = P.Pipeline.prototype.joinSig.call(null, steps[0]);
+    out = P.dmCode(cards, { [sig]: { dup_keys_x: 3, dup_keys_y: 0, na_x: 0, na_y: 0 } }, { steps, pipe: '%>%' });")
+  expect_parses(out$code)
+  expect_identical(out$code, paste0(
+    "dm::dm(ae, dm = dm_tbl) %>%\n  dm::dm_add_pk(dm, USUBJID) %>%\n  dm::dm_add_fk(ae, USUBJID, dm)"))
+  expect_length(out$notes, 0)
+})
+
+test_that("when only the left table is unique the foreign key points at it", {
+  out <- ae_dm("uniq(0, 2)")
+  expect_identical(out$code, dm_lines("dm::dm(ae, dm)", "dm::dm_add_pk(ae, USUBJID)",
+                                      "dm::dm_add_fk(dm, USUBJID, ae)"))
+  expect_length(out$notes, 0)
+})
+
+test_that("when both sides are unique the right table is the parent", {
+  expect_identical(ae_dm("uniq(0, 0)")$code,
+                   dm_lines("dm::dm(ae, dm)", "dm::dm_add_pk(dm, USUBJID)",
+                            "dm::dm_add_fk(ae, USUBJID, dm)"))
+})
+
+test_that("a join with no unique side gives no foreign key, in a note above the code", {
+  out <- ae_dm("uniq(1, 2)")
+  expect_identical(out$notes, "ae ~ dm: neither side has one row per key, so no foreign key")
+  expect_identical(out$code, paste0(
+    "# ae ~ dm: neither side has one row per key, so no foreign key\ndm::dm(ae, dm)"))
+})
+
+test_that("a join that was not checked gives no foreign key", {
+  out <- ae_dm("null")
+  expect_identical(out$notes, "ae ~ dm: the join has not been checked, so no foreign key")
+  expect_identical(out$code, paste0("# ", out$notes, "\ndm::dm(ae, dm)"))
+})
+
+test_that("a failed join check gives no foreign key", {
+  out <- ae_dm("{ error: 'Not in dm: USUBJID' }")
+  expect_identical(out$notes, "ae ~ dm: the join check failed, so no foreign key")
+  expect_identical(out$code, paste0("# ", out$notes, "\ndm::dm(ae, dm)"))
+})
+
+test_that("a preview on either side leaves the parent unknown", {
+  for (side in c("ae", "dm")) {
+    out <- ae_dm("uniq(1, 0)",
+                 sprintf("cards.find(c => c.name === '%s').partial = true;", side))
+    note <- sprintf("%s is a preview here, so the parent side is unknown", side)
+    expect_identical(out$notes, note)
+    expect_identical(out$code, paste0("# ", note, "\ndm::dm(ae, dm)"))
+  }
+})
+
+test_that("a key that is not a column of the table itself gives no foreign key", {
+  out <- dm_js("
+    cards = [card('ae', ['USUBJID']), card('dm', ['USUBJID'])];
+    steps = [join('ae', 'dm', [['SUBJ', 'USUBJID']])];
+    res = [uniq(1, 0)];")
+  expect_identical(out$notes, "ae ~ dm: SUBJ is not a column of ae itself, so no foreign key")
+  expect_identical(out$code, paste0("# ", out$notes, "\ndm::dm(ae, dm)"))
+  right <- dm_js("
+    cards = [card('ae', ['USUBJID']), card('dm', ['USUBJID'])];
+    steps = [join('ae', 'dm', [['USUBJID', 'USUBJID'], ['USUBJID', 'ID']])];
+    res = [uniq(1, 0)];")
+  expect_identical(right$notes, "ae ~ dm: ID is not a column of dm itself, so no foreign key")
+})
+
+test_that("semi and anti joins count, and the join type does not matter", {
+  for (type in c("semi_join", "anti_join", "full_join")) {
+    out <- dm_js(sprintf("
+      cards = [card('ae', ['USUBJID']), card('dm', ['USUBJID'])];
+      steps = [join('ae', 'dm', [['USUBJID', 'USUBJID']], { type: '%s' })];
+      res = [uniq(1, 0)];", type))
+    expect_match(out$code, "dm::dm_add_fk(ae, USUBJID, dm)", fixed = TRUE)
+  }
+})
+
+test_that("a disabled step, other step kinds and a join with no key pairs give nothing", {
+  out <- dm_js("
+    cards = [card('ae', ['USUBJID']), card('dm', ['USUBJID'])];
+    steps = [join('ae', 'dm', [['USUBJID', 'USUBJID']], { enabled: false }),
+             join('dm', 'ae', []),
+             { id: 99, kind: 'filter', table: 'ae', enabled: true, conds: [] }];
+    res = [uniq(1, 0), uniq(1, 0)];")
+  expect_identical(out$code, "dm::dm(ae, dm)")
+  expect_length(out$notes, 0)
+})
+
+test_that("derived and non-tabular cards, and joins to them, are ignored", {
+  out <- dm_js("
+    cards = [card('ae', ['USUBJID']), card('ae_unmatched', ['USUBJID'], { derived: true }),
+             card('pretty', [], { tabular: false, source: { id: 'db:1', label: 'DuckDB' } }),
+             card('dm', ['USUBJID'])];
+    steps = [join('ae_unmatched', 'dm', [['USUBJID', 'USUBJID']]),
+             join('ae', 'pretty', [['USUBJID', 'USUBJID']])];
+    res = [uniq(1, 0), uniq(1, 0)];")
+  expect_identical(out$code, "dm::dm(ae, dm)")
+  expect_length(out$notes, 0)
+})
+
+test_that("a join-derived parent with missing keys keeps its key, with a note", {
+  out <- dm_js("
+    cards = [card('lb', ['STUDYID', 'USUBJID']), card('dm', ['STUDYID', 'USUBJID'])];
+    steps = [join('lb', 'dm', [['STUDYID', 'STUDYID'], ['USUBJID', 'USUBJID']])];
+    res = [uniq(2, 0, 0, 1)];")
+  note <- paste0("dm: the key STUDYID, USUBJID has missing values; ",
+                 "dm::dm_examine_constraints() will report it")
+  expect_identical(out$notes, note)
+  expect_identical(out$code, paste0("# ", note, "\n", dm_lines(
+    "dm::dm(lb, dm)", "dm::dm_add_pk(dm, c(STUDYID, USUBJID))",
+    "dm::dm_add_fk(lb, c(STUDYID, USUBJID), dm)")))
+  # the left side as parent reads na_x; missing values on the child say nothing
+  left <- dm_js("
+    cards = [card('ae', ['id']), card('dm', ['id'])];
+    steps = [join('ae', 'dm', [['id', 'id']])];
+    res = [uniq(0, 2, 3, 0)];")
+  expect_identical(left$notes,
+    "ae: the key id has missing values; dm::dm_examine_constraints() will report it")
+  expect_length(ae_dm("uniq(2, 0, 5, 0)")$notes, 0)
+})
+
+test_that("a second key set on a join-derived parent becomes a unique key", {
+  out <- dm_js("
+    cards = [card('ae', ['USUBJID']), card('lb', ['SUBJID']), card('dm', ['USUBJID', 'SUBJID'])];
+    steps = [join('ae', 'dm', [['USUBJID', 'USUBJID']]), join('lb', 'dm', [['SUBJID', 'SUBJID']])];
+    res = [uniq(1, 0), uniq(1, 0)];")
+  expect_identical(out$code, dm_lines(
+    "dm::dm(ae, lb, dm)", "dm::dm_add_pk(dm, USUBJID)", "dm::dm_add_uk(dm, SUBJID)",
+    "dm::dm_add_fk(ae, USUBJID, dm)",
+    "dm::dm_add_fk(lb, SUBJID, dm, ref_columns = SUBJID)"))
+})
+
+test_that("key sets are compared ignoring order and the pairs follow the written key", {
+  out <- dm_js("
+    cards = [card('ae', ['a', 'b']), card('lb', ['x', 'y']), card('dm', ['a', 'b'])];
+    steps = [join('ae', 'dm', [['a', 'a'], ['b', 'b']]), join('lb', 'dm', [['y', 'b'], ['x', 'a']])];
+    res = [uniq(1, 0), uniq(1, 0)];")
+  expect_identical(out$code, dm_lines(
+    "dm::dm(ae, lb, dm)", "dm::dm_add_pk(dm, c(a, b))",
+    "dm::dm_add_fk(ae, c(a, b), dm)", "dm::dm_add_fk(lb, c(x, y), dm)"))
+  # against a unique key too: written once, referenced in its order
+  uk <- dm_js("
+    cards = [card('ae', ['id']), card('lb', ['a', 'b']), card('mh', ['p', 'q']),
+             card('dm', ['id', 'a', 'b'])];
+    steps = [join('ae', 'dm', [['id', 'id']]), join('lb', 'dm', [['a', 'a'], ['b', 'b']]),
+             join('mh', 'dm', [['q', 'b'], ['p', 'a']])];
+    res = [uniq(1, 0), uniq(1, 0), uniq(1, 0)];")
+  expect_identical(uk$code, dm_lines(
+    "dm::dm(ae, lb, mh, dm)", "dm::dm_add_pk(dm, id)", "dm::dm_add_uk(dm, c(a, b))",
+    "dm::dm_add_fk(ae, id, dm)",
+    "dm::dm_add_fk(lb, c(a, b), dm, ref_columns = c(a, b))",
+    "dm::dm_add_fk(mh, c(p, q), dm, ref_columns = c(a, b))"))
+})
+
+test_that("a join on a declared unique key of a parent with no primary key adds no key", {
+  # dm refuses dm_add_uk() after an equal primary key, so the declared unique key stands for it
+  out <- dm_js("
+    cards = [card('ae', ['SUBJID']),
+             card('dm', ['SUBJID'], { dm_keys: keys(null, [['SUBJID']]) })];
+    steps = [join('ae', 'dm', [['SUBJID', 'SUBJID']])];
+    res = [uniq(1, 0)];")
+  expect_identical(out$code, dm_lines(
+    "dm::dm(ae, dm)", "dm::dm_add_uk(dm, SUBJID)",
+    "dm::dm_add_fk(ae, SUBJID, dm, ref_columns = SUBJID)"))
+})
+
+test_that("the same foreign key from two joins is written once", {
+  out <- dm_js("
+    cards = [card('ae', ['USUBJID']), card('dm', ['USUBJID'])];
+    steps = [join('ae', 'dm', [['USUBJID', 'USUBJID']]), join('dm', 'ae', [['USUBJID', 'USUBJID']])];
+    res = [uniq(1, 0), uniq(0, 1)];")
+  expect_identical(out$code, dm_lines(
+    "dm::dm(ae, dm)", "dm::dm_add_pk(dm, USUBJID)", "dm::dm_add_fk(ae, USUBJID, dm)"))
+})
+
+test_that("keys are written in card order: primary, unique, then foreign by child and parent", {
+  out <- dm_js("
+    cards = [card('v', ['pid', 'sid']), card('p', ['pid']), card('s', ['sid'])];
+    steps = [join('v', 's', [['sid', 'sid']]), join('v', 'p', [['pid', 'pid']])];
+    res = [uniq(1, 0), uniq(1, 0)];")
+  expect_identical(out$code, dm_lines(
+    "dm::dm(v, p, s)", "dm::dm_add_pk(p, pid)", "dm::dm_add_pk(s, sid)",
+    "dm::dm_add_fk(v, pid, p)", "dm::dm_add_fk(v, sid, s)"))
+})
+
+test_that("a declared foreign key between two tables silences every join between them", {
+  cards <- "
+    cards = [card('ae', ['USUBJID', 'SITE'], { dm_keys: keys(null, [],
+               [fk(['USUBJID'], 'dm', ['USUBJID'])]) }),
+             card('dm', ['USUBJID', 'SITE'], { dm_keys: keys(['USUBJID']) })];"
+  declared <- dm_lines("dm::dm(ae, dm)", "dm::dm_add_pk(dm, USUBJID)",
+                       "dm::dm_add_fk(ae, USUBJID, dm)")
+  # a join containing the declared key, a join on other columns, and one the other way round
+  for (step in c("join('ae', 'dm', [['USUBJID', 'USUBJID'], ['SITE', 'SITE']])",
+                 "join('ae', 'dm', [['SITE', 'SITE']])",
+                 "join('dm', 'ae', [['SITE', 'SITE']])")) {
+    out <- dm_js(paste0(cards, "steps = [", step, "]; res = [uniq(1, 0)];"))
+    expect_identical(out$code, declared)
+    expect_length(out$notes, 0)
+    unchecked <- dm_js(paste0(cards, "steps = [", step, "];"))
+    expect_length(unchecked$notes, 0)
+  }
+})
+
+test_that("a declared foreign key from a table to itself is written", {
+  out <- dm_js("
+    cards = [card('people', ['id', 'boss_id'], { dm_keys: keys(['id'], [],
+               [fk(['boss_id'], 'people', ['id'])]) })];")
+  expect_identical(out$code, dm_lines(
+    "dm::dm(people)", "dm::dm_add_pk(people, id)", "dm::dm_add_fk(people, boss_id, people)"))
+})
+
+test_that("declared keys are written as declared, with ref_columns off the primary key", {
+  out <- dm_js("
+    cards = [card('ae', ['s', 'a', 'b'], { dm_keys: keys(null, [],
+               [fk(['s'], 'dm', ['SUBJID']), fk(['b', 'a'], 'lb', ['b', 'a'])]) }),
+             card('dm', ['USUBJID', 'SUBJID'], { dm_keys: keys(['USUBJID'], [['SUBJID']]) }),
+             card('lb', ['a', 'b'], { dm_keys: keys(['a', 'b']) })];")
+  expect_identical(out$code, dm_lines(
+    "dm::dm(ae, dm, lb)", "dm::dm_add_pk(dm, USUBJID)", "dm::dm_add_pk(lb, c(a, b))",
+    "dm::dm_add_uk(dm, SUBJID)",
+    "dm::dm_add_fk(ae, s, dm, ref_columns = SUBJID)",
+    "dm::dm_add_fk(ae, c(b, a), lb, ref_columns = c(b, a))"))
+  expect_length(out$notes, 0)
+})
+
+test_that("a declared foreign key to a parent with no primary key adds none", {
+  out <- dm_js("
+    cards = [card('ae', ['USUBJID'], { dm_keys: keys(null, [],
+               [fk(['USUBJID'], 'dm', ['USUBJID'])]) }),
+             card('dm', ['USUBJID'], { dm_keys: keys() })];")
+  expect_identical(out$code, dm_lines(
+    "dm::dm(ae, dm)", "dm::dm_add_fk(ae, USUBJID, dm, ref_columns = USUBJID)"))
+  expect_length(out$notes, 0)
+})
+
+test_that("a declared foreign key to a table that is not on the canvas is left out with a note", {
+  note <- "ae: the foreign key to dm is left out because dm is not on the canvas"
+  for (extra in c("", ", card('dm', ['USUBJID'], { derived: true })")) {
+    out <- dm_js(paste0("
+      cards = [card('ae', ['USUBJID'], { dm_keys: keys(null, [],
+                 [fk(['USUBJID'], 'dm', ['USUBJID'])]) })", extra, "];"))
+    expect_identical(out$notes, note)
+    expect_identical(out$code, paste0("# ", note, "\ndm::dm(ae)"))
+  }
+})
+
+test_that("a declared key naming a column that is gone is left out with a note", {
+  out <- dm_js("
+    cards = [card('ae', ['USUBJID'], { dm_keys: keys(['USUBJID', 'AESEQ'], [['SPID']],
+               [fk(['SITE'], 'dm', ['SITE'])]) }),
+             card('dm', ['USUBJID', 'SITE']),
+             card('lb', ['USUBJID'], { dm_keys: keys(null, [],
+               [fk(['USUBJID'], 'dm', ['OLD'])]) })];")
+  expect_identical(out$notes, c(
+    "ae: AESEQ is no longer a column, so that key is left out",
+    "ae: SPID is no longer a column, so that key is left out",
+    "ae: SITE is no longer a column, so that key is left out",
+    "dm: OLD is no longer a column, so that key is left out"))
+  expect_identical(out$code, paste0(paste0("# ", out$notes, collapse = "\n"), "\ndm::dm(ae, dm, lb)"))
+})
+
+test_that("tables on mixed sources give no code and say which are where", {
+  out <- dm_js("
+    cards = [card('ae', ['id']), card('lb', ['id'], { source: { id: 'db:1', label: 'PostgreSQL' } }),
+             card('dm', ['id'])];")
+  expect_identical(out$code, "")
+  expect_identical(out$notes, paste0("A dm needs all tables on one source: ",
+                                     "ae, dm are in memory; lb is in PostgreSQL."))
+  arrow <- dm_js("
+    cards = [card('ae', ['id']),
+             card('lb', ['id'], { is_lazy: true, lazy_source: 'arrow',
+                                  source: { id: 'arrow', label: 'Arrow' } })];")
+  expect_identical(arrow$code, "")
+  expect_identical(arrow$notes, paste0("A dm needs all tables on one source: ",
+                                       "ae is in memory; lb is in Arrow."))
+})
+
+test_that("two database connections with one label are two sources", {
+  out <- dm_js("
+    cards = [card('a', ['id'], { source: { id: 'db:1', label: 'DuckDB' } }),
+             card('b', ['id'], { source: { id: 'db:2', label: 'DuckDB' } })];")
+  expect_identical(out$code, "")
+  expect_identical(out$notes,
+    "A dm needs all tables on one source: a is in DuckDB; b is in DuckDB.")
+})
+
+test_that("Arrow tables are never written", {
+  out <- dm_js("
+    const a = { is_lazy: true, lazy_source: 'arrow', source: { id: 'arrow', label: 'Arrow' } };
+    cards = [card('ae', ['id'], a), card('lb', ['id'], a)];")
+  expect_identical(out$code, "")
+  expect_identical(out$notes, "A dm cannot be written for Arrow tables: ae, lb are in Arrow.")
+  one <- dm_js("cards = [card('ae', ['id'], { source: { id: 'arrow', label: 'Arrow' } })];")
+  expect_identical(one$notes, "A dm cannot be written for Arrow tables: ae is in Arrow.")
+})
+
+test_that("a lazy card with no data source of its own is not taken to be in memory", {
+  # ready-made and module cards carry no data_source, so the pipeline's default says "memory"
+  arrow <- dm_js("cards = [card('ae', ['id'], { is_lazy: true, lazy_source: 'arrow' })];")
+  expect_identical(arrow$code, "")
+  expect_identical(arrow$notes, "A dm cannot be written for Arrow tables: ae is in Arrow.")
+  mixed <- dm_js("
+    cards = [card('ae', ['id']), card('lb', ['id'], { is_lazy: true, lazy_source: 'duckdb' })];")
+  expect_identical(mixed$code, "")
+  expect_identical(mixed$notes,
+    "A dm needs all tables on one source: ae is in memory; lb is in duckdb.")
+  alone <- dm_js("
+    cards = [card('lb', ['id'], { is_lazy: true, lazy_source: 'duckdb',
+                                  code_ref: 'dplyr::tbl(con, \"lb\")' })];")
+  expect_identical(alone$code, "dm::dm(lb = dplyr::tbl(con, \"lb\"))")
+  expect_length(alone$notes, 0)
+})
+
+test_that("the pipe, and table and column names that need backticks", {
+  out <- dm_js("
+    cards = [card('lab results', ['subject id', 'if']), card('2nd', ['subject id', 'if'])];
+    steps = [join('lab results', '2nd', [['subject id', 'subject id'], ['if', 'if']])];
+    res = [uniq(1, 0)];", pipe = "|>")
+  expect_identical(out$code, paste(c(
+    "dm::dm(`lab results`, `2nd`)", "dm::dm_add_pk(`2nd`, c(`subject id`, `if`))",
+    "dm::dm_add_fk(`lab results`, c(`subject id`, `if`), `2nd`)"), collapse = " |>\n  "))
+  skip_if_not_installed("dm")
+  env <- new.env(parent = baseenv())
+  x <- data.frame(`subject id` = 1:2, `if` = 1:2, check.names = FALSE)
+  assign("lab results", x, env)
+  assign("2nd", x, env)
+  built <- eval(parse(text = out$code), env)
+  expect_identical(names(built), c("lab results", "2nd"))
+})
+
+test_that("with no tables there is no code", {
+  none <- dm_js("cards = [];")
+  expect_identical(none$code, "")
+  expect_length(none$notes, 0)
+  only_derived <- dm_js("cards = [card('d', ['a'], { derived: true })];")
+  expect_identical(only_derived$code, "")
+})
+
+test_that("a name with a newline cannot break out of a note", {
+  out <- dm_js("
+    const bad = 'a\\nstop(1)\\r';
+    cards = [card(bad, ['id']), card('dm', ['id'])];
+    steps = [join(bad, 'dm', [['id', 'id']])];")
+  expect_identical(out$notes, "a stop(1)  ~ dm: the join has not been checked, so no foreign key")
+  lines <- strsplit(out$code, "\n", fixed = TRUE)[[1]]
+  expect_identical(lines[1], paste0("# ", out$notes))
+  # one comment line, then only the dm() call with the name inside its backticks
+  parsed <- parse(text = out$code)
+  expect_length(parsed, 1L)
+  expect_identical(deparse(parsed[[1]][[1]]), "dm::dm")
+})
+
+test_that("the pipeline composes the dm code from its own tables, steps and pipe", {
+  out <- run_pipeline_js("
+    const p = new P.Pipeline({ pipe: '|>' });
+    p.setTables({
+      ae: { colNames: ['USUBJID'], codeRef: 'ignored' },
+      dm: { colNames: ['USUBJID'], codeRef: 'dm::pull_tbl(my_dm, dm)', dm: { expr: 'my_dm' } },
+      derived_1: { colNames: ['USUBJID'], derived: true },
+      pretty: { tabular: false }
+    });
+    p.addJoinKeys('ae', 'dm', [{ left: 'USUBJID', right: 'USUBJID' }], 'left_join');
+    p.addJoinKeys('derived_1', 'dm', [{ left: 'USUBJID', right: 'USUBJID' }], 'left_join');
+    p.addJoinKeys('ae', 'pretty', [{ left: 'USUBJID', right: 'USUBJID' }], 'left_join');
+    const joins = p.dmJoins();
+    const checks = { [p.joinSig(joins[0])]: { dup_keys_x: 1, dup_keys_y: 0, na_x: 0, na_y: 0 } };
+    out = { joins: joins.map(s => [s.table, s.right]), card: p.dmCards()[1],
+            result: p.dmCode(checks), none: p.dmCode() };
+    p.toggle(joins[0].id);
+    out.off = p.dmJoins().length;")
+  expect_identical(out$joins, list(list("ae", "dm")))
+  expect_identical(out$card$name, "dm")
+  expect_identical(out$card$code_ref, "dm::pull_tbl(my_dm, dm)")
+  expect_false(out$card$is_lazy)
+  expect_null(out$card$lazy_source)
+  expect_identical(out$card$columns, list("USUBJID"))
+  expect_identical(out$result$code, paste(c(
+    "dm::dm(ae, dm = dm::pull_tbl(my_dm, dm))", "dm::dm_add_pk(dm, USUBJID)",
+    "dm::dm_add_fk(ae, USUBJID, dm)"), collapse = " |>\n  "))
+  expect_parses(out$result$code)
+  expect_parses(out$none$code)
+  expect_identical(out$none$notes,
+                   list("ae ~ dm: the join has not been checked, so no foreign key"))
+  expect_identical(out$off, 0L)
+})
+
+# ---- round trip: the composed code builds a dm with the original's keys ------------------------------
+
+expect_round_trip <- function(original) {
+  res <- sv_dm_code_for(original, "my_dm")
+  expect_parses(res$code)
+  env <- new.env(parent = baseenv())
+  env$my_dm <- original
+  env$`%>%` <- dplyr::`%>%`
+  built <- eval(parse(text = res$code), env)
+  expect_identical(sv_dm_keyset(built), sv_dm_keyset(original))
+  expect_identical(names(built), names(original))
+  invisible(res)
+}
+
+test_that("the fixture dm round-trips with every key", {
+  skip_if_not_installed("dm")
+  original <- sv_dm_fixture()
+  res <- expect_round_trip(original)
+  expect_length(res$notes, 0)
+  keys <- sv_dm_keyset(original)
+  expect_identical(sum(grepl("^queries[|].*staff", keys$fk)), 2L)
+  expect_length(keys$uk, 1L)
+})
+
+test_that("a foreign key to a parent with no primary key round-trips with no key added", {
+  skip_if_not_installed("dm")
+  p <- data.frame(id = 1:3); k <- data.frame(pid = 1:3)
+  original <- dm::dm_add_fk(dm::dm(p = p, k = k), k, pid, p, ref_columns = id)
+  expect_round_trip(original)
+  expect_length(sv_dm_keyset(original)$pk, 0)
+})
+
+test_that("a dm of zero-row tables round-trips", {                                 # Review Focus 4
+  skip_if_not_installed("dm")
+  p <- data.frame(id = integer()); k <- data.frame(pid = integer())
+  original <- dm::dm_add_fk(dm::dm_add_pk(dm::dm(p = p, k = k), p, id), k, pid, p)
+  expect_round_trip(original)
+})
+
+test_that("a duckdb-backed dm round-trips with no notes", {
+  skip_if_not_installed("dm")
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("dbplyr")
+  con <- DBI::dbConnect(duckdb::duckdb())
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  f <- sv_cdisc_fixtures()
+  DBI::dbWriteTable(con, "dm", f$dm)
+  DBI::dbWriteTable(con, "ae", f$ae)
+  d <- dm::dm(dm = dplyr::tbl(con, "dm"), ae = dplyr::tbl(con, "ae"))
+  d <- dm::dm_add_pk(d, dm, c(STUDYID, USUBJID))
+  d <- dm::dm_add_uk(d, dm, SUBJID)
+  d <- dm::dm_add_pk(d, ae, c(STUDYID, USUBJID, AESEQ))
+  original <- dm::dm_add_fk(d, ae, c(STUDYID, USUBJID), dm)
+  res <- expect_round_trip(original)
+  expect_length(res$notes, 0)
+})

@@ -15,3 +15,30 @@ sv_dm_fixture <- function() {
   d <- dm::dm_add_fk(d, queries, raised_by, staff)
   dm::dm_add_fk(d, queries, closed_by, staff)
 }
+
+# The keys of a dm as sorted text, for comparing two dms whatever order their keys were added in.
+sv_dm_keyset <- function(x) {
+  f <- function(df) sort(vapply(seq_len(nrow(df)), function(i) paste(vapply(df, function(col)
+    paste(unlist(unclass(col[i])), collapse = "+"), ""), collapse = "|"), ""))
+  list(pk = f(dm::dm_get_all_pks(x)[c("table", "pk_col")]),
+       uk = f(subset(dm::dm_get_all_uks(x), kind == "explicit UK", c("table", "uk_col"))),
+       fk = f(dm::dm_get_all_fks(x)[c("child_table", "child_fk_cols", "parent_table",
+                                      "parent_key_cols")]))
+}
+
+# What the browser's dmCode() writes for the cards of a dm, with no joins on the canvas: the cards
+# go through sv_card_payload() and the pipeline's own table list (dmCards()), as on the canvas.
+sv_dm_code_for <- function(x, expr = NULL, pipe = "%>%") {
+  meta <- list()
+  for (card in sv_dm_cards(x, expr)) {
+    p <- sv_card_payload(card)
+    meta[[p$name]] <- list(lazy = p$lazy, codeRef = p$codeRef, dm = p$dm, dmKeys = p$dmKeys,
+                           source = p$dataSource, derived = FALSE,
+                           tabular = is.data.frame(card$data),
+                           colNames = as.list(names(card$data)))
+  }
+  json <- jsonlite::toJSON(meta, auto_unbox = TRUE, null = "null")
+  run_pipeline_js(sprintf(
+    "const p = new P.Pipeline({ pipe: %s });\np.setTables(%s);\nout = p.dmCode({});",
+    jsonlite::toJSON(pipe, auto_unbox = TRUE), json))
+}
