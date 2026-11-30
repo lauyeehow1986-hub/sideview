@@ -1939,6 +1939,10 @@
     });
     var fks = [];             // {child, cols, parent, refs}, columns paired by position
     var declared = new Set(); // the table pairs a declared foreign key connects, written or not
+    // dm takes one foreign key per child table, child columns (in order) and parent: that slot, and the
+    // parent columns of the key in it
+    var written = new Map();
+    function fkSlot(child, cols, parent) { return JSON.stringify([child, cols, parent]); }
     function pairKey(a, b) { return JSON.stringify([a, b].sort()); }
     function hasColumn(name, col) { return (byName.get(name).card.columns || []).indexOf(col) >= 0; }
     // true when the table still has every column of a declared key
@@ -1965,12 +1969,12 @@
         }
         var childThere = stillThere(card.name, fk.cols);
         if (stillThere(parent, fk.ref_cols) && childThere) {
+          written.set(fkSlot(card.name, fk.cols, parent), JSON.stringify(fk.ref_cols));
           fks.push({ child: card.name, cols: fk.cols.slice(), parent: parent, refs: fk.ref_cols.slice() });
         }
       });
     });
 
-    var written = new Set(); // the foreign keys joins have added
     dmJoinSteps(opts.steps, byName).forEach(function (s) {
       var a = s.table, b = s.right, by = s.by || [];
       if (!by.length || declared.has(pairKey(a, b))) return;
@@ -1981,6 +1985,11 @@
         if (!foreign && !hasColumn(b, p.right)) foreign = { col: p.right, table: b };
       });
       if (foreign) return noKey(foreign.col + ' is not a column of ' + foreign.table + ' itself');
+      // dm cannot hold a key that names a column twice, on either side
+      var twice = ['left', 'right'].some(function (side) {
+        return new Set(by.map(function (p) { return p[side]; })).size < by.length;
+      });
+      if (twice) return noKey('the join uses a column twice');
       // a check made on a preview cannot show that a side has one row per key
       var preview = [a, b].filter(function (n) { return byName.get(n).card.partial; })[0];
       if (preview !== undefined) return note(preview + ' is a preview here, so the parent side is unknown');
@@ -2003,20 +2012,26 @@
         // the key is written already: the pairs follow its column order
         pairs = same.map(function (c) { return pairs.filter(function (p) { return p.ref === c; })[0]; });
         refs = same.slice();
-      } else if (!table.pk) {
-        table.pk = refs;
-      } else {
-        table.uks.push(refs);
+      }
+      var cols = pairs.map(function (p) { return p.col; });
+      var slot = fkSlot(child, cols, parent);
+      var taken = written.get(slot);
+      // asked before the parent gets a key, so that a key only this foreign key needs is not left behind
+      if (taken !== undefined && taken !== JSON.stringify(refs)) {
+        return note(a + ' ~ ' + b + ': ' + child + '(' + cols.join(', ') + ') already has a foreign key to ' +
+          parent + ', so this one is left out');
+      }
+      if (!same) {
+        if (!table.pk) table.pk = refs;
+        else table.uks.push(refs);
       }
       if ((toRight ? chk.na_y : chk.na_x) > 0) {
         note(parent + ': the key ' + refs.join(', ') + ' has missing values; ' +
           'dm::dm_examine_constraints() will report it');
       }
-      var fk = { child: child, cols: pairs.map(function (p) { return p.col; }), parent: parent, refs: refs };
-      var id = JSON.stringify(fk);
-      if (!written.has(id)) {
-        written.add(id);
-        fks.push(fk);
+      if (taken === undefined) {
+        written.set(slot, JSON.stringify(refs));
+        fks.push({ child: child, cols: cols, parent: parent, refs: refs });
       }
     });
 

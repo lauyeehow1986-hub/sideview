@@ -704,3 +704,87 @@ test_that("a dm with a unique key on the primary key's columns in another order 
   expect_length(sv_dm_keyset(original)$uk, 1)
   expect_round_trip(original)
 })
+
+# ---- joins dm would refuse as foreign keys ----------------------------------------------------------
+
+# Evaluate the composed code over `tables`, giving the dm it builds
+run_dm_code <- function(code, tables) {
+  env <- list2env(tables, parent = baseenv())
+  env$`%>%` <- dplyr::`%>%`
+  eval(parse(text = code), env)
+}
+
+test_that("a join that uses a parent column twice adds no foreign key and no key", {
+  res <- dm_js("
+    cards = [card('staff', ['staff_id']), card('queries', ['raised_by', 'closed_by'])];
+    steps = [join('queries', 'staff', [['raised_by', 'staff_id'], ['closed_by', 'staff_id']])];
+    res = [uniq(3, 0, 0, 1)];")
+  note <- "queries ~ staff: the join uses a column twice, so no foreign key"
+  expect_identical(res$notes, note)
+  expect_identical(res$code, paste0("# ", note, "\ndm::dm(staff, queries)"))
+  skip_if_not_installed("dm")
+  built <- run_dm_code(res$code, list(staff = data.frame(staff_id = 1:2),
+    queries = data.frame(raised_by = c(1L, 2L, 2L), closed_by = c(2L, 2L, 1L))))
+  expect_identical(names(built), c("staff", "queries"))
+})
+
+test_that("a join that uses a child column twice adds no foreign key and no key", {
+  res <- dm_js("
+    cards = [card('ae', ['a']), card('p', ['x', 'y'])];
+    steps = [join('ae', 'p', [['a', 'x'], ['a', 'y']])];
+    res = [uniq(3, 0)];")
+  note <- "ae ~ p: the join uses a column twice, so no foreign key"
+  expect_identical(res$notes, note)
+  expect_identical(res$code, paste0("# ", note, "\ndm::dm(ae, p)"))
+  skip_if_not_installed("dm")
+  built <- run_dm_code(res$code, list(ae = data.frame(a = 1:2), p = data.frame(x = 1:2, y = 1:2)))
+  expect_identical(nrow(dm::dm_get_all_pks(built)), 0L)
+})
+
+test_that("a second foreign key on the same columns to other parent columns is left out whole", {
+  res <- dm_js("
+    cards = [card('ae', ['a']), card('p', ['id', 'code'])];
+    steps = [join('ae', 'p', [['a', 'id']]), join('p', 'ae', [['code', 'a']])];
+    res = [uniq(3, 0), uniq(0, 3, 1, 0)];")
+  note <- "p ~ ae: ae(a) already has a foreign key to p, so this one is left out"
+  # no unique key on p(code), and no missing-values note for the key that is not written
+  expect_identical(res$notes, note)
+  expect_identical(res$code, paste0("# ", note, "\n", dm_lines(
+    "dm::dm(ae, p)",
+    "dm::dm_add_pk(p, id)",
+    "dm::dm_add_fk(ae, a, p)")))
+  skip_if_not_installed("dm")
+  built <- run_dm_code(res$code, list(ae = data.frame(a = 1:2),
+    p = data.frame(id = 1:2, code = 1:2)))
+  expect_identical(nrow(dm::dm_get_all_fks(built)), 1L)
+  expect_identical(nrow(dm::dm_get_all_uks(built)), 1L)
+})
+
+test_that("the left-out note names every child column of a composite key", {
+  res <- dm_js("
+    cards = [card('ae', ['a', 'b']), card('p', ['x', 'y', 'z', 'w'])];
+    steps = [join('ae', 'p', [['a', 'x'], ['b', 'y']]), join('ae', 'p', [['a', 'z'], ['b', 'w']])];
+    res = [uniq(3, 0), uniq(3, 0)];")
+  expect_identical(res$notes,
+    "ae ~ p: ae(a, b) already has a foreign key to p, so this one is left out")
+  expect_false(grepl("dm_add_uk", res$code, fixed = TRUE))
+})
+
+# dm 1.1.2 compares the child columns in order, so the same columns turned round are another key
+test_that("the same child columns in another order may have a second foreign key", {
+  res <- dm_js("
+    cards = [card('ae', ['a', 'b']), card('p', ['x', 'y', 'z', 'w'])];
+    steps = [join('ae', 'p', [['a', 'x'], ['b', 'y']]), join('ae', 'p', [['b', 'z'], ['a', 'w']])];
+    res = [uniq(3, 0), uniq(3, 0)];")
+  expect_length(res$notes, 0)
+  expect_identical(res$code, dm_lines(
+    "dm::dm(ae, p)",
+    "dm::dm_add_pk(p, c(x, y))",
+    "dm::dm_add_uk(p, c(z, w))",
+    "dm::dm_add_fk(ae, c(a, b), p)",
+    "dm::dm_add_fk(ae, c(b, a), p, ref_columns = c(z, w))"))
+  skip_if_not_installed("dm")
+  built <- run_dm_code(res$code, list(ae = data.frame(a = 1:2, b = 1:2),
+    p = data.frame(x = 1:2, y = 1:2, z = 1:2, w = 1:2)))
+  expect_identical(nrow(dm::dm_get_all_fks(built)), 2L)
+})
