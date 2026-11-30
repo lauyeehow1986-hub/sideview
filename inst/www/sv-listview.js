@@ -1193,6 +1193,59 @@
     var self = this;
     var cands = Array.isArray(data) ? data : data && Array.isArray(data.candidates) ? data.candidates :
       data && Array.isArray(data.data) ? data.data : [];
+    var items = this.suggestionItems(cands);
+    while (j.suggestList.firstChild) j.suggestList.removeChild(j.suggestList.firstChild);
+    items.forEach(function (it) { j.suggestList.appendChild(self.suggestionRow(it)); });
+    this.countSuggestions();
+    if (this.engine.view === 'list') this.engine.announce(j.suggestStatus.textContent);
+  };
+
+  /** A dm's keys changed: only the list's dm items are replaced. A list that holds none gets none. */
+  ListView.prototype.replaceDm = function (rows) {
+    var j = this.join;
+    if (this._destroyed || !j) return;
+    var self = this;
+    var old = Array.prototype.filter.call(j.suggestList.children, function (li) {
+      return li.hasAttribute('data-sv-dm');
+    });
+    if (!old.length) return;
+    var text = function (li) { return li.firstChild.textContent; };
+    var held = old.filter(function (li) { return li.contains(document.activeElement); })[0];
+    var added = this.suggestionItems(rows || []).map(function (it) { return self.suggestionRow(it); });
+    added.forEach(function (li) { j.suggestList.insertBefore(li, old[0]); });
+    old.forEach(function (li) { j.suggestList.removeChild(li); });
+    this.countSuggestions();
+    // focus stays on the same key, else goes to the nearest thing left
+    if (held) {
+      var next = added.filter(function (li) { return text(li) === text(held); })[0] || added[0] ||
+        j.suggestList.firstElementChild;
+      (next ? next.querySelector('button') : j.suggestBtn).focus();
+    }
+    if (this.engine.view === 'list' && added.map(text).join('|') !== old.map(text).join('|')) {
+      this.engine.announce(j.suggestStatus.textContent);
+    }
+  };
+
+  ListView.prototype.countSuggestions = function () {
+    var j = this.join;
+    var n = j.suggestList.children.length;
+    j.suggestStatus.textContent = n ? plural(n, 'suggested join.', 'suggested joins.') : 'No suggested joins found.';
+  };
+
+  ListView.prototype.suggestionRow = function (it) {
+    var self = this;
+    var li = el('li', 'sideview-lv-suggestion');
+    if (it.isDm) li.setAttribute('data-sv-dm', '');
+    li.appendChild(el('span', 'sideview-lv-suggestion-text', it.label));
+    var b = button('Add', 'add-suggestion');
+    b.setAttribute('aria-label', 'Add ' + it.label);
+    b.addEventListener('click', function () { self.acceptSuggestion(li, it); });
+    li.appendChild(b);
+    return li;
+  };
+
+  ListView.prototype.suggestionItems = function (cands) {
+    var self = this;
     var groups = {}, order = [], items = [];
     cands.forEach(function (c) {
       if (!c) return;
@@ -1216,19 +1269,7 @@
       var it = self.groupItem(g, groups[g]);
       if (it) items.push(it);
     });
-    while (j.suggestList.firstChild) j.suggestList.removeChild(j.suggestList.firstChild);
-    items.forEach(function (it) {
-      var li = el('li', 'sideview-lv-suggestion');
-      li.appendChild(el('span', 'sideview-lv-suggestion-text', it.label));
-      var b = button('Add', 'add-suggestion');
-      b.setAttribute('aria-label', 'Add ' + it.label);
-      b.addEventListener('click', function () { self.acceptSuggestion(li, it); });
-      li.appendChild(b);
-      j.suggestList.appendChild(li);
-    });
-    j.suggestStatus.textContent = items.length ?
-      plural(items.length, 'suggested join.', 'suggested joins.') : 'No suggested joins found.';
-    if (this.engine.view === 'list') this.engine.announce(j.suggestStatus.textContent);
+    return items;
   };
 
   /** A CDISC key set (or a SUPP merge) as one list item. */
@@ -1261,6 +1302,7 @@
       label: label,
       add: function () { return self.addSuggestedGroup(from, to, pairs, isSupp, isDm); },
       isSupp: isSupp,
+      isDm: isDm,
       suppKey: isSupp ? JSON.stringify(['supp', to, from]) : null,
       match: function (s) { return s.group === groupId; }
     };

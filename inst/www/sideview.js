@@ -4037,9 +4037,11 @@ function sendToShiny(name, value) {
       'info', 'dm-keys', { action: { label: 'Hide suggestions', run: function () { self.hideSuggestions(); } } });
   };
 
-  /** New rows for a dm's keys: redrawn only if some are drawn now, with no toast. */
+  /** New rows for a dm's keys: the canvas redraws only if some are drawn now, with no toast. */
   SideviewEngine.prototype.updateDmSuggestions = function (rows) {
     this.dmRows = asArray(rows);
+    // the list view holds its own copy of the keys, whatever the canvas is drawing
+    this.listHook('replaceDm', this.dmRows);
     var dm = [];
     var other = [];
     this.suggestedConnections.forEach(function (s) { (s.dm ? dm : other).push(s); });
@@ -4049,7 +4051,6 @@ function sendToShiny(name, value) {
     this.drawDmGroups();
     this.suggestionsChanged();
     this.updateConnectors();
-    if (!other.length) this.listHook('onSuggested', { candidates: this.dmRows });
   };
 
   /** The widget's keys wait until the cards have been laid out (a widget can start hidden). */

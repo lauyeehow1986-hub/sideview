@@ -193,6 +193,48 @@ test_that("a dm's keys are drawn on open, one key per pair, with Hide suggestion
   expect_identical(sv_dm_state(b), before)
   expect_identical(sv_js(b, item), i)
 
+  # 8. open = false replaces the list view's dm items even when no dm path is drawn
+  labels <- function() as.character(unlist(sv_js(b, "[...document.querySelectorAll('[data-sv-suggestions] .sideview-lv-suggestion-text')].map(s => s.textContent)")))
+  expect_length(labels(), 3L)
+  old <- sort(labels())
+  sv_dm_key(b, "Escape", "Escape", 27)
+  expect_identical(sv_dm_state(b)$suggested, 0L)
+  expect_length(labels(), 3L)
+  send(ae_rows, "false")
+  expect_length(labels(), 1L)
+  expect_match(paste(labels(), collapse = " | "), "^ae to dm by STUDYID, USUBJID, from the dm")
+  expect_identical(sv_js(b, "document.querySelector('.sideview-lv-suggest-status').textContent"), "1 suggested join.")
+  # a key the new dm declares is listed
+  send("window._svAllDm", "false")
+  expect_identical(sort(labels()), old)
+  expect_identical(sv_dm_state(b)$suggested, 0L)
+
+  # 9. with another suggestion drawn too (an Auto Map reply), only the dm items are replaced
+  heur <- "{from_table: 'queries', from_col: 'query_id', to_table: 'staff', to_col: 'staff_id', confidence: 0.7}"
+  reply <- function(rows) {
+    sv_js(b, sprintf("(() => { Shiny.shinyapp.dispatchMessage(JSON.stringify({custom: {sideview_suggested_mappings: {candidates: %s, count: 1}}})); return true; })()", rows))
+    Sys.sleep(0.3)
+  }
+  other_paths <- function() sv_js(b, paste0(sv_dm_eng, ".suggestedConnections.filter(s => !s.dm).length"))
+  reply(sprintf("window._svAllDm.concat([%s])", heur))
+  expect_length(labels(), 4L)
+  expect_identical(other_paths(), 1L)
+  sv_js(b, "window._svHeur = [...document.querySelectorAll('[data-sv-suggestions] li')].find(li => li.textContent.startsWith('queries.query_id')); true")
+  send(ae_rows, "false")
+  expect_length(labels(), 2L)
+  expect_match(paste(labels(), collapse = " | "),
+               "^queries[.]query_id to staff[.]staff_id, confidence 70% [|] ae to dm by ")
+  expect_true(sv_js(b, "window._svHeur.isConnected"))
+  expect_identical(other_paths(), 1L)
+
+  # a list that holds no dm item gets none: an empty list stays empty
+  reply("[]")
+  expect_length(labels(), 0L)
+  send("window._svAllDm", "false")
+  expect_length(labels(), 0L)
+  expect_identical(sv_js(b, "document.querySelector('.sideview-lv-suggest-status').textContent"),
+                   "No suggested joins found.")
+
   expect_identical(attr(b, "sv_errors")(), character())
 })
 
