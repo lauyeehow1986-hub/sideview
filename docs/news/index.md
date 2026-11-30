@@ -1,11 +1,27 @@
 # Changelog
 
-## sideview 0.12.0 (development)
+## sideview 0.12.0
 
 Pharmaverse code (E2): an eligible left join can be written with
 [`admiral::derive_vars_merged()`](https:/pharmaverse.github.io/admiral/v1.5.0/cran-release/reference/derive_vars_merged.html),
-and a join step has a Columns picker. Checked with unit tests and the
-mock-DOM tests; not yet checked by hand in RStudio.
+and a join step has a Columns picker. Checked with unit tests, the
+mock-DOM tests, real-browser tests and by hand in RStudio.
+
+### Compare no longer loses values without saying so
+
+- [`sv_compare()`](https://lauyeehow1986-hub.github.io/sideview/reference/sv_compare.md)
+  and the compare tab now refuse names that clashed with the ones
+  compare makes for itself. Before, they gave wrong results with no
+  error: a key called `column`, `old` or `new` was overwritten in the
+  changed table; a column `x.old` or `x.new` beside a shared column `x`
+  could report changes between identical tables; and a data column
+  `.sv_k1` beside a key of differing kinds could hide a real change. The
+  message says which column to rename. The check ignores case, as duckdb
+  does.
+- A shared column that cannot be compared, such as a list column in both
+  versions, is now named: in a “Not compared” summary line and in the
+  new `not_compared` field of the result. Before, it was left out
+  without a word.
 
 ### Columns picker on join steps
 
@@ -14,8 +30,9 @@ mock-DOM tests; not yet checked by hand in RStudio.
   table’s columns with a checkbox each, and **All** / **None** buttons.
   The join then brings in only the ticked columns:
   `dplyr::select(<right>, <keys>, <ticked columns>)` replaces the bare
-  right table, in both code styles and both pipes. Right keys and the
-  columns of a date rule are always kept and are not listed as choices.
+  right table, in both code styles and both pipes. Right keys are always
+  kept and are not listed; the columns a date rule uses are always kept
+  and shown ticked and locked.
 - Ticking every column stores no list, so the join keeps bringing in
   every column, including one that a later data cut adds. With a list, a
   new column in the right table is not brought in; the picker shows it
@@ -52,13 +69,23 @@ mock-DOM tests; not yet checked by hand in RStudio.
   `admiral` code where it had a `dplyr` join. The result of the code is
   the same.
 
-## sideview 0.11.0 (development)
+### Copy button and disabled buttons
+
+- **Copy** now works in a viewer frame that refuses the browser’s
+  clipboard API: it falls back to selecting the code and running the
+  browser’s copy command. Before, it showed “Copied!” although nothing
+  had been copied.
+- If both ways fail, an error message says so and nothing is cleared.
+  Before, a failed copy with Auto-clear on removed the pipeline.
+- Disabled buttons that had no style of their own, such as the list
+  view’s **Add join step** before **Check join**, are now dimmed.
+
+## sideview 0.11.0
 
 Pharmaverse code (E1): a SUPP– merge can be written with
 [`metatools::combine_supp()`](https://pharmaverse.github.io/metatools/reference/combine_supp.html).
-Development version; the release number is decided at merge time.
-Checked with unit tests and real-browser tests (headless Chrome); not
-yet checked by hand in RStudio.
+Checked with unit tests, real-browser tests (headless Chrome) and by
+hand in RStudio.
 
 ### Pharmaverse code style
 
@@ -115,13 +142,12 @@ yet checked by hand in RStudio.
   eligible merge says when it is not installed; the widget cannot know.
 - New message `sideview_code_style` (see CLAUDE.md).
 
-## sideview 0.10.0 (development)
+## sideview 0.10.0
 
 Derived cards: the rows behind a check count become a card of their own
 (D1), tables stack with a check (D2), and two cuts of a table compare by
-key (D3). Development version; the release number is decided at merge
-time. Checked with real-browser tests (headless Chrome) and unit tests,
-and by hand in RStudio (dialog, Viewer pane, external browser).
+key (D3). Checked with real-browser tests (headless Chrome) and unit
+tests, and by hand in RStudio (dialog, Viewer pane, external browser).
 
 ### Open the rows behind a count
 

@@ -36,8 +36,14 @@
     </div>
 
     <div class="section level2">
-<h2 class="pkg-version" data-toc-text="0.12.0" id="sideview-0120-development">sideview 0.12.0 (development)<a class="anchor" aria-label="anchor" href="#sideview-0120-development"></a></h2>
-<p>Pharmaverse code (E2): an eligible left join can be written with <code><a href="https:/pharmaverse.github.io/admiral/v1.5.0/cran-release/reference/derive_vars_merged.html">admiral::derive_vars_merged()</a></code>, and a join step has a Columns picker. Checked with unit tests and the mock-DOM tests; not yet checked by hand in RStudio.</p>
+<h2 class="pkg-version" data-toc-text="0.12.0" id="sideview-0120">sideview 0.12.0<a class="anchor" aria-label="anchor" href="#sideview-0120"></a></h2>
+<p>Pharmaverse code (E2): an eligible left join can be written with <code><a href="https:/pharmaverse.github.io/admiral/v1.5.0/cran-release/reference/derive_vars_merged.html">admiral::derive_vars_merged()</a></code>, and a join step has a Columns picker. Checked with unit tests, the mock-DOM tests, real-browser tests and by hand in RStudio.</p>
+<div class="section level3">
+<h3 id="compare-no-longer-loses-values-without-saying-so-0-12-0">Compare no longer loses values without saying so<a class="anchor" aria-label="anchor" href="#compare-no-longer-loses-values-without-saying-so-0-12-0"></a></h3>
+<ul><li>
+<code><a href="../reference/sv_compare.html">sv_compare()</a></code> and the compare tab now refuse names that clashed with the ones compare makes for itself. Before, they gave wrong results with no error: a key called <code>column</code>, <code>old</code> or <code>new</code> was overwritten in the changed table; a column <code>x.old</code> or <code>x.new</code> beside a shared column <code>x</code> could report changes between identical tables; and a data column <code>.sv_k1</code> beside a key of differing kinds could hide a real change. The message says which column to rename. The check ignores case, as duckdb does.</li>
+<li>A shared column that cannot be compared, such as a list column in both versions, is now named: in a “Not compared” summary line and in the new <code>not_compared</code> field of the result. Before, it was left out without a word.</li>
+</ul></div>
 <div class="section level3">
 <h3 id="columns-picker-on-join-steps-0-12-0">Columns picker on join steps<a class="anchor" aria-label="anchor" href="#columns-picker-on-join-steps-0-12-0"></a></h3>
 <ul><li>A join step has a <strong>Columns</strong> button (drawer builder, and the list view’s Join form and Pipeline section). It opens a list of the right table’s columns with a checkbox each, and <strong>All</strong> / <strong>None</strong> buttons. The join then brings in only the ticked columns: <code>dplyr::select(&lt;right&gt;, &lt;keys&gt;, &lt;ticked columns&gt;)</code> replaces the bare right table, in both code styles and both pipes. Right keys are always kept and are not listed; the columns a date rule uses are always kept and shown ticked and locked.</li>
@@ -52,10 +58,17 @@
 <li>The join check panel shows <code>derive_vars_merged(): yes</code> or <code>derive_vars_merged(): no, &lt;reason&gt;</code> in the pharmaverse style. In the gadget or a module the step line says when <code>admiral</code> 1.1.0 or later is not installed (the reply has an R-only <code>admiral_installed</code> field; the widget cannot know). <code>admiral</code> (1.1.0 or later) is in <code>Suggests</code>.</li>
 <li>A pharmaverse-style workspace saved with 0.11.0 may now open with <code>admiral</code> code where it had a <code>dplyr</code> join. The result of the code is the same.</li>
 </ul></div>
+<div class="section level3">
+<h3 id="copy-button-and-disabled-buttons-0-12-0">Copy button and disabled buttons<a class="anchor" aria-label="anchor" href="#copy-button-and-disabled-buttons-0-12-0"></a></h3>
+<ul><li>
+<strong>Copy</strong> now works in a viewer frame that refuses the browser’s clipboard API: it falls back to selecting the code and running the browser’s copy command. Before, it showed “Copied!” although nothing had been copied.</li>
+<li>If both ways fail, an error message says so and nothing is cleared. Before, a failed copy with Auto-clear on removed the pipeline.</li>
+<li>Disabled buttons that had no style of their own, such as the list view’s <strong>Add join step</strong> before <strong>Check join</strong>, are now dimmed.</li>
+</ul></div>
 </div>
     <div class="section level2">
-<h2 class="pkg-version" data-toc-text="0.11.0" id="sideview-0110-development">sideview 0.11.0 (development)<a class="anchor" aria-label="anchor" href="#sideview-0110-development"></a></h2>
-<p>Pharmaverse code (E1): a SUPP– merge can be written with <code><a href="https://pharmaverse.github.io/metatools/reference/combine_supp.html" class="external-link">metatools::combine_supp()</a></code>. Development version; the release number is decided at merge time. Checked with unit tests and real-browser tests (headless Chrome); not yet checked by hand in RStudio.</p>
+<h2 class="pkg-version" data-toc-text="0.11.0" id="sideview-0110">sideview 0.11.0<a class="anchor" aria-label="anchor" href="#sideview-0110"></a></h2>
+<p>Pharmaverse code (E1): a SUPP– merge can be written with <code><a href="https://pharmaverse.github.io/metatools/reference/combine_supp.html" class="external-link">metatools::combine_supp()</a></code>. Checked with unit tests, real-browser tests (headless Chrome) and by hand in RStudio.</p>
 <div class="section level3">
 <h3 id="pharmaverse-code-style-0-11-0">Pharmaverse code style<a class="anchor" aria-label="anchor" href="#pharmaverse-code-style-0-11-0"></a></h3>
 <ul><li>
@@ -68,8 +81,8 @@
 </ul></div>
 </div>
     <div class="section level2">
-<h2 class="pkg-version" data-toc-text="0.10.0" id="sideview-0100-development">sideview 0.10.0 (development)<a class="anchor" aria-label="anchor" href="#sideview-0100-development"></a></h2>
-<p>Derived cards: the rows behind a check count become a card of their own (D1), tables stack with a check (D2), and two cuts of a table compare by key (D3). Development version; the release number is decided at merge time. Checked with real-browser tests (headless Chrome) and unit tests, and by hand in RStudio (dialog, Viewer pane, external browser).</p>
+<h2 class="pkg-version" data-toc-text="0.10.0" id="sideview-0100">sideview 0.10.0<a class="anchor" aria-label="anchor" href="#sideview-0100"></a></h2>
+<p>Derived cards: the rows behind a check count become a card of their own (D1), tables stack with a check (D2), and two cuts of a table compare by key (D3). Checked with real-browser tests (headless Chrome) and unit tests, and by hand in RStudio (dialog, Viewer pane, external browser).</p>
 <div class="section level3">
 <h3 id="open-the-rows-behind-a-count-0-10-0">Open the rows behind a count<a class="anchor" aria-label="anchor" href="#open-the-rows-behind-a-count-0-10-0"></a></h3>
 <ul><li>A join check or a SUPP check offers buttons that open the rows behind its counts as a new card: the rows of either table with no match (<code>unmatched</code>), the rows a date rule dropped (<code>outside_window</code>), and the SUPP rows with no parent row (<code>supp_orphans</code>) or with an <code>IDVARVAL</code> that does not convert (<code>supp_bad_idvarval</code>). The card is named for what it holds (<code>ae_unmatched_dm</code>), sits near its first input, and is built by R from the tables as loaded, so a duckdb or Arrow input stays lazy. The same buttons appear in the list view as real buttons, and the result is announced.</li>
@@ -301,7 +314,7 @@
 <div class="section level3">
 <h3 id="shiny-module-and-proxy-0-4-0">Shiny module and proxy<a class="anchor" aria-label="anchor" href="#shiny-module-and-proxy-0-4-0"></a></h3>
 <ul><li>
-<strong><code><a href="../reference/sideviewUI.html">sideviewUI()</a></code> / <code><a href="../reference/sideviewUI.html">sideviewServer()</a></code></strong> put an R-backed canvas into your own Shiny app, several per page. The server returns a proxy with the reactives <code>code()</code>, <code>pipeline()</code>, <code>state()</code> and <code>cards()</code>, and <code>sideviewProxy(id)</code> reaches the same canvas from elsewhere in the session. <code>cards =</code> can be a reactive; <code>req()</code> in it means “no cards yet”. Lazy (arrow / duckdb) cards in a module show their true size, not “First 500 of …”, because R serves the whole table.</li>
+<strong><code><a href="../reference/sideviewUI.html">sideviewUI()</a></code> / <code><a href="../reference/sideviewUI.html">sideviewServer()</a></code></strong> put an R-backed canvas into your own Shiny app, several per page. The server returns a proxy with the reactives <code><a href="https://rstudio.github.io/htmltools/reference/builder.html" class="external-link">code()</a></code>, <code>pipeline()</code>, <code>state()</code> and <code>cards()</code>, and <code>sideviewProxy(id)</code> reaches the same canvas from elsewhere in the session. <code>cards =</code> can be a reactive; <code><a href="https://rdrr.io/pkg/shiny/man/req.html" class="external-link">req()</a></code> in it means “no cards yet”. Lazy (arrow / duckdb) cards in a module show their true size, not “First 500 of …”, because R serves the whole table.</li>
 <li>
 <strong>Verbs:</strong> <code><a href="../reference/sv_add_card.html">sv_add_card()</a></code>, <code><a href="../reference/sv_add_card.html">sv_replace_card()</a></code>, <code><a href="../reference/sv_add_card.html">sv_remove_card()</a></code>, <code><a href="../reference/sv_add_card.html">sv_set_state()</a></code> and <code><a href="../reference/sv_add_card.html">sv_highlight()</a></code>, which pipe. A replace keeps the card’s place and size, re-checks the join keys, and <strong>disables, not deletes</strong>, any pipeline step that names a column the new table lacks (a <code>mutate</code> expression that uses it included), with one toast. A replace also keeps the card’s header sort and filter, so the canvas still agrees with the code.</li>
 <li>

@@ -77,18 +77,25 @@ duckdb or Arrow table the suggestion reads the first 50 rows of each version.</p
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
     <p>An object of class <code>sv_compare</code>: <code>old_name</code>, <code>new_name</code>, <code>by</code>, the row counts <code>n_old</code>,
 <code>n_new</code>, <code>n_added</code>, <code>n_removed</code>, <code>n_changed</code>, <code>same</code>, the repeated-key counts, <code>per_column</code> (changed
-rows per compared column), <code>text</code> (summary lines) and <code>open</code> (button labels), plus the tables
+rows per compared column), <code>not_compared</code> (column names), <code>text</code> (summary lines) and <code>open</code>
+(button labels), plus the tables
 <code>added</code>, <code>removed</code> and <code>changed</code>, and <code>code</code>.</p>
     </div>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
     <p>Compared columns are those in both versions with the same type kind, so an integer column
 equals a double column of the same values and a factor equals a character column. A column
-whose kind differs is listed in <code>type_changed</code>, not compared. Key columns are not compared.
+whose kind differs is listed in <code>type_changed</code>, not compared. A column that cannot be compared
+for another reason, such as a list column in both versions, is listed in <code>not_compared</code>.
+Key columns are not compared.
 Equality is exact; <code>NA</code> and <code>NaN</code> in both versions are the same, and one of them against a
 value is a change. Key columns of differing kinds are matched as text.</p>
 <p>The <code>changed</code> table has the key columns, then <code>column</code>, <code>old</code> and <code>new</code> (the values as text,
 missing values <code>NA</code>), ordered by key and then by the column's position in <code>new</code>.</p>
+<p>Some names are refused, so that no value is silently replaced: a key called <code>column</code>, <code>old</code>
+or <code>new</code>; a column <code>x.old</code> or <code>x.new</code> when both versions have a column <code>x</code> (a key matched
+with its own type does not count); and, when the n-th key column differs in kind, a column
+<code>.sv_k</code> followed by n. The check ignores case. Rename the column and compare again.</p>
 <p>When either version is a duckdb or Arrow table, both are compared on one duckdb connection
 and nothing is collected: the counts come from queries, and <code>added</code>, <code>removed</code> and <code>changed</code>
 are lazy duckdb tables (in no particular order). Number text can then differ from R's
