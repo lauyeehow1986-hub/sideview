@@ -24,10 +24,10 @@ Other pending tasks:
       (branch `fix/compare-silent-loss`, 2026-11-30; see the Log).
 - [ ] CRAN update: CRAN has 0.3.0 (checked 2026-11-30), so the next release is 0.12.0. Release fixes done on
       `fix/compare-silent-loss` (see the Log); not submitted.
-      - [ ] CI green on the branch (all jobs, including the new "lazy tests" job).
+      - [x] CI green on the branch (PR #41, all jobs, including the 3 "lazy tests" jobs; 2026-11-30).
       - [ ] win-builder (R-devel and R-release); it uploads the package and emails the maintainer, so ask first.
       - [ ] Add the CI and win-builder environments and results to `cran-comments.md` once they have run.
-      - [ ] Rebuild the committed `docs/` site (NEWS.md and README.md changed).
+      - [x] Rebuild the committed `docs/` site (NEWS.md and README.md changed; 2026-11-30, dev-note pages scrubbed).
       - [ ] The user's go-ahead to submit.
 - [ ] Manual-script gaps for B: checks 2 and 14-19 not walked one by one; High Contrast Night sky not confirmed.
 - [ ] Backlog for B: visible hint/toast when `C` starts a connect; a "dismiss suggestions" control.
@@ -459,6 +459,14 @@ Each sub-project gets its own spec, plan and build, in this order:
 
 
 ## Log
+
+### 2026-11-30 - D3 compare fix: RStudio hand checks passed
+- **Verified (reported by the user; code of the merged `main`, fba1107):** all 12 steps passed. Console: normal compare
+  lists "Not compared (list or unsupported type): tags"; the `score.old` clash and a key named `OLD` are refused, the
+  clash also on duckdb tables. Dialog: Compare tab summary, the three Open buttons, both refusals, recovery, Done.
+  Viewer pane and external browser: normal compare and the clash refusal; the long error wraps in the narrow pane.
+- **CRAN prep:** CI on `main` after PR #41 (run 46340625516): all 5 check jobs `Status: OK` (FAIL 0, SKIP 499, PASS 5684);
+  lazy tests on 3 systems 6350 passed. Added to `cran-comments.md`; `docs/` rebuilt.
 
 ### 2026-11-30 - CRAN release fixes for 0.12.0 (branch `fix/compare-silent-loss`)
 - **Why:** a local `--as-cran` check (`NOT_CRAN=false`) took 16 min, 15 of them tests; `test-lazy.R` was 810 of 889 s in

@@ -37,22 +37,31 @@ sv_compare(old, new, by = NULL)
 An object of class `sv_compare`: `old_name`, `new_name`, `by`, the row
 counts `n_old`, `n_new`, `n_added`, `n_removed`, `n_changed`, `same`,
 the repeated-key counts, `per_column` (changed rows per compared
-column), `text` (summary lines) and `open` (button labels), plus the
-tables `added`, `removed` and `changed`, and `code`.
+column), `not_compared` (column names), `text` (summary lines) and
+`open` (button labels), plus the tables `added`, `removed` and
+`changed`, and `code`.
 
 ## Details
 
 Compared columns are those in both versions with the same type kind, so
 an integer column equals a double column of the same values and a factor
 equals a character column. A column whose kind differs is listed in
-`type_changed`, not compared. Key columns are not compared. Equality is
-exact; `NA` and `NaN` in both versions are the same, and one of them
-against a value is a change. Key columns of differing kinds are matched
-as text.
+`type_changed`, not compared. A column that cannot be compared for
+another reason, such as a list column in both versions, is listed in
+`not_compared`. Key columns are not compared. Equality is exact; `NA`
+and `NaN` in both versions are the same, and one of them against a value
+is a change. Key columns of differing kinds are matched as text.
 
 The `changed` table has the key columns, then `column`, `old` and `new`
 (the values as text, missing values `NA`), ordered by key and then by
 the column's position in `new`.
+
+Some names are refused, so that no value is silently replaced: a key
+called `column`, `old` or `new`; a column `x.old` or `x.new` when both
+versions have a column `x` (a key matched with its own type does not
+count); and, when the n-th key column differs in kind, a column `.sv_k`
+followed by n. The check ignores case. Rename the column and compare
+again.
 
 When either version is a duckdb or Arrow table, both are compared on one
 duckdb connection and nothing is collected: the counts come from

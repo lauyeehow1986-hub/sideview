@@ -13,6 +13,10 @@ does not create it.
 ## Test environments
 
 * local Windows 11, R 4.5.2: `R CMD check --as-cran`
+* GitHub Actions, `R CMD check --no-manual --as-cran`, all `Status: OK`:
+    * Ubuntu: R-devel (2026-11-28 r91005), R 4.6.2, R 4.5.3
+    * macOS: R 4.6.2
+    * Windows: R 4.6.2
 
 ## Notes for the reviewer
 
