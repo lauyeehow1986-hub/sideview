@@ -22,17 +22,13 @@ Other pending tasks:
       green after PR #28 (2026-11-17), and the arrow 26 / duckdb 2.0 `test-lazy.R:1101` failure did not show.
 - [x] D3 compare: reserved or clashing column names are refused, and columns that cannot be compared are listed
       (branch `fix/compare-silent-loss`, 2026-11-30; see the Log).
-- [ ] CRAN update: CRAN has 0.3.0 (checked 2026-11-30), so the next release is 0.12.0. **Not ready.** Local
-      `--as-cran` check of this branch (2026-11-30, Windows, R 4.5.2, `NOT_CRAN=false`): 0 errors, 0 warnings, 2 notes
-      (r-universe link 403, a Cloudflare bot page; the known `'NULL'` directory). To do before submitting:
-      - [ ] Tests take too long (15 min; the whole check 16 min; 0.3.0 took at most 166 s on CRAN). `test-lazy.R` is 810
-            of 889 s. Skip its slow tests on CRAN **and** run them in CI with `NOT_CRAN=true` (the check job uses false
-            and the a11y job runs only the a11y tests).
-      - [ ] `cran-comments.md` still says "new submission".
-      - [ ] NEWS.md headings for 0.10.0 to 0.12.0 still say "(development)".
-      - [ ] Add `Depends: R (>= 4.1.0)` (`R/lazy.R` uses the native pipe; the build adds it with a warning).
-      - [ ] r-universe link in README.md: unlink the badge, or explain the 403 in `cran-comments.md`.
-      - [ ] win-builder (R-devel and R-release) and CI on the pushed branch; then the user's go-ahead to submit.
+- [ ] CRAN update: CRAN has 0.3.0 (checked 2026-11-30), so the next release is 0.12.0. Release fixes done on
+      `fix/compare-silent-loss` (see the Log); not submitted.
+      - [ ] CI green on the branch (all jobs, including the new "lazy tests" job).
+      - [ ] win-builder (R-devel and R-release); it uploads the package and emails the maintainer, so ask first.
+      - [ ] Add the CI and win-builder environments and results to `cran-comments.md` once they have run.
+      - [ ] Rebuild the committed `docs/` site (NEWS.md and README.md changed).
+      - [ ] The user's go-ahead to submit.
 - [ ] Manual-script gaps for B: checks 2 and 14-19 not walked one by one; High Contrast Night sky not confirmed.
 - [ ] Backlog for B: visible hint/toast when `C` starts a connect; a "dismiss suggestions" control.
 - [ ] Cleanup (only when the user asks): local branches already merged into `main` (`d/d2-stack`, `d2/plan`,
@@ -463,6 +459,19 @@ Each sub-project gets its own spec, plan and build, in this order:
 
 
 ## Log
+
+### 2026-11-30 - CRAN release fixes for 0.12.0 (branch `fix/compare-silent-loss`)
+- **Why:** a local `--as-cran` check (`NOT_CRAN=false`) took 16 min, 15 of them tests; `test-lazy.R` was 810 of 889 s in
+  a per-file timing run. 0.3.0 took at most 166 s on CRAN's machines.
+- **Fix:** the 51 lazy tests over 1 s call `skip_on_cran()` (the other 41 still run on CRAN). New CI job "lazy tests"
+  (Ubuntu, macOS, Windows; `.github/scripts/run-lazy-tests.R`) runs the whole file and fails on a skip for CRAN mode or a
+  missing package. A new slow lazy test needs `skip_on_cran()` too. Also: `Depends: R (>= 4.1.0)`, the r-universe badge
+  has no link (its pages answer scripts with a Cloudflare 403), `cran-comments.md` rewritten for an update, "(development)"
+  removed from the NEWS.md headings, and the stale "not yet checked by hand" text for 0.11.0 corrected.
+- **Verified (Windows, R 4.5.2):** `--as-cran` check: 0 errors, 0 warnings, 1 note (`'NULL'`), 164 s in all, tests 96 s
+  (FAIL 0, SKIP 499, PASS 5684; before the fix PASS 11742, SKIP 448). The lazy script with `NOT_CRAN=true`: 6350 passed,
+  0 failed, 0 skipped, 785 s; with `NOT_CRAN=false`: exit 1 on the "On CRAN" skips, as intended. **Not run:** CI,
+  win-builder.
 
 ### 2026-11-30 - D3 compare: no more silent loss (branch `fix/compare-silent-loss`)
 - **Cause 1 (names):** `_changed` adds `column`, `old` and `new`, and compare's joins make `<name>.old` / `<name>.new`

@@ -1,4 +1,4 @@
-# sideview 0.12.0 (development)
+# sideview 0.12.0
 
 Pharmaverse code (E2): an eligible left join can be written with `admiral::derive_vars_merged()`, and a join step has a
 Columns picker. Checked with unit tests, the mock-DOM tests, real-browser tests and by hand in RStudio.
@@ -52,11 +52,10 @@ Columns picker. Checked with unit tests, the mock-DOM tests, real-browser tests 
 * Disabled buttons that had no style of their own, such as the list view's **Add join step** before **Check join**,
   are now dimmed.
 
-# sideview 0.11.0 (development)
+# sideview 0.11.0
 
-Pharmaverse code (E1): a SUPP-- merge can be written with `metatools::combine_supp()`. Development version; the release
-number is decided at merge time. Checked with unit tests and real-browser tests (headless Chrome); not yet checked by hand
-in RStudio.
+Pharmaverse code (E1): a SUPP-- merge can be written with `metatools::combine_supp()`. Checked with unit tests, real-browser tests (headless
+Chrome) and by hand in RStudio.
 
 ## Pharmaverse code style
 
@@ -88,10 +87,10 @@ in RStudio.
   know.
 * New message `sideview_code_style` (see CLAUDE.md).
 
-# sideview 0.10.0 (development)
+# sideview 0.10.0
 
 Derived cards: the rows behind a check count become a card of their own (D1), tables stack with a check (D2), and two
-cuts of a table compare by key (D3). Development version; the release number is decided at merge time. Checked with
+cuts of a table compare by key (D3). Checked with
 real-browser tests (headless Chrome) and unit tests, and by hand in RStudio (dialog, Viewer pane, external browser).
 
 ## Open the rows behind a count
