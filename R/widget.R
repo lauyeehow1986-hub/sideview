@@ -140,6 +140,7 @@ sideview_widget <- function(...,
       card_list[[length(card_list) + 1]] <- card
     }
   }
+  sv_dm_check_names(dots_vals, card_list)
   card_list <- sv_cdisc_finalize(card_list, cdisc)
   card_list <- lapply(card_list, function(card) {
     card <- sv_card_payload(card)

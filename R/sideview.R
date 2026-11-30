@@ -239,6 +239,7 @@ sideview <- function(...,
       card_list[[length(card_list) + 1]] <- card
     }
   }
+  sv_dm_check_names(dots_vals, card_list)
   
   card_list <- sv_cdisc_finalize(card_list, cdisc)
   # the derived tables of a restored state: built from the cards above, tagged like any other

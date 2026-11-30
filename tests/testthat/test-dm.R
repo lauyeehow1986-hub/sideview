@@ -99,19 +99,56 @@ test_that("a zoomed dm is refused", {                                           
   expect_error(sideview_widget(z), "This dm is zoomed in on a table")
 })
 
-test_that("a dm sits beside other tables, and a clashing name acts as it does for two tables", {
+test_that("a dm sits beside other tables", {
   d <- sv_dm_fixture()
   app <- sideview(d, extra = mtcars, run = FALSE)
   expect_identical(dm_card_names(app$cards), c(dm_tables, "extra"))
   expect_null(app$cards[[6]]$dm_keys)
   expect_identical(app$cards[[6]]$data_source$id, "memory")
+})
 
+clash_message <- function(tables) {
+  paste0("Table names must be unique when a dm object is given. More than one table is named ",
+         tables, ". Rename the tables and try again.")
+}
+
+test_that("a dm table and another table with the same name are refused", {
+  d <- sv_dm_fixture()
+  msg <- clash_message("'ae'")
+  expect_error(sideview(d, ae = mtcars, run = FALSE), msg, fixed = TRUE)
+  expect_error(sideview(ae = mtcars, d, run = FALSE), msg, fixed = TRUE)
+  expect_error(sideview_widget(d, ae = mtcars), msg, fixed = TRUE)
+  expect_error(sideview_widget(ae = mtcars, d), msg, fixed = TRUE)
+  expect_error(sideview_widget(list(study = d, ae = mtcars)), msg, fixed = TRUE)
+  expect_error(save_sideview(list(d, ae = mtcars), withr::local_tempfile(fileext = ".html")),
+               msg, fixed = TRUE)
+})
+
+test_that("two dm objects with a table name in common are refused", {
+  d <- sv_dm_fixture()
   d2 <- dm::dm(ae = sv_cdisc_fixtures()$ae)
-  outcome <- function(expr) tryCatch({ expr; "no error" }, error = conditionMessage)
-  expect_identical(outcome(sideview(d, d2, run = FALSE)),
-                   outcome(sideview(ae = mtcars, ae = iris, run = FALSE)))
-  expect_identical(outcome(sideview_widget(d, d2)),
-                   outcome(sideview_widget(ae = mtcars, ae = iris)))
+  msg <- clash_message("'ae'")
+  expect_error(sideview(d, d2, run = FALSE), msg, fixed = TRUE)
+  expect_error(sideview_widget(d, d2), msg, fixed = TRUE)
+  expect_error(save_sideview(list(d, d2), withr::local_tempfile(fileext = ".html")),
+               msg, fixed = TRUE)
+  # every name in common is listed
+  both <- clash_message(paste0("'", dm_tables, "'", collapse = ", "))
+  expect_error(sideview(d, d, run = FALSE), both, fixed = TRUE)
+  expect_error(sideview_widget(d, d), both, fixed = TRUE)
+})
+
+test_that("two dm objects with different table names are read together", {
+  d <- sv_dm_fixture()
+  other <- dm::dm(visits = data.frame(id = 1), sites = data.frame(id = 2))
+  expected <- c(dm_tables, "visits", "sites")
+  expect_identical(dm_card_names(sideview(d, other, run = FALSE)$cards), expected)
+  expect_identical(dm_card_names(sideview_widget(d, other)$x$cards), expected)
+})
+
+test_that("without a dm, two tables with one name are accepted as before", {
+  expect_identical(dm_card_names(sideview(ae = mtcars, ae = iris, run = FALSE)$cards), c("ae", "ae"))
+  expect_identical(dm_card_names(sideview_widget(ae = mtcars, ae = iris)$x$cards), c("ae", "ae"))
 })
 
 test_that("the widget and the gadget carry the keys; state and options never do", {

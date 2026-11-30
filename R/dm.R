@@ -19,6 +19,25 @@ sv_refuse_dm <- function(tables) {
   invisible(NULL)
 }
 
+#' Stop when a `dm` was given and two cards share a name
+#'
+#' Keys name their tables, and a card store keeps one card per name. Without a `dm` among the
+#' arguments, names are not checked.
+#' @param args A list of the arguments the cards were made from.
+#' @param cards The list of `sideview_card` made from them.
+#' @noRd
+sv_dm_check_names <- function(args, cards) {
+  if (!any(vapply(args, sv_is_dm, NA))) return(invisible(NULL))
+  nms <- vapply(cards, function(card) card$name, "")
+  clash <- unique(nms[duplicated(nms)])
+  if (length(clash)) {
+    stop("Table names must be unique when a dm object is given. More than one table is named ",
+         paste0("'", clash, "'", collapse = ", "), ". Rename the tables and try again.",
+         call. = FALSE)
+  }
+  invisible(NULL)
+}
+
 #' The expression generated code can use to reach a `dm` again
 #'
 #' @param e The unevaluated argument.
