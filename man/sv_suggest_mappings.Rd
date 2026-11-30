@@ -7,8 +7,16 @@
 sv_suggest_mappings(cards, ..., min_confidence = 0.6, cdisc = "auto")
 }
 \arguments{
-\item{cards}{A list of \code{sideview_card} objects or tabular data frames. Alternatively,
-individual cards or tables can be passed via \code{...}.}
+\item{cards}{A list of \code{sideview_card} objects or tabular data frames, or a \code{dm}
+object (the dm package). Alternatively, individual cards, tables or \code{dm}
+objects can be passed via \code{...}. A \code{dm} is read as one table per table it
+holds, and its foreign keys are suggested: one row per key column pair, with
+the child table on the left, confidence 1. These rows come first, are never
+filtered by \code{min_confidence} or turned off by \code{cdisc}, and are kept when a
+table has no rows. Two tables with such a key get no CDISC or heuristic row.
+A foreign key from a table to itself, or to a table that was not passed,
+gives no row. The reason names a \code{dm} passed as \code{cards} by the expression
+given (such as its name); otherwise it says "in the dm".}
 
 \item{...}{Additional cards or tables passed as positional arguments.}
 
@@ -32,8 +40,11 @@ A \code{data.frame} with columns:
 \item{\code{confidence}}{Composite confidence score in \verb{[0, 1]}.}
 \item{\code{reason}}{Human-readable justification describing similarity components.}
 \item{\code{group}}{\code{NA} for heuristic rows; \code{"cdisc:<from>~<to>"} for the rows of
-one CDISC key (the columns of one join).}
-\item{\code{kind}}{\code{NA} for heuristic rows; \code{"trace"}, \code{"subject"} or \code{"visit"}; \code{"supp"} for a SUPP-- merge.}
+one CDISC key (the columns of one join); \code{"dm:<child>~<parent>#<k>"} for
+the rows of one foreign key of a \code{dm}, where \code{k} numbers the foreign keys
+between the same two tables, in either direction.}
+\item{\code{kind}}{\code{NA} for heuristic rows; \code{"trace"}, \code{"subject"} or \code{"visit"}; \code{"supp"}
+for a SUPP-- merge; \code{"dm"} for a foreign key of a \code{dm}.}
 }
 }
 \description{

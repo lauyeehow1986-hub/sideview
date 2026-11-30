@@ -251,3 +251,132 @@ test_that("functions that read tables one by one refuse a dm and say what to pas
   # and the advice works
   expect_identical(unique(sv_codebook(dm::dm_get_tables(d))$table), dm_tables)
 })
+
+# ---- sv_suggest_mappings(): the dm's foreign keys ----
+
+dm_rows <- function(res) {
+  res <- as.data.frame(res)
+  res[res$kind %in% "dm", ]
+}
+
+test_that("a dm gives one row per key column pair, grouped per foreign key", {
+  d <- sv_dm_fixture()
+  res <- as.data.frame(sv_suggest_mappings(d))
+  r <- res[res$kind %in% "dm", ]
+  expect_identical(nrow(r), 6L)   # 2 + 2 + 1 + 1
+  expect_setequal(unique(r$group[r$from_table == "queries"]),
+                  c("dm:queries~staff#1", "dm:queries~staff#2"))
+  expect_true(all(r$confidence == 1))
+  expect_identical(r$reason[r$from_table == "ae"][1],
+                   "Foreign key in d: ae(STUDYID, USUBJID) to dm(STUDYID, USUBJID)")
+  # a declared key beats every inferred row for the same two tables
+  pair <- function(a, b) res[(res$from_table == a & res$to_table == b) | (res$from_table == b & res$to_table == a), ]
+  expect_true(all(pair("ae", "dm")$kind == "dm"))
+  expect_identical(res$kind[seq_len(6)], rep("dm", 6))
+  # the child is on the left, column by column
+  ae <- r[r$from_table == "ae", ]
+  expect_identical(ae$from_col, c("STUDYID", "USUBJID"))
+  expect_identical(ae$to_col, c("STUDYID", "USUBJID"))
+  expect_identical(ae$to_table, c("dm", "dm"))
+  expect_identical(ae$group, rep("dm:ae~dm#1", 2))
+  # without the keys those two tables do get a CDISC suggestion
+  plain <- as.data.frame(sv_suggest_mappings(dm::dm_get_tables(d)))
+  expect_true("cdisc:ae~dm" %in% plain$group)
+  expect_false("cdisc:ae~dm" %in% res$group)
+})
+
+test_that("zero-row dm tables keep their suggested keys", {                        # Review Focus 4
+  testthat::skip_if_not_installed("dm")
+  p <- data.frame(id = integer()); k <- data.frame(pid = integer())
+  d <- dm::dm_add_fk(dm::dm_add_pk(dm::dm(p = p, k = k), p, id), k, pid, p)
+  res <- as.data.frame(sv_suggest_mappings(d))
+  expect_identical(res$kind, "dm")
+})
+
+test_that("a self-referencing foreign key gives no row", {
+  testthat::skip_if_not_installed("dm")
+  people <- data.frame(id = 1:3, boss_id = c(1L, 1L, 2L))
+  other <- data.frame(x = c("a", "b"))
+  d <- dm::dm(people = people, other = other)
+  d <- dm::dm_add_pk(d, people, id)
+  d <- dm::dm_add_fk(d, people, boss_id, people)
+  expect_length(sv_dm_cards(d)[[1]]$dm_keys$fks, 1L)
+  expect_silent(res <- sv_suggest_mappings(d))
+  expect_identical(nrow(dm_rows(res)), 0L)
+})
+
+test_that("a foreign key whose parent is not among the cards gives no row", {
+  cards <- sv_dm_cards(sv_dm_fixture(), "d")
+  res <- dm_rows(sv_suggest_mappings(Filter(function(cd) cd$name != "dm", cards)))
+  expect_setequal(res$to_table, "staff")
+  expect_null(sv_dm_mapping_rows(cards["ae" == dm_card_names(cards)]))
+  expect_null(sv_dm_mapping_rows(sv_normalize_cards(list(a = mtcars))))
+})
+
+test_that("a one-table dm gives the empty result", {
+  testthat::skip_if_not_installed("dm")
+  res <- sv_suggest_mappings(dm::dm(a = data.frame(id = 1:3)))
+  expect_s3_class(res, "sv_mappings")
+  expect_identical(as.data.frame(res), as.data.frame(.empty_mappings_result()))
+})
+
+test_that("cards give the same rows as their dm, and without an expression say `the dm`", {
+  d <- sv_dm_fixture()
+  res <- sv_suggest_mappings(d)
+  # what Auto Map does: dm, CDISC and heuristic rows together
+  expect_identical(sv_suggest_mappings(sv_dm_cards(d, "d")), res)
+  # module cards have no expression
+  anon <- dm_rows(sv_suggest_mappings(sv_dm_cards(d)))
+  expect_identical(anon$reason[1],
+                   "Foreign key in the dm: ae(STUDYID, USUBJID) to dm(STUDYID, USUBJID)")
+  # neither does a dm in a list or one placed in the call
+  expect_identical(dm_rows(sv_suggest_mappings(list(d))), anon)
+  expect_identical(dm_rows(do.call(sv_suggest_mappings, list(d))), anon)
+})
+
+test_that("a dm is read from `...` and from a list, beside other tables", {
+  d <- sv_dm_fixture()
+  extra <- data.frame(staff_id = 1:3, site = c("A", "B", "C"))
+  for (res in list(sv_suggest_mappings(d, extra = extra),
+                   sv_suggest_mappings(list(extra = extra), d),
+                   sv_suggest_mappings(list(d, extra = extra)),
+                   sv_suggest_mappings(extra, d))) {
+    res <- as.data.frame(res)
+    expect_identical(nrow(dm_rows(res)), 6L)
+    expect_identical(res$kind[seq_len(6)], rep("dm", 6))
+    expect_false(any(c(res$from_table, res$to_table) == "def"))
+    # the other table still gets heuristic rows
+    expect_true(any(is.na(res$kind) & res$from_col == "staff_id" & res$to_col == "staff_id"))
+  }
+})
+
+test_that("cdisc = FALSE and min_confidence = 1 keep the dm rows, and the result prints", {
+  d <- sv_dm_fixture()
+  all_rows <- dm_rows(sv_suggest_mappings(d))
+  expect_identical(dm_rows(sv_suggest_mappings(d, cdisc = FALSE)), all_rows)
+  strict <- sv_suggest_mappings(d, min_confidence = 1)
+  expect_identical(dm_rows(strict), all_rows)
+  expect_output(print(sv_suggest_mappings(d)), "Group dm:queries~staff#2: .*Foreign key in d")
+})
+
+test_that("foreign keys in both directions between two tables are numbered together", {
+  testthat::skip_if_not_installed("dm")
+  d <- dm::dm(a = data.frame(a_id = 1:2, b_id = 1:2), b = data.frame(b_id = 1:2, a_id = 1:2))
+  d <- dm::dm_add_pk(dm::dm_add_pk(d, a, a_id), b, b_id)
+  d <- dm::dm_add_fk(dm::dm_add_fk(d, b, a_id, a), a, b_id, b)
+  res <- as.data.frame(sv_suggest_mappings(d))
+  expect_identical(res$group, c("dm:a~b#1", "dm:b~a#2"))
+  # neither direction gets an inferred row
+  expect_identical(res$kind, c("dm", "dm"))
+})
+
+test_that("a foreign key also replaces the SUPP merge suggestion of its two tables", {
+  testthat::skip_if_not_installed("dm")
+  f <- sv_cdisc_fixtures()
+  tables <- list(ae = f$ae, suppae = f$suppae)
+  expect_true("supp" %in% sv_suggest_mappings(tables)$kind)
+  d <- dm::dm_add_fk(dm::dm(ae = f$ae, suppae = f$suppae), suppae, c(STUDYID, USUBJID), ae,
+                     c(STUDYID, USUBJID))
+  res <- as.data.frame(sv_suggest_mappings(d))
+  expect_identical(res$kind, c("dm", "dm"))
+})

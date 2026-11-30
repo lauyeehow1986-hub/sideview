@@ -4,8 +4,16 @@
 #' objects or tabular data structures, computing a 3-part composite confidence score based
 #' on name similarity (40%), data type compatibility (20%), and Jaccard value overlap (40%).
 #'
-#' @param cards A list of `sideview_card` objects or tabular data frames. Alternatively,
-#'   individual cards or tables can be passed via `...`.
+#' @param cards A list of `sideview_card` objects or tabular data frames, or a `dm`
+#'   object (the dm package). Alternatively, individual cards, tables or `dm`
+#'   objects can be passed via `...`. A `dm` is read as one table per table it
+#'   holds, and its foreign keys are suggested: one row per key column pair, with
+#'   the child table on the left, confidence 1. These rows come first, are never
+#'   filtered by `min_confidence` or turned off by `cdisc`, and are kept when a
+#'   table has no rows. Two tables with such a key get no CDISC or heuristic row.
+#'   A foreign key from a table to itself, or to a table that was not passed,
+#'   gives no row. The reason names a `dm` passed as `cards` by the expression
+#'   given (such as its name); otherwise it says "in the dm".
 #' @param ... Additional cards or tables passed as positional arguments.
 #' @param min_confidence Minimum confidence threshold (numeric between 0 and 1) for
 #'   returned suggestions (default `0.6`).
@@ -25,8 +33,11 @@
 #'     \item{`confidence`}{Composite confidence score in `[0, 1]`.}
 #'     \item{`reason`}{Human-readable justification describing similarity components.}
 #'     \item{`group`}{`NA` for heuristic rows; `"cdisc:<from>~<to>"` for the rows of
-#'       one CDISC key (the columns of one join).}
-#'     \item{`kind`}{`NA` for heuristic rows; `"trace"`, `"subject"` or `"visit"`; `"supp"` for a SUPP-- merge.}
+#'       one CDISC key (the columns of one join); `"dm:<child>~<parent>#<k>"` for
+#'       the rows of one foreign key of a `dm`, where `k` numbers the foreign keys
+#'       between the same two tables, in either direction.}
+#'     \item{`kind`}{`NA` for heuristic rows; `"trace"`, `"subject"` or `"visit"`; `"supp"`
+#'       for a SUPP-- merge; `"dm"` for a foreign key of a `dm`.}
 #'   }
 #' @export
 #' @examples
@@ -39,7 +50,10 @@ sv_suggest_mappings <- function(cards, ..., min_confidence = 0.6, cdisc = "auto"
   }
 
   dots <- list(...)
-  card_list <- if (inherits(cards, "sideview_card") || is.data.frame(cards)) {
+  # a dm is a list under the hood: it is asked about before anything that takes a list
+  card_list <- if (sv_is_dm(cards)) {
+    sv_dm_cards(cards, sv_dm_expr(substitute(cards)))
+  } else if (inherits(cards, "sideview_card") || is.data.frame(cards)) {
     list(cards)
   } else if (is.list(cards)) {
     cards
@@ -51,11 +65,19 @@ sv_suggest_mappings <- function(cards, ..., min_confidence = 0.6, cdisc = "auto"
     card_list <- c(card_list, dots)
   }
 
+  # one card per table of a dm in `...` or in the list: only `cards` itself has a usable expression
+  if (any(vapply(card_list, sv_is_dm, NA))) {
+    card_list <- do.call(c, lapply(seq_along(card_list), function(i) {
+      if (sv_is_dm(card_list[[i]])) sv_dm_cards(card_list[[i]]) else card_list[i]
+    }))
+  }
+
   if (length(card_list) < 2L) {
     return(.empty_mappings_result())
   }
 
   # Normalize and filter cards with tabular data
+  all_cards <- list()
   valid_cards <- list()
   for (i in seq_along(card_list)) {
     item <- card_list[[i]]
@@ -81,6 +103,7 @@ sv_suggest_mappings <- function(cards, ..., min_confidence = 0.6, cdisc = "auto"
     }
 
     if (is.null(card_obj)) next
+    all_cards[[length(all_cards) + 1L]] <- card_obj
 
     # Must be a grid card with non-empty data frame
     if (!is.null(card_obj$data) && is.data.frame(card_obj$data) &&
@@ -89,8 +112,11 @@ sv_suggest_mappings <- function(cards, ..., min_confidence = 0.6, cdisc = "auto"
     }
   }
 
+  # Declared keys are read before the cards without rows are left out
+  dm_rows <- sv_dm_mapping_rows(all_cards)
+
   if (length(valid_cards) < 2L) {
-    return(.empty_mappings_result())
+    return(if (is.null(dm_rows)) .empty_mappings_result() else sv_as_mappings(dm_rows))
   }
 
   # Tag the cards as sideview() does, so a user `cdisc =` vector and the
@@ -108,12 +134,12 @@ sv_suggest_mappings <- function(cards, ..., min_confidence = 0.6, cdisc = "auto"
   candidates <- list()
   n_cards <- length(valid_cards)
 
-  # CDISC rule rows: one row per key pair, confidence 1, listed first.
+  # CDISC rule rows: one row per key pair, confidence 1, listed before the heuristic rows.
   rule_rows <- NULL
   skip_pair <- matrix(FALSE, n_cards, n_cards)
+  card_names <- vapply(valid_cards, function(cd) cd$name, character(1))
   if (!identical(cdisc, FALSE)) {
     keys <- sv_cdisc_join_keys(valid_cards)
-    card_names <- vapply(valid_cards, function(cd) cd$name, character(1))
     eligible <- vapply(valid_cards, sv_keys_eligible, logical(1))
     for (i in seq_len(n_cards - 1L)) {
       for (j in seq.int(i + 1L, n_cards)) {
@@ -152,6 +178,22 @@ sv_suggest_mappings <- function(cards, ..., min_confidence = 0.6, cdisc = "auto"
       }
     }
     if (length(supp_rows)) rule_rows <- rbind(rule_rows, do.call(rbind, supp_rows))
+  }
+
+  # A declared key beats every inferred row of its two tables, and its rows come first.
+  if (!is.null(dm_rows)) {
+    for (r in which(!duplicated(dm_rows$group))) {
+      a <- dm_rows$from_table[r]
+      b <- dm_rows$to_table[r]
+      skip_pair[card_names == a, card_names == b] <- TRUE
+      skip_pair[card_names == b, card_names == a] <- TRUE
+      if (!is.null(rule_rows)) {
+        same <- (rule_rows$from_table == a & rule_rows$to_table == b) |
+          (rule_rows$from_table == b & rule_rows$to_table == a)
+        rule_rows <- rule_rows[!same, , drop = FALSE]
+      }
+    }
+    rule_rows <- rbind(dm_rows, rule_rows)
   }
 
   # Precompute unique sets and column metadata once per table

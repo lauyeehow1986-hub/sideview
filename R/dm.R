@@ -118,6 +118,42 @@ sv_dm_keys_wire <- function(keys) {
   )
 }
 
+#' The suggestion rows of the cards' foreign keys, for sv_suggest_mappings()
+#'
+#' @param cards A list of `sideview_card`.
+#' @return A data frame with one row per key column pair and the columns of
+#'   `sv_suggest_mappings()`, the child table as `from_table`; `NULL` when there is no row. A
+#'   foreign key from a table to itself, or to a table that is not among `cards`, gives none.
+#' @noRd
+sv_dm_mapping_rows <- function(cards) {
+  card_names <- vapply(cards, function(card) card$name, "")
+  pairs <- list()   # the two tables of each foreign key read so far, whatever its direction
+  rows <- list()
+  for (card in cards) {
+    # `[[`: `card$dm` would give `dm_keys` on a card without `dm`
+    expr <- card[["dm"]][["expr"]]
+    child <- card$name
+    for (fk in card[["dm_keys"]][["fks"]]) {
+      parent <- fk$ref_table
+      if (parent == child || !parent %in% card_names) next
+      pair <- sort(c(child, parent))
+      pairs <- c(pairs, list(pair))
+      k <- sum(vapply(pairs, identical, NA, pair))
+      rows[[length(rows) + 1L]] <- data.frame(
+        from_table = child, from_col = fk$cols,
+        to_table = parent, to_col = fk$ref_cols,
+        confidence = 1,
+        reason = sprintf("Foreign key in %s: %s(%s) to %s(%s)", expr %||% "the dm",
+                         child, paste(fk$cols, collapse = ", "),
+                         parent, paste(fk$ref_cols, collapse = ", ")),
+        group = sprintf("dm:%s~%s#%d", child, parent, k),
+        kind = "dm", stringsAsFactors = FALSE
+      )
+    }
+  }
+  if (length(rows)) do.call(rbind, rows)
+}
+
 # The database connections seen in this R session: a connection's place in the list is its source id.
 sv_source_env <- new.env(parent = emptyenv())
 sv_source_env$cons <- list()
