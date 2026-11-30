@@ -445,3 +445,55 @@ test_that("R and JS write the same compare code", {
     expect_null(r$kind)
   }
 })
+
+test_that("a key named like a column of the changed table is refused", {
+  for (k in c("column", "old", "new", "OLD", "Column")) {
+    a <- stats::setNames(data.frame(1:2, c("a", "b")), c(k, "v"))
+    b <- a; b$v[2] <- "z"
+    expect_error(sv_compare(a, b, by = k), sprintf("Column %s cannot be a key", k), fixed = TRUE, info = k)
+  }
+  # the same names are fine as value columns
+  a <- data.frame(id = 1:2, old = 1:2, new = 3:4, column = c("a", "b"))
+  b <- a; b$old[2] <- 9L
+  r <- sv_compare(a, b, by = "id")
+  expect_equal(r$changed$column, "old")
+  expect_equal(c(r$changed$old, r$changed$new), c("2", "9"))
+})
+
+test_that("a column that clashes with compare's own join names is refused", {
+  a <- data.frame(id = 1:2, score = c(1, 2), score.old = c(100, 200))
+  expect_error(sv_compare_plan(a, a, "id", "a", "b"),
+               "Rename column score.old: compare uses that name for column score.", fixed = TRUE)
+  # in one version only, either suffix, any case
+  plain <- data.frame(id = 1:2, score = c(1, 2))
+  more <- cbind(plain, SCORE.NEW = 3:4)
+  expect_error(sv_compare_plan(plain, more, "id", "a", "b"), "Rename column SCORE.NEW", fixed = TRUE)
+  expect_error(sv_compare_plan(more, plain, "id", "a", "b"), "Rename column SCORE.NEW", fixed = TRUE)
+  # a suffixed name with no shared column behind it is an ordinary column
+  ok <- data.frame(id = 1:2, score.old = c(1, 2))
+  ok2 <- ok; ok2$score.old[1] <- 5
+  expect_equal(sv_compare(ok, ok2, by = "id")$n_changed, 1L)
+})
+
+test_that("a data column that clashes with a text key helper is refused", {
+  old <- data.frame(id = 1:2, .sv_k1 = c("p", "q"), check.names = FALSE)
+  new <- data.frame(id = c("1", "2"), .sv_k1 = c("p", "CHANGED"), check.names = FALSE)
+  expect_error(sv_compare_plan(old, new, "id", "a", "b"),
+               "Rename column .sv_k1: compare uses that name for the key id.", fixed = TRUE)
+  # with a key of one kind there is no helper, so the column is compared
+  new$id <- 1:2
+  expect_equal(sv_compare(old, new, by = "id")$n_changed, 1L)
+})
+
+test_that("columns that cannot be compared are listed", {
+  old <- data.frame(id = 1:2, v = 1:2); old$l <- list(1, 2)
+  new <- old; new$l <- list(1, 99)
+  r <- sv_compare(old, new, by = "id")
+  expect_equal(r$not_compared, "l")
+  expect_equal(r$compared, "v")
+  expect_true("Not compared (list or unsupported type): l" %in% r$text)
+  # nothing to report: no line
+  r <- sv_compare(cmp_cut1(), cmp_cut2(), by = cmp_keys)
+  expect_equal(r$not_compared, character(0))
+  expect_false(any(grepl("Not compared", r$text, fixed = TRUE)))
+})

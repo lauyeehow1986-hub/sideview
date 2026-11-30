@@ -18,7 +18,8 @@ duckdb or Arrow table the suggestion reads the first 50 rows of each version.}
 \value{
 An object of class \code{sv_compare}: \code{old_name}, \code{new_name}, \code{by}, the row counts \code{n_old},
 \code{n_new}, \code{n_added}, \code{n_removed}, \code{n_changed}, \code{same}, the repeated-key counts, \code{per_column} (changed
-rows per compared column), \code{text} (summary lines) and \code{open} (button labels), plus the tables
+rows per compared column), \code{not_compared} (column names), \code{text} (summary lines) and \code{open}
+(button labels), plus the tables
 \code{added}, \code{removed} and \code{changed}, and \code{code}.
 }
 \description{
@@ -31,12 +32,19 @@ summary reports it as a warning with up to 5 sample keys, the first in sorted or
 \details{
 Compared columns are those in both versions with the same type kind, so an integer column
 equals a double column of the same values and a factor equals a character column. A column
-whose kind differs is listed in \code{type_changed}, not compared. Key columns are not compared.
+whose kind differs is listed in \code{type_changed}, not compared. A column that cannot be compared
+for another reason, such as a list column in both versions, is listed in \code{not_compared}.
+Key columns are not compared.
 Equality is exact; \code{NA} and \code{NaN} in both versions are the same, and one of them against a
 value is a change. Key columns of differing kinds are matched as text.
 
 The \code{changed} table has the key columns, then \code{column}, \code{old} and \code{new} (the values as text,
 missing values \code{NA}), ordered by key and then by the column's position in \code{new}.
+
+Some names are refused, so that no value is silently replaced: a key called \code{column}, \code{old}
+or \code{new}; a column \code{x.old} or \code{x.new} when both versions have a column \code{x} (a key matched
+with its own type does not count); and, when the n-th key column differs in kind, a column
+\code{.sv_k} followed by n. The check ignores case. Rename the column and compare again.
 
 When either version is a duckdb or Arrow table, both are compared on one duckdb connection
 and nothing is collected: the counts come from queries, and \code{added}, \code{removed} and \code{changed}

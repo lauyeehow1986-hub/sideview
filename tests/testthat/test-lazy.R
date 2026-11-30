@@ -1,3 +1,7 @@
+# Tests that take more than about a second call skip_on_cran(): they compare many
+# cases against the in-memory results. The "lazy tests" CI job runs this whole file
+# (.github/scripts/run-lazy-tests.R). Do the same for a new slow test.
+
 # Lazy (arrow / duckdb) cards keep their source so later code can use the whole
 # A lazy profile names its column; an in-memory one is given a bare vector and has no name.
 lazy_noname <- function(p) {
@@ -346,6 +350,7 @@ rows_specs <- function() {
 }
 
 test_that("lazy row windows equal in-memory windows", {
+  skip_on_cran()
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -503,6 +508,7 @@ level_sources <- function(e) {
 }
 
 test_that("lazy windows sort factors by their levels, not their text", {
+  skip_on_cran()
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -523,6 +529,7 @@ test_that("lazy windows sort factors by their levels, not their text", {
 })
 
 test_that("lazy filters match R on values that do not parse as the column type", {
+  skip_on_cran()
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -608,6 +615,7 @@ test_that("a sorted window of a 5M-row table is under 1 s (duckdb and arrow)", {
 })
 
 test_that("lazy requests never collect more rows than they show", {
+  skip_on_cran()
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -733,6 +741,7 @@ join_combos <- function() {
 }
 
 test_that("lazy join diagnostics equal in-memory", {
+  skip_on_cran()
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -756,6 +765,7 @@ test_that("lazy join diagnostics equal in-memory", {
 })
 
 test_that("the lazy join check finds the near-miss fixes and the samples", {
+  skip_on_cran()
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("stringr")
@@ -769,6 +779,7 @@ test_that("the lazy join check finds the near-miss fixes and the samples", {
 })
 
 test_that("the lazy join check handles zero-row and all-NA keys", {
+  skip_on_cran()
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -816,6 +827,7 @@ test_that("tables on different connections give the message", {
 })
 
 test_that("a join check leaves the user's connection clean", {
+  skip_on_cran()
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -872,6 +884,7 @@ rule_check_sorted <- function(d) {
 }
 
 test_that("the lazy rule check equals the in-memory one", {
+  skip_on_cran()
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -921,6 +934,7 @@ rule_derived <- function(con, df, name) {
 }
 
 test_that("the lazy rule check of a derived (joined) table equals the in-memory one", {
+  skip_on_cran()
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   fx <- lazy_fixture()
@@ -970,6 +984,7 @@ test_that("a big derived table lists only unmatched keys, run in parallel (slow)
 })
 
 test_that("the lazy rule check keeps nearest-match ties, never matches NA and lists samples in order", {
+  skip_on_cran()
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -1006,6 +1021,7 @@ test_that("the lazy rule check keeps nearest-match ties, never matches NA and li
 })
 
 test_that("a lazy rule check refuses a bad rule and leaves the user's connection clean", {
+  skip_on_cran()
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -1084,6 +1100,7 @@ profile_source <- function(x, how, con, name) {
 }
 
 test_that("lazy column profile equals in-memory", {
+  skip_on_cran()
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -1109,6 +1126,7 @@ test_that("lazy column profile equals in-memory", {
 })
 
 test_that("lazy column profile keeps the factor class and the time zone of Arrow", {
+  skip_on_cran()
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -1126,6 +1144,7 @@ test_that("lazy column profile keeps the factor class and the time zone of Arrow
 })
 
 test_that("lazy standard deviation does not fail where R overflows", {
+  skip_on_cran()
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -1144,6 +1163,7 @@ test_that("lazy standard deviation does not fail where R overflows", {
 })
 
 test_that("lazy column profile follows top_n and bins", {
+  skip_on_cran()
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -1167,6 +1187,7 @@ test_that("lazy column profile follows top_n and bins", {
 })
 
 test_that("lazy column profile picks a column of a wider table", {
+  skip_on_cran()
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -1185,6 +1206,7 @@ test_that("lazy column profile picks a column of a wider table", {
 })
 
 test_that("lazy codebook equals in-memory", {
+  skip_on_cran()
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -1271,6 +1293,7 @@ tz_row_requests <- function() {
 }
 
 test_that("Arrow time zones survive the row window: display, filters and sort", {
+  skip_on_cran()
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -1307,6 +1330,7 @@ test_that("Arrow time zones survive the row window: display, filters and sort", 
 })
 
 test_that("a duckdb timestamp has no stored zone and is shown as UTC", {
+  skip_on_cran()
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("stringr")
@@ -1326,6 +1350,7 @@ test_that("a duckdb timestamp has no stored zone and is shown as UTC", {
 })
 
 test_that("the SQL text of a timestamp equals as.character() of the POSIXct", {
+  skip_on_cran()
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -1361,6 +1386,7 @@ test_that("the SQL text of a timestamp equals as.character() of the POSIXct", {
 })
 
 test_that("the lazy join check shows and compares Arrow time zones as R does", {
+  skip_on_cran()
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -1408,6 +1434,7 @@ test_that("a direct lazy codebook row closes the connection it opened", {
 })
 
 test_that("sv_codebook shares one private connection and always closes it", {
+  skip_on_cran()
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -1489,6 +1516,7 @@ test_that("join check on 1M-row duckdb tables stays interactive (under 15 s)", {
 })
 
 test_that("BIGINT, HUGEINT and DECIMAL columns work in the join check, profile and row window", {
+  skip_on_cran()
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   con <- DBI::dbConnect(duckdb::duckdb())
@@ -1576,6 +1604,7 @@ test_that("a zero-row lazy table is tagged", {
 })
 
 test_that("lazy CDISC detection matches in-memory on messy DOMAIN, RDOMAIN, factors and empty tables", {
+  skip_on_cran()
   cdisc_lazy_skip()
   f <- sv_cdisc_fixtures()
   con <- DBI::dbConnect(duckdb::duckdb())
@@ -1719,6 +1748,7 @@ supp_lazy_cases <- function() {
 }
 
 test_that("lazy supp check equals in-memory", {
+  skip_on_cran()
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -1748,6 +1778,7 @@ test_that("lazy supp check equals in-memory", {
 })
 
 test_that("lazy supp check says combine_supp() needs data frames, and flags prep as memory does", {
+  skip_on_cran()
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -1800,6 +1831,7 @@ test_that("lazy supp check says combine_supp() needs data frames, and flags prep
 })
 
 test_that("lazy supp check: a factor QNAM or a parent IDVARVAL keeps the data-frame reason, prep as memory", {
+  skip_on_cran()
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -2017,6 +2049,7 @@ test_that("lazy supp check never collects the parent", {
 })
 
 test_that("lazy join says the same", {
+  skip_on_cran()
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -2037,6 +2070,7 @@ test_that("lazy join says the same", {
 })
 
 test_that("lazy join says the same with special names and singular counts", {
+  skip_on_cran()
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -2059,6 +2093,7 @@ test_that("lazy join says the same with special names and singular counts", {
 # ---- classes and sentences of the lazy twins (Task 6) ----
 
 test_that("lazy supp checks and profiles carry the classes and read as the in-memory ones do", {
+  skip_on_cran()
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -2101,6 +2136,7 @@ test_that("lazy supp checks and profiles carry the classes and read as the in-me
 })
 
 test_that("supp ops over duckdb and Arrow equal the in-memory rows", {
+  skip_on_cran()
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -2174,6 +2210,7 @@ derive_arr <- function(d) {
 }
 
 test_that("lazy unmatched equals in-memory over duckdb, Arrow and mixed inputs", {
+  skip_on_cran()
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -2434,6 +2471,7 @@ stk_tables <- function() {
 }
 
 test_that("lazy stack equals in-memory stack", {
+  skip_on_cran()
   tb <- stk_tables()
   sets <- list(list(c("duckdb", "duckdb"), 2), list(c("arrow", "arrow"), 2), list(c("df", "duckdb"), 2),
                list(c("arrow", "df", "duckdb"), 3))
@@ -2455,6 +2493,7 @@ stk_pair <- function(subject, partner, to, kinds = c("duckdb", "duckdb"), info =
 }
 
 test_that("each cast rule agrees lazily", {
+  skip_on_cran()
   chr_num <- c("12", " 12 ", "\t12", "1e5", "0x1A", "Inf", "", "1e999", NA, "5.", ".5", "+3", "-.5e-2",
                "1E5", "1e+3", "1d3", "1,5", "\f7\v")
   chr_int <- c("12", " 12 ", "\t12", "1e5", "0x1A", "Inf", "", "2147483647", "2147483648", "-2147483647",
@@ -2492,6 +2531,7 @@ test_that("each cast rule agrees lazily", {
 })
 
 test_that("NaN and Inf in casts agree", {
+  skip_on_cran()
   x <- c(NaN, Inf, -Inf, 1, 2.5, NA, 0)
   for (to in c("int", "chr", "lgl")) {
     partner <- switch(to, int = 1L, chr = "a", lgl = TRUE)
@@ -2504,6 +2544,7 @@ test_that("NaN and Inf in casts agree", {
 })
 
 test_that("time zones and factors survive", {
+  skip_on_cran()
   stk_need("arrow")
   ny <- data.frame(id = 1:2, t = as.POSIXct(c("2024-03-10 08:30:00", "2024-07-04 09:00:00"), tz = "America/New_York"),
                    stringsAsFactors = FALSE)
@@ -2600,6 +2641,7 @@ test_that("two duckdb connections are refused", {
 })
 
 test_that("zero-row lazy input and an all-NA column", {
+  skip_on_cran()
   empty <- data.frame(id = integer(0), v = logical(0), stringsAsFactors = FALSE)
   full <- data.frame(id = 1:3, v = c("x", NA, "z"), stringsAsFactors = FALSE)
   allna <- data.frame(id = 4:5, v = c(NA, NA))
@@ -2618,6 +2660,7 @@ test_that("zero-row lazy input and an all-NA column", {
 })
 
 test_that("the lazy code rebuilds the lazy stack (every placement form)", {
+  skip_on_cran()
   stk_need("arrow")
   tb <- stk_tables()
   tb$w1$wt <- NULL
@@ -2668,6 +2711,7 @@ test_that("a lazy derived stack card follows its recipe", {
 })
 
 test_that("a zone-aware Arrow time and a date agree lazily, both ways", {
+  skip_on_cran()
   stk_need("arrow")
   # 20:00 UTC is the next day in Singapore: the date is the UTC date, in memory and lazily
   sg <- as.POSIXct(c("2024-01-01 20:00:00", "2024-06-30 15:59:59", NA), tz = "UTC")
@@ -2693,6 +2737,7 @@ test_that("a zone-aware Arrow time and a date agree lazily, both ways", {
 })
 
 test_that("a near-miss name left apart is refused lazily, and merges", {
+  skip_on_cran()
   # duckdb reads AGE and Age as one name (it would rename one to Age_1), so a lazy stack refuses to keep them apart
   w1 <- data.frame(id = 1:2, AGE = c(34, 51))
   w2 <- data.frame(id = 3:4, Age = c("29", "40"))
@@ -2816,6 +2861,7 @@ cmp_new <- function() {
 }
 
 test_that("lazy compare equals in-memory compare", {
+  skip_on_cran()
   for (kinds in list(c("duckdb", "duckdb"), c("arrow", "arrow"), c("df", "duckdb"), c("arrow", "df"))) {
     info <- paste(kinds, collapse = "/")
     r <- cmp_expect_same(cmp_old(), cmp_new(), "id", kinds, info)
@@ -2829,6 +2875,7 @@ test_that("lazy compare equals in-memory compare", {
 })
 
 test_that("lazy NaN agrees", {
+  skip_on_cran()
   old <- data.frame(id = 1:6, x = c(NA, NaN, NA, NA, NaN, 2))
   new <- data.frame(id = 1:6, x = c(NA, NaN, NaN, 1, 1, 2))
   for (kinds in list(c("duckdb", "duckdb"), c("arrow", "arrow"))) {
@@ -2850,6 +2897,7 @@ test_that("lazy NaN agrees", {
 })
 
 test_that("lazy keys: NA, repeats and differing kinds", {
+  skip_on_cran()
   # NA on both sides of a key: the rows match (as the join check), never one added plus one removed
   r <- cmp_expect_same(data.frame(k = c(1L, NA, 3L), v = c("a", "b", "c")),
                        data.frame(k = c(1L, NA, 4L), v = c("a", "z", "d")), "k", c("duckdb", "duckdb"), "NA key")
@@ -2885,6 +2933,7 @@ test_that("lazy keys: NA, repeats and differing kinds", {
 })
 
 test_that("compare: a numeric key against a text key matches in duckdb as in memory", {
+  skip_on_cran()
   old <- data.frame(id = c(1, 2, 100000, 1e6, 0.5, 2.25, NA), v = 1:7)
   new <- data.frame(id = c("1", "2", "100000", "1000000", "0.5", "2.25", NA), v = c(1L, 2L, 9L, 4L, 5L, 6L, 7L),
                     stringsAsFactors = FALSE)
@@ -2898,6 +2947,7 @@ test_that("compare: a numeric key against a text key matches in duckdb as in mem
 })
 
 test_that("the repeated-key sample is the first 5 repeated keys in sorted order", {
+  skip_on_cran()
   both <- list(c("duckdb", "duckdb"), c("arrow", "arrow"))
   # 8 repeated numeric keys, first seen out of order, one of them NA (sorted last); the sample is the 5 smallest
   old <- data.frame(k = c(9, 9, 3, 3, 7, 7, NA, NA, 5, 5, 2, 2, 4), v = 1:13)
@@ -2929,6 +2979,7 @@ test_that("the repeated-key sample is the first 5 repeated keys in sorted order"
 })
 
 test_that("date-times become text in their zone", {
+  skip_on_cran()
   t1 <- as.POSIXct("2024-01-01 10:00:00", tz = "Asia/Singapore") + c(0, 3600, 7200)
   old <- data.frame(id = 1:3, t = t1)
   new <- data.frame(id = 1:3, t = t1 + c(60, 0, -3600))
@@ -2957,6 +3008,7 @@ test_that("date-times become text in their zone", {
 })
 
 test_that("lazy compare is never collected", {
+  skip_on_cran()
   stk_need("duckdb")
   e <- sv_lazy_env()
   withr::defer(sv_lazy_close(e))
@@ -3027,6 +3079,7 @@ test_that("compare: two duckdb connections are refused", {
 })
 
 test_that("zero-row lazy version", {
+  skip_on_cran()
   k <- c("duckdb", "duckdb")
   # a zero-row old: every new row is added
   r <- cmp_expect_same(data.frame(id = integer(0), v = character(0)),
@@ -3055,6 +3108,7 @@ test_that("zero-row lazy version", {
 })
 
 test_that("compare_request answers a lazy card from queries and matches the in-memory reply", {
+  skip_on_cran()
   stk_need("duckdb")
   e <- sv_lazy_env()
   withr::defer(sv_lazy_close(e))
@@ -3106,4 +3160,24 @@ test_that("compare_request answers a lazy card from queries and matches the in-m
   expect_match(r$code_preview$added, "duckdb|copy_to|to_duckdb|ca", ignore.case = TRUE)
   expect_true(length(sizes) > 0L)
   expect_lt(max(sizes), n)
+})
+
+test_that("compare: lazy cards refuse clashing names and list what is not compared", {
+  skip_on_cran()
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("arrow")
+  clash <- data.frame(id = 1:2, score = c(1, 2), score.old = c(100, 200))
+  keyed <- data.frame(new = 1:2, v = c("a", "b"))
+  lst <- data.frame(id = 1:2, v = 1:2); lst$l <- list(c(1, 2), 3)
+  lst2 <- lst; lst2$l <- list(c(1, 2), 4)
+  for (kinds in list(c("duckdb", "duckdb"), c("arrow", "arrow"))) {
+    info <- paste(kinds, collapse = "/")
+    objs <- stk_objs(list(o = clash, n = clash), kinds)
+    expect_error(sv_compare(objs$o, objs$n, by = "id"), "Rename column score.old", fixed = TRUE, info = info)
+    objs <- stk_objs(list(o = keyed, n = keyed), kinds)
+    expect_error(sv_compare(objs$o, objs$n, by = "new"), "Column new cannot be a key", fixed = TRUE, info = info)
+    r <- cmp_expect_same(lst, lst2, "id", kinds, info)
+    expect_equal(r$lazy$not_compared, "l", info = info)
+    expect_equal(r$lazy$compared, "v", info = info)
+  }
 })

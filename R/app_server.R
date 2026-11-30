@@ -504,7 +504,7 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
       code <- lapply(c(added = "compare_added", removed = "compare_removed", changed = "compare_changed"),
                      function(op) sv_compare_code(cl$plan, refs, kinds, op)$code)
       # the wire: lists stay arrays when they hold one value or none, a named list is an object
-      for (f in c("by", "compared", "only_old", "only_new", "text")) s[[f]] <- as.list(s[[f]])
+      for (f in c("by", "compared", "not_compared", "only_old", "only_new", "text")) s[[f]] <- as.list(s[[f]])
       s$per_column <- structure(as.list(unname(s$per_column)), names = names(s$per_column) %||% character(0))
       s$code_preview <- code
       s

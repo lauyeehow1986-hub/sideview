@@ -1,7 +1,17 @@
-# sideview 0.12.0 (development)
+# sideview 0.12.0
 
 Pharmaverse code (E2): an eligible left join can be written with `admiral::derive_vars_merged()`, and a join step has a
 Columns picker. Checked with unit tests, the mock-DOM tests, real-browser tests and by hand in RStudio.
+
+## Compare no longer loses values without saying so
+
+* `sv_compare()` and the compare tab now refuse names that clashed with the ones compare makes for itself. Before, they
+  gave wrong results with no error: a key called `column`, `old` or `new` was overwritten in the changed table; a
+  column `x.old` or `x.new` beside a shared column `x` could report changes between identical tables; and a data
+  column `.sv_k1` beside a key of differing kinds could hide a real change. The message says which column to rename.
+  The check ignores case, as duckdb does.
+* A shared column that cannot be compared, such as a list column in both versions, is now named: in a "Not compared"
+  summary line and in the new `not_compared` field of the result. Before, it was left out without a word.
 
 ## Columns picker on join steps
 
@@ -42,11 +52,10 @@ Columns picker. Checked with unit tests, the mock-DOM tests, real-browser tests 
 * Disabled buttons that had no style of their own, such as the list view's **Add join step** before **Check join**,
   are now dimmed.
 
-# sideview 0.11.0 (development)
+# sideview 0.11.0
 
-Pharmaverse code (E1): a SUPP-- merge can be written with `metatools::combine_supp()`. Development version; the release
-number is decided at merge time. Checked with unit tests and real-browser tests (headless Chrome); not yet checked by hand
-in RStudio.
+Pharmaverse code (E1): a SUPP-- merge can be written with `metatools::combine_supp()`. Checked with unit tests, real-browser tests (headless
+Chrome) and by hand in RStudio.
 
 ## Pharmaverse code style
 
@@ -78,10 +87,10 @@ in RStudio.
   know.
 * New message `sideview_code_style` (see CLAUDE.md).
 
-# sideview 0.10.0 (development)
+# sideview 0.10.0
 
 Derived cards: the rows behind a check count become a card of their own (D1), tables stack with a check (D2), and two
-cuts of a table compare by key (D3). Development version; the release number is decided at merge time. Checked with
+cuts of a table compare by key (D3). Checked with
 real-browser tests (headless Chrome) and unit tests, and by hand in RStudio (dialog, Viewer pane, external browser).
 
 ## Open the rows behind a count

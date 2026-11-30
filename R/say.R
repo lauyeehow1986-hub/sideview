@@ -349,6 +349,9 @@ sv_say_compare_text <- function(s) {
            " \u00b7 same ", sv_say_num(s$same)),
     paste0("Columns: added ", none(s$only_new), " \u00b7 removed ", none(s$only_old),
            " \u00b7 type changed ", none(tc)))
+  if (length(s$not_compared)) {
+    out <- c(out, paste0("Not compared (list or unsupported type): ", paste(s$not_compared, collapse = ", ")))
+  }
   pc <- unlist(s$per_column)
   pc <- pc[pc > 0]
   pc <- pc[order(-pc)]

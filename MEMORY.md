@@ -3,7 +3,7 @@
 Running log of what changed, why, and how it was verified. Newest entries first.
 Each entry: **date — change — why — verification**. Keep the "Open issues" table current.
 
-## Roadmap and task list (keep current; updated 2026-11-21)
+## Roadmap and task list (keep current; updated 2026-11-30)
 
 Agreed 2026-11-13: five sub-projects, each with its own spec, plan and PR. D and E must also work in the
 list view and the console, not only on the canvas.
@@ -14,18 +14,28 @@ list view and the console, not only on the canvas.
 | C | Accessibility testing (axe-core, AX-tree tests, NVDA script, CI a11y job) | done, 0.8.0 (PR #12, NVDA fixes #19) |
 | B | Keyboard and low vision (access switch) | done, 0.9.0 (PR #20, version bump #22) |
 | D | Unmatched / dropped rows as cards; stack two tables and compare columns; compare data cuts by key | **D1 done, on `main` (42256d2; docs PR #23, a11y test fix PR #24)**; **D2 (stack) done, on `main` (PR #31; all RStudio checks confirmed by the user: gadget, duckdb, Arrow, widget, list view)**; build notes `plans/2026-11-17-d2-stack-design.md`, plan `plans/2026-11-17-d2-stack-implementation.md`; **D3 (compare data cuts) done, on `main` (PR #34; docs PR #35; all RStudio checks confirmed by the user; version 0.10.0 in DESCRIPTION)**; spec `plans/2026-11-16-derived-cards-design.md`, D1 plan `plans/2026-11-16-derived-cards-d1-implementation.md`; version bumped to 0.10.0 with D3 |
-| E | Order agreed 2026-11-22: **E1** `metatools::combine_supp()` code style for SUPP merges; **E2** ADSL merges written with `admiral::derive_vars_merged()`; then `dm` import and export; `pointblank` export; `metacore` spec check (labelled "spec check") | **E1 design approved 2026-11-22**: `plans/2026-11-22-e1-combine-supp-design.md`; plan `plans/2026-11-22-e1-combine-supp-implementation.md` (7 tasks); **E1 done (0.11.0): PR #37 merged 2026-11-29 (b805d63, head 1667433, CI green); RStudio check steps 1-7 passed (user, 2026-11-29)**; **E2 done (0.12.0): PR #39 merged 2026-11-29 (c56e4db); RStudio check steps 1-8 passed (user, 2026-11-29; dialog, and step 8 also pane and browser)** |
+| E | Order agreed 2026-11-22: **E1** `metatools::combine_supp()` code style for SUPP merges; **E2** ADSL merges written with `admiral::derive_vars_merged()`; then `dm` import and export; `pointblank` export; `metacore` spec check (labelled "spec check") | **E1 design approved 2026-11-22**: `plans/2026-11-22-e1-combine-supp-design.md`; plan `plans/2026-11-22-e1-combine-supp-implementation.md` (7 tasks); **E1 done (0.11.0): PR #37 merged 2026-11-29 (b805d63, head 1667433, CI green); RStudio check steps 1-7 passed (user, 2026-11-29)**; **E2 done (0.12.0): PR #39 merged 2026-11-29 (c56e4db); RStudio check steps 1-8 passed (user, 2026-11-29; dialog, and step 8 also pane and browser)**; Copy button fix: PR #40 merged 2026-11-29 (d0eb152), all RStudio checks passed (user). **Still to design:** `dm` import and export, `pointblank` export, `metacore` spec check |
 
 Other pending tasks:
 - [x] CI workflow was invalid since the a11y job (steps context in job env): fixed in PR #21 (2026-11-16).
-- [x] First real CI run on `main`: the only failure was the a11y job (drawer fade flake, fixed in PR #24); the arrow 26 / duckdb 2.0 tz filter failure (`test-lazy.R:1101`) is still unchecked on current CI.
-      Read main's CI after #24 (run 43989999137) before relying on it.
-- [ ] CRAN submission of 0.9.0: local `devtools::check()` `--as-cran` and the full suite first; needs the user's go-ahead.
+- [x] First real CI run on `main`: the only failure was the a11y job (drawer fade flake, fixed in PR #24). `main` was
+      green after PR #28 (2026-11-17), and the arrow 26 / duckdb 2.0 `test-lazy.R:1101` failure did not show.
+- [x] D3 compare: reserved or clashing column names are refused, and columns that cannot be compared are listed
+      (branch `fix/compare-silent-loss`, 2026-11-30; see the Log).
+- [ ] CRAN update: CRAN has 0.3.0 (checked 2026-11-30), so the next release is 0.12.0. Release fixes done on
+      `fix/compare-silent-loss` (see the Log); not submitted.
+      - [ ] CI green on the branch (all jobs, including the new "lazy tests" job).
+      - [ ] win-builder (R-devel and R-release); it uploads the package and emails the maintainer, so ask first.
+      - [ ] Add the CI and win-builder environments and results to `cran-comments.md` once they have run.
+      - [ ] Rebuild the committed `docs/` site (NEWS.md and README.md changed).
+      - [ ] The user's go-ahead to submit.
 - [ ] Manual-script gaps for B: checks 2 and 14-19 not walked one by one; High Contrast Night sky not confirmed.
 - [ ] Backlog for B: visible hint/toast when `C` starts a connect; a "dismiss suggestions" control.
-- [ ] Cleanup: stale worktrees, `C:\src\chk*` folders, merged local branches (`a11y/b-canvas`, `a11y/b-spec`, `ci/fix-a11y-env`, `release/0.9.0`).
-- [ ] Unscheduled backlog (see "Backlog" below): table version diff overlaps D's data-cut compare; validation rules
-      (pointblank) overlap E; PHI/PII column tagging; Quarto/R-script pipeline export; very wide tables (column virtualisation untested).
+- [ ] Cleanup (only when the user asks): local branches already merged into `main` (`d/d2-stack`, `d2/plan`,
+      `docs/d2-rstudio-checks`, `docs/d2-stack-spec`, `docs/e1-notes`, `docs/news-rstudio-done`, `docs/roadmap-d2-done`,
+      `docs/roadmap-d3-done`, `e/derive-vars-merged`, `fix/copy-clipboard`). Keep `docs/readme-cran`: it is checked out
+      in the user's folder.
+- [ ] Unscheduled backlog (see "Backlog" below): validation rules (pointblank) overlap E; PHI/PII column tagging; Quarto/R-script pipeline export; very wide tables (column virtualisation untested).
 
 
 ### 2026-11-17 - D1 manual checks and the a11y CI fix
@@ -364,7 +374,7 @@ Status: `open` · `fixed` (with commit) · `wontfix`.
 | 43 | Codegen | R-side `sv_code_recode()` and `sv_auto_clean_rules()` emit `dplyr::case_match()`, deprecated in dplyr 1.2.0 (installed: 1.2.1). The new JS pipeline already uses `case_when(..., .default = col)` | fixed (Phase 4.1b) |
 | 44 | Widget | A saved/embedded widget shows the R-only buttons (Insert Script, Run & Exit, Run in R, Run Console); Insert Script toasts "Code inserted" though nothing happened | fixed (Phase 4.4b) |
 
-## Next release (0.4.0), agreed 2026-10-25 after the Gemini review
+## 0.4.0 plan, agreed 2026-10-25 after the Gemini review (shipped; kept as a record)
 Each sub-project gets its own spec, plan and build, in this order:
 1. **Full data for arrow/duckdb cards** (in design): duckdb runs sort/filter, join check, inspector and
    codebook on the whole table; generated code stays lazy and uses `collect()`.
@@ -404,13 +414,13 @@ Each sub-project gets its own spec, plan and build, in this order:
     `group == null` rows); the "equals 0.5.0" Auto Map test compares new code with new code (pin a snapshot); in the gadget an
     unmatched `cdisc` name warns again on every Auto Map click (`suppressWarnings()` at app_server.R ~531); the note reads
     "1 keys repeat" (plural).
-  - C: SUPPQUAL merge (fold SUPP-- rows into the parent as columns);
-  - D: admiral-style code generation for ADaM derivations;
+  - C: SUPPQUAL merge: done in 0.7.0;
+  - D: admiral-style code generation for ADaM derivations: merges done (E2, `derive_vars_merged()`, 0.12.0); other
+    derivations are not scheduled;
   - E: ARD / TLG cards (analysis results datasets and tables as cards);
   - F: spec / define.xml checks (conformance, which 0.5.0 deliberately does not do).
 - **Sub-project B (keyboard and low vision) backlog:**
 **CLOSED 2026-11-15 (B):** the switch-on canvas passes axe `target-size` (zoom floor 1.0, 24 px targets) with an empty accepted list; the default canvas keeps the acceptance by design. Original note:   - axe `target-size` (WCAG 2.5.8) is accepted in `SV_AXE_ACCEPTED` (test-a11y-browser.R): card and column-header icon buttons are 24 px in CSS (since 0.8.0) but the canvas fit-to-view zoom shrinks them on screen (about 17 px). Needs a minimum zoom, or zoom-independent chrome. Sub-project B item: once the zoom floor or zoom-independent chrome is in, remove `target-size` from `SV_AXE_ACCEPTED` and re-run the matrix (the Task 16 ruling keeps it for 0.8.0).
-- Table version diff by key (data-lock comparisons between dataset versions).
 - Validation rules (ranges, allowed values, ID uniqueness) exporting `pointblank`-style checks.
 - PHI/PII column tagging that excludes tagged columns from the LLM schema context.
 - Export the pipeline as a reproducible Quarto report.
@@ -431,8 +441,6 @@ Each sub-project gets its own spec, plan and build, in this order:
   - one non-reproducing error in "module: canvases are independent" in a combined browser run; watch it on CI.
 
 - **D3 backlog** (compare data cuts, from the final review, not scheduled):
-  - a key named `column`, `old` or `new`, or the internal `.sv_k*` / `x.old` / `x.new` names, is silently overwritten in `_changed`; refuse these in `sv_compare_by()`;
-  - list columns are neither compared nor listed in `type_changed`;
   - tests to add: a text-key repeated sample, a factor or Date key, a NaN key, a zero-row `_changed` derive, a date-time lazy gap, a collect trap for Arrow, the preview fallback, a backtick ref `copy_to` name;
   - the compare and stack cleaners duplicate the name block;
   - `sv_compare()` places inputs 4 times, and the lazy `run()` in `compare_request` places them twice (performance);
@@ -451,6 +459,39 @@ Each sub-project gets its own spec, plan and build, in this order:
 
 
 ## Log
+
+### 2026-11-30 - CRAN release fixes for 0.12.0 (branch `fix/compare-silent-loss`)
+- **Why:** a local `--as-cran` check (`NOT_CRAN=false`) took 16 min, 15 of them tests; `test-lazy.R` was 810 of 889 s in
+  a per-file timing run. 0.3.0 took at most 166 s on CRAN's machines.
+- **Fix:** the 51 lazy tests over 1 s call `skip_on_cran()` (the other 41 still run on CRAN). New CI job "lazy tests"
+  (Ubuntu, macOS, Windows; `.github/scripts/run-lazy-tests.R`) runs the whole file and fails on a skip for CRAN mode or a
+  missing package. A new slow lazy test needs `skip_on_cran()` too. Also: `Depends: R (>= 4.1.0)`, the r-universe badge
+  has no link (its pages answer scripts with a Cloudflare 403), `cran-comments.md` rewritten for an update, "(development)"
+  removed from the NEWS.md headings, and the stale "not yet checked by hand" text for 0.11.0 corrected.
+- **Verified (Windows, R 4.5.2):** `--as-cran` check: 0 errors, 0 warnings, 1 note (`'NULL'`), 164 s in all, tests 96 s
+  (FAIL 0, SKIP 499, PASS 5684; before the fix PASS 11742, SKIP 448). The lazy script with `NOT_CRAN=true`: 6350 passed,
+  0 failed, 0 skipped, 785 s; with `NOT_CRAN=false`: exit 1 on the "On CRAN" skips, as intended. **Not run:** CI,
+  win-builder.
+
+### 2026-11-30 - D3 compare: no more silent loss (branch `fix/compare-silent-loss`)
+- **Cause 1 (names):** `_changed` adds `column`, `old` and `new`, and compare's joins make `<name>.old` / `<name>.new`
+  and `.sv_k<i>` (text keys). A table using one of these was not refused. A key called `column`, `old` or `new` was
+  overwritten. With both `score` and `score.old`, dplyr renamed the joined columns again, so `score.old` was compared
+  with the wrong column (2 false changed values) and the changed-row count was 0. A `.sv_k1` data column with a text
+  key hid a real change.
+- **Cause 2 (silent drop):** the column loop in `sv_compare_plan_core()` had no final branch, so a shared list column
+  (or any other pair it could not compare) appeared nowhere.
+- **Fix:** `sv_compare_check_names()` (case-insensitive, because duckdb is) and a key check in `sv_compare_by()`
+  refuse the names with a "Rename ..." message; the plan and summary carry `not_compared`, and
+  `sv_say_compare_text()` lists it. Both functions are shared by the memory and lazy paths. Generated code and the JS
+  `compareCode` are unchanged. Because the check ignores case, a key named `OLD` or `New` is now refused too.
+- **Out-of-date entries updated:** the task list, the 0.4.0 section heading, the CDISC follow-ups C and D, the
+  "table version diff" backlog line (shipped as D3) and the first two D3 backlog bullets.
+- **Verified:** on the old code the 4 new tests in test-compare.R fail and the new lazy test errors
+  ("Object `score.old` not found"). With the fix, the full `NOT_CRAN=true devtools::test()` gave 34,224 pass, 0 fail,
+  0 error, 0 skip; 2,092 warnings, all "restarting interrupted promise evaluation" in test-layout-browser.R. Compare
+  pane in headless Chrome (synthetic data, real clicks on Check and the key box, version selects set by script): the
+  "Not compared" line and the refusal message show, no page errors. **Not checked in RStudio by hand.**
 
 ### 2026-11-29 - Copy button and disabled-button style (branch `fix/copy-clipboard`)
 - **Cause:** `copy-code` ignored the result of `navigator.clipboard.writeText()`. In headless Chrome, a frame from another

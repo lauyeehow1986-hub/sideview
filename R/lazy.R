@@ -2699,6 +2699,7 @@ sv_lazy_compare <- function(old, new, plan, con_env, op = NULL) {
     same = n_both - n_changed,
     repeated_keys = n_rep, repeated_rows_old = rows_in(o), repeated_rows_new = rows_in(n),
     repeated_sample = sample,
-    compared = nms, type_changed = plan$type_changed, only_old = plan$only_old, only_new = plan$only_new,
+    compared = nms, type_changed = plan$type_changed, not_compared = plan$not_compared,
+    only_old = plan$only_old, only_new = plan$only_new,
     per_column = per_column, changed_values = sum(per_column))
 }
