@@ -22,8 +22,17 @@ Other pending tasks:
       green after PR #28 (2026-11-17), and the arrow 26 / duckdb 2.0 `test-lazy.R:1101` failure did not show.
 - [x] D3 compare: reserved or clashing column names are refused, and columns that cannot be compared are listed
       (branch `fix/compare-silent-loss`, 2026-11-30; see the Log).
-- [ ] CRAN update: CRAN has 0.3.0 (checked 2026-11-30), so the next release is 0.12.0. Needs the release checks and the
-      user's go-ahead to submit.
+- [ ] CRAN update: CRAN has 0.3.0 (checked 2026-11-30), so the next release is 0.12.0. **Not ready.** Local
+      `--as-cran` check of this branch (2026-11-30, Windows, R 4.5.2, `NOT_CRAN=false`): 0 errors, 0 warnings, 2 notes
+      (r-universe link 403, a Cloudflare bot page; the known `'NULL'` directory). To do before submitting:
+      - [ ] Tests take too long (15 min; the whole check 16 min; 0.3.0 took at most 166 s on CRAN). `test-lazy.R` is 810
+            of 889 s. Skip its slow tests on CRAN **and** run them in CI with `NOT_CRAN=true` (the check job uses false
+            and the a11y job runs only the a11y tests).
+      - [ ] `cran-comments.md` still says "new submission".
+      - [ ] NEWS.md headings for 0.10.0 to 0.12.0 still say "(development)".
+      - [ ] Add `Depends: R (>= 4.1.0)` (`R/lazy.R` uses the native pipe; the build adds it with a warning).
+      - [ ] r-universe link in README.md: unlink the badge, or explain the 403 in `cran-comments.md`.
+      - [ ] win-builder (R-devel and R-release) and CI on the pushed branch; then the user's go-ahead to submit.
 - [ ] Manual-script gaps for B: checks 2 and 14-19 not walked one by one; High Contrast Night sky not confirmed.
 - [ ] Backlog for B: visible hint/toast when `C` starts a connect; a "dismiss suggestions" control.
 - [ ] Cleanup (only when the user asks): local branches already merged into `main` (`d/d2-stack`, `d2/plan`,
