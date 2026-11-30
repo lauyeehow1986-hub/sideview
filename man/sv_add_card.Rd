@@ -21,7 +21,8 @@ sv_highlight(proxy, name, cols)
 \arguments{
 \item{proxy}{A \code{sideview_proxy} from \code{\link[=sideviewServer]{sideviewServer()}} or \code{\link[=sideviewProxy]{sideviewProxy()}}.}
 
-\item{x}{A table: anything \code{\link[=sideview]{sideview()}} accepts.}
+\item{x}{A table: anything \code{\link[=sideview]{sideview()}} accepts, except a \code{dm} object (add its
+tables one at a time, or pass it to \code{\link[=sideviewServer]{sideviewServer()}}).}
 
 \item{name}{Card name (a single string).}
 

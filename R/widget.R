@@ -170,7 +170,7 @@ sideview_widget <- function(...,
   options$codeStyle <- code_style
   # a list of row lists, so one key is still a JSON array
   if (!is.null(dm_rows)) {
-    options$suggestions <- lapply(seq_len(nrow(dm_rows)), function(i) as.list(dm_rows[i, , drop = FALSE]))
+    options$suggestions <- sv_dm_wire_rows(dm_rows)
   }
   if (is.null(options$shortcuts)) options$shortcuts <- getOption("sideview.shortcuts", TRUE)
   if (length(theme$vars)) {

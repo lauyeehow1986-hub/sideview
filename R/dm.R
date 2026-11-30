@@ -157,6 +157,13 @@ sv_dm_mapping_rows <- function(cards) {
   if (length(rows)) do.call(rbind, rows)
 }
 
+#' The rows of sv_dm_mapping_rows() as they go to the browser: one list per row
+#' @return A list; empty for `NULL`.
+#' @noRd
+sv_dm_wire_rows <- function(rows) {
+  lapply(seq_len(NROW(rows)), function(i) as.list(rows[i, , drop = FALSE]))
+}
+
 # The database connections seen in this R session: a connection's place in the list is its source id.
 sv_source_env <- new.env(parent = emptyenv())
 sv_source_env$cons <- list()

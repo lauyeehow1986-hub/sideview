@@ -634,3 +634,153 @@ test_that("module: a check answered from preview rows writes no foreign key", {
   expect_match(v$code, "# ae is a preview here, so the parent side is unknown", fixed = TRUE)
   expect_identical(attr(b, "sv_errors")(), character())
 })
+
+# ---- module mode ------------------------------------------------------------------------------------
+
+# A module app that prints proxy$dm_code(). `cards` is the R text of the `cards` argument, which can
+# read `d` (the dm fixture), what `before` defines, and `input`.
+sv_dm_module_expr <- function(cards = "d", before = "", ui = "") {
+  files <- vapply(c("helper-cdisc.R", "helper-dm.R"), function(f) {
+    normalizePath(testthat::test_path(f), winslash = "/", mustWork = TRUE)
+  }, "")
+  paste0(
+    "{ source('", files[[1]], "', local = TRUE); source('", files[[2]], "', local = TRUE); ",
+    "d <- sv_dm_fixture(); ", before,
+    "shiny::shinyApp(shiny::fluidPage(", ui, "sideview::sideviewUI('m', height = '780px'), ",
+    "shiny::verbatimTextOutput('dmcode')), function(input, output, session) { ",
+    "px <- sideview::sideviewServer('m', cards = ", cards, "); ",
+    "output$dmcode <- shiny::renderText(px$dm_code()) }) }")
+}
+
+sv_dm_r_code_has <- function(b, text, timeout = 60) {
+  sv_wait_js(b, sprintf("(document.getElementById('dmcode').textContent || '').includes(%s)",
+                        as.character(jsonlite::toJSON(text, auto_unbox = TRUE))), timeout = timeout)
+}
+
+# Every drawn suggestion and join ends on ports that are on the page.
+sv_dm_ports_live <- function(b) {
+  sv_js(b, paste0("(() => { const e = ", sv_dm_eng, "; return [...e.suggestedConnections, ...e.connections]",
+                  ".every(s => s.fromElement.isConnected && s.toElement.isConnected); })()"))
+}
+
+# Keep hold of a port element, to see the card it is on go.
+sv_dm_tag_port <- function(b, card, col) {
+  sv_js(b, sprintf(paste0("(() => { window._svPort = document.querySelector(",
+    "'.sideview-card[data-card-name=\"%s\"] .sideview-col-port[data-col-name=\"%s\"]'); return !!window._svPort; })()"),
+    card, col))
+}
+
+sv_dm_drawn_toast <- "[...document.querySelectorAll('.sideview-toast')].some(t => t.textContent.includes('from the dm are drawn'))"
+
+test_that("module: the dm's keys are drawn with no expression prefix, and proxy$dm_code() has the model", {
+  skip_if_no_browser()
+  testthat::skip_if_not_installed("dm")
+  b <- sv_dm_open_app(sv_dm_module_expr(), height = 1000, module = TRUE)
+  expect_true(sv_wait_js(b, "document.querySelectorAll('.sideview-spline-suggested-cdisc[data-kind=\"dm\"]').length === 6", timeout = 30))
+  expect_identical(sv_dm_groups(b), sv_dm_all)
+  expect_true(sv_wait_js(b, "!!document.querySelector('.sideview-toast.visible button.sideview-btn')", timeout = 10))
+  text <- sv_js(b, "document.querySelector('.sideview-toast.visible button.sideview-btn').parentElement.firstChild.textContent")
+  expect_identical(text, sv_dm_toast_tail)
+  expect_true(sv_dm_r_code_has(b, "dm::dm_add_fk(ae"))
+  # what R holds is what the Data model view would show
+  expect_true(sv_wait_js(b, paste0("document.getElementById('dmcode').textContent === ", sv_dm_eng, ".dataModel().code"), timeout = 20))
+  expect_identical(attr(b, "sv_errors")(), character())
+})
+
+test_that("module: a replaced table keeps its drawn keys on its new columns, and changed keys are redrawn", {
+  skip_if_no_browser()
+  testthat::skip_if_not_installed("dm")
+  b <- sv_dm_open_app(sv_dm_module_expr(
+    cards = paste0("shiny::reactive({ x <- d; ",
+      # the same keys over fewer ae rows: the card is replaced and no key message follows
+      "if (isTRUE(input$rep > 0)) x <- dm::dm_update_zoomed(dplyr::filter(dm::dm_zoom_to(x, ae), AESEQ == 1)); ",
+      "if (isTRUE(input$rmfk > 0)) x <- dm::dm_rm_fk(x, queries, closed_by, staff); x })"),
+    ui = "shiny::actionButton('rep', 'Replace ae'), shiny::actionButton('rmfk', 'Remove a key'), "),
+    height = 1000, module = TRUE)
+  expect_true(sv_wait_js(b, "document.querySelectorAll('.sideview-spline-suggested-cdisc[data-kind=\"dm\"]').length === 6", timeout = 30))
+  expect_true(sv_dm_tag_port(b, "ae", "USUBJID"))
+  sv_stk_click(b, "#rep")
+  expect_true(sv_wait_js(b, "!window._svPort.isConnected", timeout = 20))
+  Sys.sleep(1)
+  expect_identical(sv_dm_groups(b), sv_dm_all)
+  expect_true(sv_dm_ports_live(b))
+  # in one row the lab results lines lie over the ae lines: that card is moved out of the row
+  sv_js(b, paste0("(() => { const e = ", sv_dm_eng, "; document.querySelector('.sideview-card[data-card-name=\"lab results\"]')",
+                  ".style.top = '420px'; e.updateConnectors(); return true; })()"))
+  Sys.sleep(0.5)
+  sv_dm_click_group(b, "dm:ae~dm#1")
+  expect_true(sv_wait_js(b, paste0(sv_dm_eng, ".pipeline.steps.length === 1"), timeout = 10))
+  s <- sv_js(b, paste0(sv_dm_eng, ".pipeline.steps[0]"))
+  expect_identical(c(s$kind, s$table, s$right), c("join", "ae", "dm"))
+  expect_length(s$by, 2L)
+  expect_true(sv_dm_ports_live(b))
+
+  # a key leaves the dm: the drawn keys follow, and no toast announces them
+  sv_js(b, paste0(sv_dm_eng, ".dismissToast('dm-keys'); true"))
+  expect_true(sv_wait_js(b, paste0("!", sv_dm_drawn_toast), timeout = 30))
+  sv_stk_click(b, "#rmfk")
+  expect_true(sv_wait_js(b, "document.querySelectorAll('.sideview-spline-suggested-cdisc[data-group=\"dm:queries~staff#2\"]').length === 0", timeout = 20))
+  expect_identical(sv_dm_groups(b), c("dm:lab results~dm#1", "dm:queries~staff#1"))
+  Sys.sleep(0.5)
+  expect_false(sv_js(b, sv_dm_drawn_toast))
+  expect_true(sv_dm_ports_live(b))
+  expect_identical(attr(b, "sv_errors")(), character())
+})
+
+test_that("module: after a replace, Auto Map's lines follow the new columns and a line on a lost one goes", {
+  skip_if_no_browser()
+  b <- sv_dm_open_app(paste0(
+    "{ ae <- data.frame(USUBJID = paste0('S', c(1, 1, 2, 3)), SITEID = c(1L, 1L, 2L, 2L), AESEQ = 1:4); ",
+    "subj <- data.frame(USUBJID = paste0('S', 1:4), SITEID = c(1L, 2L, 2L, 1L), AGE = 31:34); ",
+    "shiny::shinyApp(shiny::fluidPage(shiny::actionButton('rep', 'Replace'), sideview::sideviewUI('m', height = '780px')), ",
+    "function(input, output, session) { px <- sideview::sideviewServer('m', cards = list(ae = ae, subj = subj)); ",
+    "shiny::observeEvent(input$rep, sideview::sv_replace_card(px, 'subj', subj[c('USUBJID', 'AGE')])) }) }"),
+    height = 1000, module = TRUE)
+  expect_true(sv_wait_js(b, "document.querySelectorAll('.sideview-card').length === 2", timeout = 60))
+  sv_stk_click(b, "[data-action=\"suggest-mappings\"]")
+  drawn <- paste0(sv_dm_eng, ".suggestedConnections.map(s => [s.fromCol, s.toCol].join('~')).sort()")
+  expect_true(sv_wait_js(b, paste0(drawn, ".join() === 'SITEID~SITEID,USUBJID~USUBJID'"), timeout = 20))
+  expect_true(sv_dm_tag_port(b, "subj", "USUBJID"))
+  sv_stk_click(b, "#rep")
+  expect_true(sv_wait_js(b, "!window._svPort.isConnected", timeout = 20))
+  expect_true(sv_wait_js(b, paste0(drawn, ".join() === 'USUBJID~USUBJID'"), timeout = 10))
+  expect_identical(sv_js(b, "document.querySelectorAll('.sideview-spline-suggested').length"), 1L)
+  expect_identical(sv_js(b, "document.querySelectorAll('.sideview-connector-hit').length"), 1L)
+  expect_true(sv_dm_ports_live(b))
+  Sys.sleep(1)
+  point <- "(() => { for (const h of document.querySelectorAll('.sideview-connector-hit')) {
+    const len = h.getTotalLength(), m = h.getScreenCTM();
+    for (let i = 1; i < 40; i++) { const p = h.getPointAtLength(len * i / 40).matrixTransform(m);
+      if (document.elementFromPoint(p.x, p.y) === h) return { x: p.x, y: p.y }; } } return null; })()"
+  expect_true(sv_wait_js(b, paste0("!!", point), timeout = 15))
+  sv_dm_click_at(b, sv_js(b, point))
+  expect_true(sv_wait_js(b, paste0(sv_dm_eng, ".pipeline.steps.length === 1"), timeout = 10))
+  s <- sv_js(b, paste0(sv_dm_eng, ".pipeline.steps[0]"))
+  expect_identical(c(s$kind, s$by[[1]]$left, s$by[[1]]$right), c("join", "USUBJID", "USUBJID"))
+  expect_true(sv_dm_ports_live(b))
+  expect_identical(attr(b, "sv_errors")(), character())
+})
+
+test_that("module: a finished join check and a lost link each reach proxy$dm_code()", {
+  skip_if_no_browser()
+  testthat::skip_if_not_installed("dm")
+  b <- sv_dm_open_app(sv_dm_module_expr(
+    cards = "list(ae = ae, subj = subj)",
+    before = paste0("ae <- data.frame(USUBJID = paste0('S', c(1, 1, 2, 3)), AESEQ = 1:4); ",
+                    "subj <- data.frame(USUBJID = paste0('S', 1:4), AGE = 31:34); ")),
+    height = 1000, module = TRUE)
+  expect_true(sv_wait_js(b, "document.querySelectorAll('.sideview-card').length === 2", timeout = 60))
+  # the check is asked for late, so the snapshot of the new join is sent before the reply
+  sv_js(b, paste0("(() => { const e = ", sv_dm_eng, "; window._svSent = []; const o = e.send; e.send = function (n, v) {",
+    " window._svSent.push([n, v]); if (n === 'join_diagnostics_request') { setTimeout(() => o.call(this, n, v), 2000); return true; }",
+    " return o.apply(this, arguments); }; return true; })()"))
+  sv_dm_draw(b, "ae", "USUBJID", "subj", "USUBJID")
+  expect_true(sv_dm_r_code_has(b, "dm::dm(ae"))
+  expect_true(sv_dm_r_code_has(b, "dm::dm_add_fk(ae, USUBJID, subj)", timeout = 30))
+  expect_identical(sv_js(b, "window._svSent.filter(x => x[0] === 'join_diagnostics_request').length"), 1L)
+  # the server can no longer read subj in full: R hears that its key is unknown now
+  sv_js(b, paste0("(() => { const e = ", sv_dm_eng, "; const m = [...e.cards.values()].find(c => c.name === 'subj');",
+                  " e.markCardPreview(m.id); return true; })()"))
+  expect_true(sv_dm_r_code_has(b, "subj is a preview here, so the parent side is unknown", timeout = 20))
+  expect_identical(attr(b, "sv_errors")(), character())
+})

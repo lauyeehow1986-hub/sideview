@@ -1078,7 +1078,7 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
     dm_rows <- sv_dm_mapping_rows(current_cards())
     if (!is.null(dm_rows)) {
       # one list per row, as in the Auto Map reply: Shiny would send a data frame column by column
-      candidates <- lapply(seq_len(nrow(dm_rows)), function(i) as.list(dm_rows[i, , drop = FALSE]))
+      candidates <- sv_dm_wire_rows(dm_rows)
       session$onFlushed(function() {
         dispatch_message("sideview_suggested_mappings",
                          list(candidates = candidates, count = length(candidates), open = TRUE))

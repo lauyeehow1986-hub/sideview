@@ -3812,6 +3812,7 @@ function sendToShiny(name, value) {
     }
     // The data model takes no key from a check on this card, also from one made before the link was lost.
     this.syncTableMeta();
+    this.scheduleSnapshot();
     // Checks still waiting on the whole table are answered from the preview, and say so.
     this.renderPipeline();
     this.renderJoinCheck();
@@ -4088,6 +4089,23 @@ function sendToShiny(name, value) {
     if (!this.suggestedConnections.length) this.showToast('No suggested joins found', 'info');
   };
 
+  // The connection a drawn suggestion becomes, on the ports its entry holds.
+  function suggestedJoin(s) {
+    var c1 = s.fromElement.closest('.sideview-card');
+    var c2 = s.toElement.closest('.sideview-card');
+    return {
+      fromCard: c1 ? c1.dataset.cardId : s.fromTable,
+      fromTable: s.fromTable,
+      fromCol: s.fromCol,
+      fromElement: s.fromElement,
+      toCard: c2 ? c2.dataset.cardId : s.toTable,
+      toTable: s.toTable,
+      toCol: s.toCol,
+      toElement: s.toElement,
+      type: 'left_join'
+    };
+  }
+
   SideviewEngine.prototype.renderSuggestedSplines = function (suggestions) {
     var self = this;
     this.clearSuggestedSplines();
@@ -4153,11 +4171,6 @@ function sendToShiny(name, value) {
       var p2 = self.findPortElement(toTable, toCol);
       if (!p1 || !p2) return;
 
-      var card1 = p1.closest('.sideview-card');
-      var card2 = p2.closest('.sideview-card');
-      var card1Id = card1 ? card1.dataset.cardId : fromTable;
-      var card2Id = card2 ? card2.dataset.cardId : toTable;
-
       var path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
       path.setAttribute('class', 'sideview-connector-path sideview-spline-suggested dashMove');
       path.dataset.suggested = 'true';
@@ -4181,26 +4194,15 @@ function sendToShiny(name, value) {
         e.stopPropagation();
         e.preventDefault();
 
+        var sIdx = self.suggestedConnections.findIndex(function (s) { return s.path === path; });
+        if (sIdx === -1) return;
+        // the ports the entry holds now: replaceCard() moves them to the card's new columns
+        var live = self.suggestedConnections.splice(sIdx, 1)[0];
         if (path.parentNode) {
           path.parentNode.removeChild(path);
         }
-        var sIdx = self.suggestedConnections.findIndex(function (s) { return s.path === path; });
-        if (sIdx !== -1) {
-          self.suggestedConnections.splice(sIdx, 1);
-        }
         self.suggestionsChanged();
-
-        self.addConnection({
-          fromCard: card1Id,
-          fromTable: fromTable,
-          fromCol: fromCol,
-          fromElement: p1,
-          toCard: card2Id,
-          toTable: toTable,
-          toCol: toCol,
-          toElement: p2,
-          type: 'left_join'
-        });
+        self.addConnection(suggestedJoin(live));
 
         self.showToast('Accepted suggested mapping: ' + fromCol + ' ↔ ' + toCol + ' (' + confPct + '%)', 'success');
       });
@@ -4318,6 +4320,8 @@ function sendToShiny(name, value) {
         return;
       }
       accepted = true;
+      // the entries, not what was resolved when drawn: replaceCard() moves their ports
+      var live = self.suggestedConnections.filter(function (s) { return members.indexOf(s.path) >= 0; });
       members.forEach(function (m) {
         if (m.parentNode) m.parentNode.removeChild(m);
       });
@@ -4332,21 +4336,8 @@ function sendToShiny(name, value) {
       }
       // a path left over from before the same join was added some other way
       if (isDm && self.dmKeyJoined(fromTable, toTable, asBy(pairs))) return;
-      self.addConnections(resolved.map(function (r) {
-        var c1 = r.p1.closest('.sideview-card');
-        var c2 = r.p2.closest('.sideview-card');
-        return {
-          fromCard: c1 ? c1.dataset.cardId : r.pair.fromTable,
-          fromTable: r.pair.fromTable,
-          fromCol: r.pair.fromCol,
-          fromElement: r.p1,
-          toCard: c2 ? c2.dataset.cardId : r.pair.toTable,
-          toTable: r.pair.toTable,
-          toCol: r.pair.toCol,
-          toElement: r.p2,
-          type: 'left_join'
-        };
-      }));
+      if (!live.length) return;
+      self.addConnections(live.map(suggestedJoin));
       self.showToast((isDm ? 'Accepted join from the dm: ' : 'Accepted CDISC join: ') +
         fromTable + ' to ' + toTable + ' by ' + cols, 'success');
     }
@@ -5042,6 +5033,12 @@ function sendToShiny(name, value) {
       if (touchesFrom) c.fromElement = portOf(next, c.fromCol) || c.fromElement;
       if (touchesTo) c.toElement = portOf(next, c.toCol) || c.toElement;
     });
+    // Suggested joins follow in the same way; one on a column that is gone goes, with its whole group.
+    this.suggestedConnections.forEach(function (s) {
+      if (s.fromTable === name) s.fromElement = portOf(next, s.fromCol);
+      if (s.toTable === name) s.toElement = portOf(next, s.toCol);
+    });
+    this.dropSuggestions(function (s) { return !s.fromElement || !s.toElement; });
 
     var out = this.pipeline.disableMissing(name, columns, oldColumns);
     // R rebuilt a derived card from the new data and recomputed its plan (a SUPP merge's IDVARs, key kinds):
@@ -5077,6 +5074,18 @@ function sendToShiny(name, value) {
     return out;
   };
 
+  /** Take away the drawn suggestions `test` picks; a suggested group goes whole when one of its lines does. */
+  SideviewEngine.prototype.dropSuggestions = function (test) {
+    var gone = {};
+    this.suggestedConnections.forEach(function (s) { if (s.group && test(s)) gone[s.group] = true; });
+    this.suggestedConnections = this.suggestedConnections.filter(function (s) {
+      var drop = test(s) || (!!s.group && !!gone[s.group]);
+      if (drop && s.path && s.path.parentNode) s.path.parentNode.removeChild(s.path);
+      return !drop;
+    });
+    this.suggestionsChanged();
+  };
+
   /** Take a card off the canvas; its steps and joins are disabled, not deleted. */
   SideviewEngine.prototype.removeCard = function (name) {
     var meta = this.cardMetaByName(name);
@@ -5086,16 +5095,7 @@ function sendToShiny(name, value) {
     this.connections.slice().forEach(function (c) {
       if (c.fromTable === name || c.toTable === name) self.dropConnectionVisually(c);
     });
-    // a suggested group goes whole when one of its tables does
-    var touches = function (s) { return s.fromTable === name || s.toTable === name; };
-    var gone = {};
-    this.suggestedConnections.forEach(function (s) { if (s.group && touches(s)) gone[s.group] = true; });
-    this.suggestedConnections = this.suggestedConnections.filter(function (s) {
-      var drop = touches(s) || (!!s.group && !!gone[s.group]);
-      if (drop && s.path && s.path.parentNode) s.path.parentNode.removeChild(s.path);
-      return !drop;
-    });
-    pruneHitPaths(this);
+    this.dropSuggestions(function (s) { return s.fromTable === name || s.toTable === name; });
     var el = meta.element;
     // keyboard focus and a keyboard connect on this card move on before it goes
     if (this.access) this.access.cardRemoving(el);
@@ -5196,6 +5196,8 @@ function sendToShiny(name, value) {
     this.cards.forEach(function (m) { names.push(m.name); });
     this.send('sideview_snapshot', {
       code: isNoCode(code) ? '' : code,
+      // the Data model view's text, from the same checks: a snapshot never asks for one
+      dm_code: this.pipeline.dmCode(this.joinDiag).code,
       pipeline: JSON.stringify(this.pipeline.steps),
       state: JSON.stringify(this.getState()),
       cards: names
@@ -6248,6 +6250,7 @@ function sendToShiny(name, value) {
       this.renderPipeline();
       this.renderJoinCheck();
       this.listHook('onJoinDiag', data.id, this.joinDiag[data.id]);
+      this.scheduleSnapshot();
       return;
     }
     ['by', 'unmatched_x', 'unmatched_y', 'type_issues', 'warnings', 'hints'].forEach(function (k) {
@@ -6262,6 +6265,7 @@ function sendToShiny(name, value) {
     this.renderPipeline();
     this.renderJoinCheck();
     this.listHook('onJoinDiag', data.id, data);
+    this.scheduleSnapshot();
   };
 
   // A toast for a risky join, once per set of keys.
