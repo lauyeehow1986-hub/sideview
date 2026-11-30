@@ -49,6 +49,7 @@ Suggests:
     withr,
     bslib,
     dbplyr,
+    dm,
     stringr,
     callr,
     chromote,

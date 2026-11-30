@@ -107,6 +107,12 @@ sideview_widget <- function(...,
   for (i in seq_along(dots_vals)) {
     val <- dots_vals[[i]]
     if (is.null(val)) next
+    # a dm is one card per table, named as the dm names them; its argument name is not used
+    if (sv_is_dm(val)) {
+      expr <- if (i <= length(dots_exprs)) sv_dm_expr(dots_exprs[[i]])
+      card_list <- c(card_list, sv_dm_cards(val, expr))
+      next
+    }
     
     nm <- names(dots_vals)[i]
     if (is.null(nm) || !nzchar(nm)) {
@@ -273,6 +279,8 @@ save_sideview <- function(widget,
   view <- sv_check_view(view)
   if (!is.null(code_style)) code_style <- match.arg(code_style, c("dplyr", "pharmaverse"))
   if (!inherits(widget, "htmlwidget")) {
+    # sideview_widget() would see only the name `widget`, so a dm becomes its cards here
+    if (sv_is_dm(widget)) widget <- sv_dm_cards(widget, sv_dm_expr(substitute(widget)))
     widget <- sideview_widget(widget, max_rows = max_rows, cdisc = cdisc, view = view,
                               code_style = code_style %||% "dplyr")
   } else if (!is.null(code_style)) {

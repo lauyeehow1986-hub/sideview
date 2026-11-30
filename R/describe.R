@@ -29,6 +29,7 @@ sv_describe <- function(x, ..., n_levels = 5) {
     vals <- vals[[1]]
     exprs <- as.list(names(vals) %||% character())
   }
+  sv_refuse_dm(vals)
   n_levels <- max(0L, as.integer(n_levels))
   con_env <- sv_lazy_env()
   on.exit(sv_lazy_close(con_env), add = TRUE)

@@ -119,8 +119,8 @@ sv_derived_wire <- function(d) {
 
 #' The card as the browser receives it
 #'
-#' Drops the R `source` (never serialised), adds labels, `lazy`, `codeRef` and the
-#' true row count. With `preview_rows` the data is cut to that many rows and
+#' Drops the R `source` (never serialised), adds labels, `lazy`, `codeRef`, `dmKeys`,
+#' `dataSource` and the true row count. With `preview_rows` the data is cut to that many rows and
 #' `remote = TRUE` is added.
 #' @noRd
 sv_card_payload <- function(card, preview_rows = NULL) {
@@ -138,6 +138,15 @@ sv_card_payload <- function(card, preview_rows = NULL) {
   if (!is.null(card$derived)) card$derived <- sv_derived_wire(card$derived)
   card$lazy <- if (isTRUE(card$is_lazy)) card$lazy_source else NULL
   card$codeRef <- card$code_ref
+  # a dm table's keys and the data source go under their wire names only (`dm` keeps its name)
+  if (!is.null(card$dm_keys)) {
+    card$dmKeys <- sv_dm_keys_wire(card$dm_keys)
+    card$dm_keys <- NULL
+  }
+  if (!is.null(card$data_source)) {
+    card$dataSource <- card$data_source
+    card$data_source <- NULL
+  }
   total <- card$dims[1]
   if (length(total) == 1L && !is.na(total)) {
     card$totalRows <- if (total == round(total) && abs(total) < .Machine$integer.max) as.integer(total) else total

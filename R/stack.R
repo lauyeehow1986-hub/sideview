@@ -333,6 +333,7 @@ sv_stack_dots <- function(dots, exprs) {
     refs <- unname(sv_escape_ident(names(dots)))
     exprs <- as.list(names(dots))
   }
+  sv_refuse_dm(dots)
   nms <- names(dots) %||% rep("", length(dots))
   if (is.null(refs)) refs <- vapply(exprs, function(e) paste(deparse(e, backtick = TRUE), collapse = " "), "")
   for (i in seq_along(dots)) {
