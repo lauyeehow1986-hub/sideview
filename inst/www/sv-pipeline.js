@@ -2027,14 +2027,21 @@
     }).join(', ') + ')';
     var calls = [head];
     var models = Array.from(byName.values());
+    // dm refuses a unique key on the very columns that already are the primary key, so a unique key
+    // on the primary key's columns (in any order) is written before the primary keys
+    function addUks(onPk) {
+      models.forEach(function (t) {
+        t.uks.forEach(function (uk) {
+          if (Boolean(t.pk && keySet(uk) === keySet(t.pk)) !== onPk) return;
+          calls.push('dm::dm_add_uk(' + ident(t.card.name) + ', ' + dmColumns(uk) + ')');
+        });
+      });
+    }
+    addUks(true);
     models.forEach(function (t) {
       if (t.pk) calls.push('dm::dm_add_pk(' + ident(t.card.name) + ', ' + dmColumns(t.pk) + ')');
     });
-    models.forEach(function (t) {
-      t.uks.forEach(function (uk) {
-        calls.push('dm::dm_add_uk(' + ident(t.card.name) + ', ' + dmColumns(uk) + ')');
-      });
-    });
+    addUks(false);
     fks.sort(function (x, y) {
       return byName.get(x.child).at - byName.get(y.child).at || byName.get(x.parent).at - byName.get(y.parent).at;
     });

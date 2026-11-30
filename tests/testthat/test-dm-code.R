@@ -663,3 +663,44 @@ test_that("a duckdb-backed dm round-trips with no notes", {
   res <- expect_round_trip(original)
   expect_length(res$notes, 0)
 })
+
+# ---- a unique key on the primary key's own columns -------------------------------------------------
+
+test_that("a declared unique key on the primary key's columns is written before the primary keys", {
+  res <- dm_js("
+    cards = [card('ae', ['aeid'], { dm_keys: keys(['aeid']) }),
+             card('p', ['id', 'code'], { dm_keys: keys(['id'], [['code'], ['id']]) })];")
+  expect_identical(res$code, dm_lines(
+    "dm::dm(ae, p)",
+    "dm::dm_add_uk(p, id)",
+    "dm::dm_add_pk(ae, aeid)",
+    "dm::dm_add_pk(p, id)",
+    "dm::dm_add_uk(p, code)"))
+  expect_length(res$notes, 0)
+})
+
+test_that("a unique key with the primary key's columns in another order is also written first", {
+  res <- dm_js("cards = [card('p', ['a', 'b'], { dm_keys: keys(['a', 'b'], [['b', 'a']]) })];")
+  expect_identical(res$code, dm_lines(
+    "dm::dm(p)",
+    "dm::dm_add_uk(p, c(b, a))",
+    "dm::dm_add_pk(p, c(a, b))"))
+})
+
+test_that("a dm with a unique key added before the primary key on the same column round-trips", {
+  skip_if_not_installed("dm")
+  p <- data.frame(id = 1:3); k <- data.frame(pid = 1:3)
+  original <- dm::dm_add_pk(dm::dm_add_uk(dm::dm(p = p, k = k), p, id), p, id)
+  original <- dm::dm_add_fk(original, k, pid, p)
+  expect_length(sv_dm_keyset(original)$uk, 1)
+  res <- expect_round_trip(original)
+  expect_length(res$notes, 0)
+})
+
+test_that("a dm with a unique key on the primary key's columns in another order round-trips", {
+  skip_if_not_installed("dm")
+  p <- data.frame(a = 1:3, b = 4:6)
+  original <- dm::dm_add_uk(dm::dm_add_pk(dm::dm(p = p), p, c(a, b)), p, c(b, a))
+  expect_length(sv_dm_keyset(original)$uk, 1)
+  expect_round_trip(original)
+})
