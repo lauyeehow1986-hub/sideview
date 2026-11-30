@@ -23,12 +23,14 @@ Other pending tasks:
 - [x] D3 compare: reserved or clashing column names are refused, and columns that cannot be compared are listed
       (branch `fix/compare-silent-loss`, 2026-11-30; see the Log).
 - [ ] CRAN update: CRAN has 0.3.0 (checked 2026-11-30), so the next release is 0.12.0. Release fixes done on
-      `fix/compare-silent-loss` (see the Log); not submitted.
+      `fix/compare-silent-loss` (see the Log); submitted, waiting for CRAN.
       - [x] CI green on the branch (PR #41, all jobs, including the 3 "lazy tests" jobs; 2026-11-30).
       - [x] win-builder: R-devel (r90926) and R 4.6.2 both `Status: OK` (2026-11-30).
       - [x] CI and win-builder environments and results added to `cran-comments.md`.
       - [x] Rebuild the committed `docs/` site (NEWS.md and README.md changed; 2026-11-30, dev-note pages scrubbed).
-      - [ ] The user's go-ahead to submit.
+      - [x] The user's go-ahead to submit. Submitted 2026-11-30 13:10 UTC (source 26022cc; see `CRAN-SUBMISSION`).
+      - [ ] The user clicks the confirmation link in CRAN's email.
+      - [ ] CRAN's reply. After acceptance: tag `v0.12.0`.
 - [ ] Manual-script gaps for B: checks 2 and 14-19 not walked one by one; High Contrast Night sky not confirmed.
 - [ ] Backlog for B: visible hint/toast when `C` starts a connect; a "dismiss suggestions" control.
 - [ ] Cleanup (only when the user asks): local branches already merged into `main` (`d/d2-stack`, `d2/plan`,
