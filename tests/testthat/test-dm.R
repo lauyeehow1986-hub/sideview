@@ -461,3 +461,21 @@ test_that("lazy cards still have the column names the foreign keys are checked a
   d <- dm::dm_add_fk(dm::dm_add_pk(d, p, id), k, pid, p)
   expect_identical(sv_suggest_mappings(d)$kind, "dm")
 })
+
+test_that("the auto-clean reply for an in-memory dm card reads the table from the dm", {
+  testthat::skip_if_not_installed("dm")
+  cards <- sv_dm_cards(sv_dm_fixture(), "my_dm")
+  disc <- sv_detect_discrepancies(c("male", "Female"), c("Male", "Female"))
+  shiny::testServer(sideview_server(cards), {
+    for (pipe in c(FALSE, TRUE)) {
+      session$setInputs(apply_auto_clean = list(discrepancy = disc, table = "ae",
+                                                col = "AESEV", pipe = pipe))
+      msgs <- Filter(function(m) m$type == "sideview_code_update", session$userData$custom_messages)
+      code <- msgs[[length(msgs)]]$message$code
+      expect_match(code, "dm::pull_tbl(my_dm, ae)", fixed = TRUE)
+      expect_false(grepl("`dm::", code, fixed = TRUE))
+      expect_false(grepl("collect", code, fixed = TRUE))
+      expect_parses(code)
+    }
+  })
+})

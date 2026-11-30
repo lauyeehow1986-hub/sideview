@@ -739,11 +739,13 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
       pipe <- isTRUE(evt$pipe)
 
       # A lazy (arrow / duckdb) table is named by its code_ref and the code ends in collect().
+      # A table pulled from a dm is named by its code_ref too.
       card <- card_store$get(tbl)
       lazy <- !is.null(card) && isTRUE(card$is_lazy)
-      # code_ref is the card's name unless the card is written as an expression (a duckdb tbl()).
-      is_code <- lazy && !identical(card$code_ref, tbl)
-      code <- sv_auto_clean_rules(payload, df_name = if (lazy) card$code_ref else tbl,
+      # code_ref is the card's name unless the card is written as an expression (a duckdb tbl(),
+      # or dm::pull_tbl()).
+      is_code <- (lazy || !is.null(card[["dm"]])) && !identical(card$code_ref, tbl)
+      code <- sv_auto_clean_rules(payload, df_name = if (is_code) card$code_ref else tbl,
                                   col = col, pipe = pipe, lazy = lazy, df_is_code = is_code)
       if (!is.null(code) && nzchar(code)) {
         dispatch_message("sideview_code_update", list(code = code, source = "auto_clean"))

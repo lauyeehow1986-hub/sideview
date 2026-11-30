@@ -482,12 +482,32 @@
 
   var LAZY_KINDS = { arrow: 1, duckdb: 1 };
 
+  function isPlainObject(x) {
+    return !!x && typeof x === 'object' && !Array.isArray(x);
+  }
+
+  function tableDm(dm) {
+    if (!isPlainObject(dm)) return null;
+    return { expr: typeof dm.expr === 'string' && dm.expr !== '' ? dm.expr : null };
+  }
+
+  function tableSource(source) {
+    if (!isPlainObject(source) || typeof source.id !== 'string' || source.id === '') {
+      return { id: 'memory', label: 'memory' };
+    }
+    return { id: source.id, label: typeof source.label === 'string' ? source.label : source.id };
+  }
+
   /**
    * Tell the pipeline which tables are lazy: `meta = { <name>: { lazy: 'arrow'|'duckdb'|null,
    * codeRef: string, kinds: { <column>: 'Date'|'date-time'|'numeric'|... } } }`. It decides how joins
    * are written and whether the code ends in collect(); `kinds` lets a date rule be checked.
    * `columns` (the card's column names in order) and `partial` (true when the rows are only a preview)
-   * are optional too.
+   * are optional too. So are the fields of the dm export: `dm` (`{ expr }`, the user's dm the card was
+   * pulled from; `expr` null when R has no expression for it) or null, `dmKeys` (the dm's keys for the
+   * table) or null, `source` (`{ id, label }`, where the data lives; memory when not given), `derived`
+   * (a card the canvas made), `tabular` (false for a gt / flextable / htmlwidget card) and `colNames`
+   * (every column of the card as imported, unaffected by renames).
    * It is not pipeline state (undo, saved workspaces): the cards carry it.
    */
   Pipeline.prototype.setTables = function (meta) {
@@ -504,6 +524,13 @@
         next[name].columns = m.columns.filter(function (c) { return typeof c === 'string'; });
       }
       next[name].partial = m.partial === true;
+      next[name].dm = tableDm(m.dm);
+      next[name].dmKeys = isPlainObject(m.dmKeys) ? clone(m.dmKeys) : null;
+      next[name].source = tableSource(m.source);
+      next[name].derived = m.derived === true;
+      next[name].tabular = m.tabular !== false;
+      next[name].colNames = Array.isArray(m.colNames)
+        ? m.colNames.filter(function (c) { return typeof c === 'string'; }) : [];
     });
     if (JSON.stringify(next) === JSON.stringify(this.tables)) return false;
     this.tables = next;
@@ -526,11 +553,14 @@
     return m && m.lazy ? m.lazy : null;
   };
 
-  /** The R expression that names a table: a lazy table's codeRef when it differs from its name. */
+  /**
+   * The R expression that names a table: the codeRef of a lazy table or of a table pulled from a dm,
+   * when it differs from the name.
+   */
   Pipeline.prototype.refFor = function (name) {
     if (this.deriveFor(name)) return ident(name);
     var m = this.tables[name];
-    if (m && m.lazy && m.codeRef && m.codeRef !== name) return m.codeRef;
+    if (m && (m.lazy || m.dm) && m.codeRef && m.codeRef !== name) return m.codeRef;
     return ident(name);
   };
 

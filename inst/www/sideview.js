@@ -3426,6 +3426,10 @@ function sendToShiny(name, value) {
     if (isLazyCard) cardEl.dataset.lazy = String(cardData.lazy);
     if (isTruncated) cardEl.dataset.truncated = 'true';
     if (cardData.codeRef) cardEl.dataset.codeRef = String(cardData.codeRef);
+    // a card from a dm: as the gadget's data-dm, data-dm-keys and data-source (JSON text)
+    if (cardData.dm) cardEl.dataset.dm = JSON.stringify(cardData.dm);
+    if (cardData.dmKeys) cardEl.dataset.dmKeys = JSON.stringify(cardData.dmKeys);
+    if (cardData.dataSource) cardEl.dataset.source = JSON.stringify(cardData.dataSource);
     cardEl.dataset.rowsBasis = isPreviewCard ? 'preview' : 'full';
     if ((isLazyCard || isTruncated) && shownRows != null) cardEl.dataset.previewRows = String(shownRows);
     header.innerHTML = [
@@ -3514,7 +3518,8 @@ function sendToShiny(name, value) {
       colLabels: cardData.col_labels || null,
       colInexact: cardData.col_inexact === undefined ? null : cardData.col_inexact,
       cdisc: cardData.cdisc || null,
-      derivedInputs: cardData.derived ? asArray(cardData.derived.inputs).map(String) : null
+      derivedInputs: cardData.derived ? asArray(cardData.derived.inputs).map(String) : null,
+      colNames: importedColNames(cardEl, cardEl._virtualTable)
     };
     this.cards.set(cardId, cardMeta);
     this.renderCdiscBadge(cardMeta);
@@ -3553,7 +3558,15 @@ function sendToShiny(name, value) {
         kinds: (vt && vt.colTypes) || {},
         // the card's column order, and whether its rows are only a preview the engine cannot check against R
         columns: self.cardColNames(c.name),
-        partial: !self.hasR() && d.rowsBasis === 'preview'
+        partial: !self.hasR() && d.rowsBasis === 'preview',
+        // for the dm: where the card came from, and what the export may take from it. Only a data
+        // frame (or lazy table) card has the engine's grid; gt, flextable and htmlwidget cards do not.
+        dm: parseJsonText(d.dm),
+        dmKeys: parseJsonText(d.dmKeys),
+        source: parseJsonText(d.source),
+        derived: d.derived === 'true',
+        tabular: !!vt,
+        colNames: c.colNames || []
       };
     });
     this.pipeline.setTables(meta);
@@ -3724,7 +3737,8 @@ function sendToShiny(name, value) {
         x: parseFloat(cardEl.style.left) || 0,
         y: parseFloat(cardEl.style.top) || 0,
         colLabels: parseJsonAttr(cardEl, 'data-col-labels'),
-        cdisc: parseJsonAttr(cardEl, 'data-cdisc')
+        cdisc: parseJsonAttr(cardEl, 'data-cdisc'),
+        colNames: importedColNames(cardEl, cardEl._virtualTable)
       };
       self.cards.set(cardId, cardMeta);
       self.renderCdiscBadge(cardMeta);
@@ -7050,9 +7064,25 @@ function sendToShiny(name, value) {
   // ---- CDISC tags -----------------------------------------------------------------
 
   function parseJsonAttr(el, attr) {
-    var raw = el.getAttribute ? el.getAttribute(attr) : null;
+    return parseJsonText(el.getAttribute ? el.getAttribute(attr) : null);
+  }
+
+  function parseJsonText(raw) {
     if (!raw) return null;
     try { return JSON.parse(raw); } catch (err) { return null; }
+  }
+
+  // Every column of a card as it was put on the canvas (a rename in the grid does not change it).
+  // A pre-rendered table with no rows has no column list in its grid: its header ports name them.
+  function importedColNames(cardEl, vt) {
+    if (vt && vt.sourceColNames && vt.sourceColNames.length) return vt.sourceColNames.slice();
+    var out = [];
+    cardEl.querySelectorAll('.sideview-col-port').forEach(function (port) {
+      if (port.dataset && port.dataset.colName !== undefined && out.indexOf(port.dataset.colName) < 0) {
+        out.push(port.dataset.colName);
+      }
+    });
+    return out;
   }
 
   // Tooltip of the domain badge (spec 7): "<label> · <standard> <class>", the evidence lines,

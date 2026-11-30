@@ -745,9 +745,9 @@ sv_code_group_summarize <- function(df_name = NULL, group_cols, summary_exprs, p
 #'   expression such as \code{dplyr::tbl(con, "visits")} when \code{df_is_code} is TRUE. The matching of values is done in R on
 #'   the values compared, so the generated code uses no \code{trimws()} or \code{tolower()}.
 #' @param df_is_code Logical; TRUE when \code{df_name} is R code (such as
-#'   \code{dplyr::tbl(con, "visits")}) to use as written. FALSE (the default) treats it as a
-#'   table name and backtick-quotes it when it is not syntactic, as in \code{visits (2020)}.
-#'   Only used when \code{lazy} is TRUE.
+#'   \code{dplyr::tbl(con, "visits")} or \code{dm::pull_tbl(my_dm, ae)}) to use as written.
+#'   FALSE (the default) treats it as a table name and backtick-quotes it when it is not
+#'   syntactic, as in \code{visits (2020)}.
 #'
 #' @return A character string of tidyverse code, or \code{NULL} if no discrepancies require cleaning.
 #' @export
@@ -859,7 +859,7 @@ sv_auto_clean_rules <- function(discrepancy_result, df_name = "df", col = "statu
     stringsAsFactors = FALSE
   )
 
-  if (!isTRUE(lazy)) {
+  if (!isTRUE(lazy) && !isTRUE(df_is_code)) {
     return(sv_code_recode(
       df_name = df_name,
       col = target_col,
@@ -870,8 +870,8 @@ sv_auto_clean_rules <- function(discrepancy_result, df_name = "df", col = "statu
     ))
   }
 
-  # A lazy table: the same recode, then the one collect() that ends a lazy pipeline.
-  # df_name may be an expression (dplyr::tbl(con, "t")), which must not be backtick-quoted.
+  # df_name may be an expression (dplyr::tbl(con, "t"), dm::pull_tbl(my_dm, ae)), which must not be
+  # backtick-quoted. A lazy table then ends in the one collect() of a lazy pipeline.
   mutate_call <- sv_code_recode(
     df_name = NULL,
     col = target_col,
@@ -879,18 +879,20 @@ sv_auto_clean_rules <- function(discrepancy_result, df_name = "df", col = "statu
     default = target_default,
     method = "case_when",
     pipe = FALSE,
-    lazy = TRUE
+    lazy = isTRUE(lazy)
   )
   if (is.null(df_name) || !nzchar(df_name)) {
-    return(sprintf("%s %%>%% dplyr::collect()", mutate_call))
+    return(if (isTRUE(lazy)) sprintf("%s %%>%% dplyr::collect()", mutate_call) else mutate_call)
   }
   ref <- if (isTRUE(df_is_code)) df_name else sv_escape_ident(df_name)
-  if (pipe) {
-    sprintf("%s %%>%% %s %%>%% dplyr::collect()", ref, mutate_call)
+  code <- if (pipe) {
+    sprintf("%s %%>%% %s", ref, mutate_call)
   } else {
     open <- "dplyr::mutate("
-    sprintf("dplyr::collect(%s%s, %s)", open, ref, substring(mutate_call, nchar(open) + 1L))
+    sprintf("%s%s, %s", open, ref, substring(mutate_call, nchar(open) + 1L))
   }
+  if (!isTRUE(lazy)) return(code)
+  if (pipe) sprintf("%s %%>%% dplyr::collect()", code) else sprintf("dplyr::collect(%s)", code)
 }
 
 #' @rdname sv_auto_clean_rules
