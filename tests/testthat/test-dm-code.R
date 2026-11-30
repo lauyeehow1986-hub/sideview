@@ -273,6 +273,16 @@ test_that("a preview on either side leaves the parent unknown", {
   }
 })
 
+test_that("a check that R answered from preview rows leaves the parent unknown", {
+  for (side in c("ae", "dm")) {
+    out <- ae_dm(sprintf("Object.assign(uniq(1, 0), { preview_tables: ['%s'] })", side))
+    note <- sprintf("%s is a preview here, so the parent side is unknown", side)
+    expect_identical(out$notes, note)
+    expect_identical(out$code, paste0("# ", note, "
+dm::dm(ae, dm)"))
+  }
+})
+
 test_that("a key that is not a column of the table itself gives no foreign key", {
   out <- dm_js("
     cards = [card('ae', ['USUBJID']), card('dm', ['USUBJID'])];

@@ -1990,11 +1990,15 @@
         return new Set(by.map(function (p) { return p[side]; })).size < by.length;
       });
       if (twice) return noKey('the join uses a column twice');
-      // a check made on a preview cannot show that a side has one row per key
-      var preview = [a, b].filter(function (n) { return byName.get(n).card.partial; })[0];
-      if (preview !== undefined) return note(preview + ' is a preview here, so the parent side is unknown');
       var sig = Pipeline.prototype.joinSig(s);
       var chk = Object.prototype.hasOwnProperty.call(checks, sig) ? checks[sig] : null;
+      // a check made on a preview cannot show that a side has one row per key: the card says it is
+      // one, or the reply does (preview_tables: the tables R answered from their preview rows)
+      var fromPreview = (chk && chk.preview_tables) || [];
+      var preview = [a, b].filter(function (n) {
+        return byName.get(n).card.partial || fromPreview.indexOf(n) >= 0;
+      })[0];
+      if (preview !== undefined) return note(preview + ' is a preview here, so the parent side is unknown');
       if (!chk) return noKey('the join has not been checked');
       if (chk.error) return noKey('the join check failed');
       // the check's x is the step's table, y its right table; with both unique the right one is the parent

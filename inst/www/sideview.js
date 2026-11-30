@@ -3594,9 +3594,10 @@ function sendToShiny(name, value) {
         lazy: d.lazy || null, codeRef: d.codeRef || null,
         // R class names; setTables maps them to kinds (Date, date-time, numeric, ...) for the date-rule check
         kinds: (vt && vt.colTypes) || {},
-        // the card's column order, and whether its rows are only a preview the engine cannot check against R
+        // the card's column order, and whether its rows are only a preview: a lazy card in a widget, or one R
+        // can only answer from its preview (no duckdb, or a lost link: markCardPreview() syncs again)
         columns: self.cardColNames(c.name),
-        partial: !self.hasR() && d.rowsBasis === 'preview',
+        partial: d.rowsBasis === 'preview',
         // for the dm: where the card came from, and what the export may take from it. Only a data
         // frame (or lazy table) card has the engine's grid; gt, flextable and htmlwidget cards do not.
         dm: parseJsonText(d.dm),
@@ -3809,6 +3810,8 @@ function sendToShiny(name, value) {
       vt.remote.total = shown;
       vt.resetRemote();
     }
+    // The data model takes no key from a check on this card, also from one made before the link was lost.
+    this.syncTableMeta();
     // Checks still waiting on the whole table are answered from the preview, and say so.
     this.renderPipeline();
     this.renderJoinCheck();

@@ -523,3 +523,114 @@ test_that("a saved widget shows the Data model view with Copy and no Insert", {
   expect_identical(c(v$copy, v$insert), c(TRUE, FALSE))
   expect_identical(attr(b, "sv_errors")(), character())
 })
+
+# ---- the Data model view and preview-only cards ---------------------------------------------------
+
+# Three duckdb tables of one dm, with a declared key on `site`. `subj_ids` is subj's key column: its first
+# 50 rows (the preview) can be unique when the whole column is not.
+sv_dm_lazy_expr <- function(subj_ids, extra = "") {
+  paste0(
+    "{ ", extra, "con <<- DBI::dbConnect(duckdb::duckdb()); ",
+    "DBI::dbWriteTable(con, 'ae', data.frame(USUBJID = rep(1:10, each = 2), AESEQ = 1:20)); ",
+    "DBI::dbWriteTable(con, 'subj', data.frame(USUBJID = ", subj_ids, ", AGE = 30L)); ",
+    "DBI::dbWriteTable(con, 'site', data.frame(SITEID = 1:3)); ",
+    "d <- dm::dm(ae = dplyr::tbl(con, 'ae'), subj = dplyr::tbl(con, 'subj'), site = dplyr::tbl(con, 'site'));",
+    "d <- dm::dm_add_pk(d, site, SITEID); ",
+    "app <- sideview::sideview(d, run = FALSE); server <- app$serverFuncSource(); ",
+    # the test can close the connection from the browser
+    "app$serverFuncSource <- function() function(input, output, session) { server(input, output, session); ",
+    "shiny::observeEvent(input$kill_con, DBI::dbDisconnect(con, shutdown = TRUE)) }; app }")
+}
+
+sv_dm_basis <- function(b, card) {
+  sv_js(b, sprintf("document.querySelector('.sideview-card[data-card-name=\"%s\"]').dataset.rowsBasis", card))
+}
+
+sv_dm_kill_con <- function(b) {
+  sv_js(b, "Shiny.setInputValue('kill_con', 1, { priority: 'event' }); true")
+  Sys.sleep(1)
+}
+
+sv_dm_skip_lazy <- function() {
+  skip_if_no_browser()
+  for (pkg in c("dm", "duckdb", "dbplyr")) testthat::skip_if_not_installed(pkg)
+}
+
+test_that("a link lost after the join check takes its foreign key out of the Data model view", {
+  sv_dm_skip_lazy()
+  b <- sv_dm_open_app(sv_dm_lazy_expr("1:60"))
+  expect_identical(sv_dm_basis(b, "subj"), "full")
+  sv_dm_draw(b, "ae", "USUBJID", "subj", "USUBJID")
+  sv_dm_open_view(b)
+  sv_dm_wait_code(b, "dm::dm_add_fk(ae, USUBJID, subj)")
+  sv_dm_kill_con(b)
+  # the next request for subj finds the lost link (the drawer is closed so that the card can be clicked)
+  sv_stk_click(b, "[data-action=\"toggle-drawer\"]")
+  expect_true(sv_wait_js(b, "(() => { const d = document.querySelector('.sideview-drawer');
+    return d.classList.contains('collapsed') && d.getAnimations().length === 0; })()", timeout = 30))
+  Sys.sleep(0.4)
+  sv_stk_click(b, ".sideview-card[data-card-name=\"subj\"] [data-action=\"sort-col\"][data-col-name=\"AGE\"]")
+  expect_true(sv_wait_js(b, "document.querySelector('.sideview-card[data-card-name=\"subj\"]').dataset.rowsBasis === 'preview'", timeout = 20))
+  sv_stk_click(b, "[data-action=\"toggle-drawer\"]")
+  note <- "subj is a preview here, so the parent side is unknown"
+  sv_dm_wait_code(b, paste0("# ", note))
+  v <- sv_dm_view(b)
+  expect_false(grepl("dm_add_fk(ae", v$code, fixed = TRUE))
+  expect_false(grepl("dm_add_pk(subj", v$code, fixed = TRUE))
+  expect_match(v$code, "dm::dm_add_pk(site, SITEID)", fixed = TRUE)
+  expect_true(sv_js(b, paste0(sv_dm_eng, ".pipeline.tables.subj.partial")))
+  expect_identical(attr(b, "sv_errors")(), character())
+})
+
+test_that("a join check that finds the lost link writes no foreign key from the preview", {
+  sv_dm_skip_lazy()
+  # subj repeats a key only after the 50 preview rows, so the preview looks like a parent
+  b <- sv_dm_open_app(sv_dm_lazy_expr("c(1:55, 1:5)"))
+  expect_identical(c(sv_dm_basis(b, "ae"), sv_dm_basis(b, "subj")), c("full", "full"))
+  sv_dm_kill_con(b)
+  sv_dm_draw(b, "ae", "USUBJID", "subj", "USUBJID")
+  sv_dm_open_view(b)
+  sv_dm_wait_code(b, "is a preview here, so the parent side is unknown")
+  expect_identical(c(sv_dm_basis(b, "ae"), sv_dm_basis(b, "subj")), c("preview", "preview"))
+  v <- sv_dm_view(b)
+  expect_false(grepl("dm_add_fk(ae", v$code, fixed = TRUE))
+  expect_false(grepl("dm_add_pk(subj", v$code, fixed = TRUE))
+  expect_match(v$code, "dm::dm_add_pk(site, SITEID)", fixed = TRUE)
+  expect_match(v$code, "# ae is a preview here, so the parent side is unknown", fixed = TRUE)
+  expect_identical(attr(b, "sv_errors")(), character())
+})
+
+test_that("a lazy card that starts on its preview gives no foreign key in the gadget", {
+  sv_dm_skip_lazy()
+  b <- sv_dm_open_app(sv_dm_lazy_expr("c(1:55, 1:5)", extra = "options(sideview.use_duckdb = FALSE); "))
+  expect_identical(sv_dm_basis(b, "subj"), "preview")
+  sv_dm_draw(b, "ae", "USUBJID", "subj", "USUBJID")
+  sv_dm_open_view(b)
+  sv_dm_wait_code(b, "is a preview here, so the parent side is unknown")
+  v <- sv_dm_view(b)
+  expect_false(grepl("dm_add_fk(ae", v$code, fixed = TRUE))
+  expect_false(grepl("dm_add_pk(subj", v$code, fixed = TRUE))
+  expect_match(v$code, "dm::dm_add_pk(site, SITEID)", fixed = TRUE)
+  expect_identical(attr(b, "sv_errors")(), character())
+})
+
+# A module card is sent with every row R holds, so only the check's reply can say it was made on a preview.
+test_that("module: a check answered from preview rows writes no foreign key", {
+  sv_dm_skip_lazy()
+  b <- sv_dm_open_app(paste0(
+    "{ options(sideview.use_duckdb = FALSE); con <<- DBI::dbConnect(duckdb::duckdb()); ",
+    "DBI::dbWriteTable(con, 'ae', data.frame(USUBJID = rep(1:10, each = 2), AESEQ = 1:20)); ",
+    "DBI::dbWriteTable(con, 'subj', data.frame(USUBJID = c(1:55, 1:5), AGE = 30L)); ",
+    "shiny::shinyApp(shiny::fluidPage(sideview::sideviewUI('m', height = '780px')), function(input, output, session) ",
+    "sideview::sideviewServer('m', cards = list(ae = dplyr::tbl(con, 'ae'), subj = dplyr::tbl(con, 'subj')))) }"),
+    width = 1400, height = 950, module = TRUE)
+  expect_true(sv_wait_js(b, "document.querySelectorAll('.sideview-card').length === 2", timeout = 60))
+  sv_dm_draw(b, "ae", "USUBJID", "subj", "USUBJID")
+  sv_dm_open_view(b)
+  sv_dm_wait_code(b, "is a preview here, so the parent side is unknown")
+  v <- sv_dm_view(b)
+  expect_false(grepl("dm_add_fk(ae", v$code, fixed = TRUE))
+  expect_false(grepl("dm_add_pk(subj", v$code, fixed = TRUE))
+  expect_match(v$code, "# ae is a preview here, so the parent side is unknown", fixed = TRUE)
+  expect_identical(attr(b, "sv_errors")(), character())
+})

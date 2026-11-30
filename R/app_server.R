@@ -332,6 +332,15 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
       )
     }
     if (is.null(result$error)) {
+      # R-only: the lazy tables this check read from their preview rows only (no duckdb, or a lost
+      # link). The data model takes no key from such a check, even on a canvas that shows the card
+      # as whole (a module's). as.list so a single name stays a JSON array.
+      preview <- c(req$left, req$right)[vapply(list(cx, cy), function(cd) {
+        isTRUE(cd$is_lazy) && !card_full(cd)
+      }, NA)]
+      if (length(preview)) result$preview_tables <- as.list(unique(preview))
+    }
+    if (is.null(result$error)) {
       # R-only: the browser shows a notice when derive_vars_merged() cannot run here
       result$admiral_installed <- requireNamespace("admiral", quietly = TRUE) &&
         utils::packageVersion("admiral") >= "1.1.0"
