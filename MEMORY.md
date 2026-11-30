@@ -25,8 +25,8 @@ Other pending tasks:
 - [ ] CRAN update: CRAN has 0.3.0 (checked 2026-11-30), so the next release is 0.12.0. Release fixes done on
       `fix/compare-silent-loss` (see the Log); not submitted.
       - [x] CI green on the branch (PR #41, all jobs, including the 3 "lazy tests" jobs; 2026-11-30).
-      - [ ] win-builder (R-devel and R-release); it uploads the package and emails the maintainer, so ask first.
-      - [ ] Add the CI and win-builder environments and results to `cran-comments.md` once they have run.
+      - [x] win-builder: R-devel (r90926) and R 4.6.2 both `Status: OK` (2026-11-30).
+      - [x] CI and win-builder environments and results added to `cran-comments.md`.
       - [x] Rebuild the committed `docs/` site (NEWS.md and README.md changed; 2026-11-30, dev-note pages scrubbed).
       - [ ] The user's go-ahead to submit.
 - [ ] Manual-script gaps for B: checks 2 and 14-19 not walked one by one; High Contrast Night sky not confirmed.
