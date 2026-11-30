@@ -498,7 +498,7 @@ test_that("list view headings are in order", {
   sv_js(b, paste0(sv_eng, ".setView('list'); true"))
   tree <- sv_ax_tree(b)
   h2 <- tree[tree$role == "heading" & !tree$ignored & tree$level %in% 2L, "name"]
-  expect_equal(h2, c("Summary", "Tables", "Join", "Merge SUPP", "Transform", "Pipeline", "Code", "Copilot"))
+  expect_equal(h2, c("Summary", "Tables", "Join", "Merge SUPP", "Transform", "Pipeline", "Code", "Data model", "Copilot"))
   r <- sv_js(b, "(() => { const l = document.querySelector('.sideview-listview');
     return { tag: l.tagName, role: l.getAttribute('role'), label: l.getAttribute('aria-label'),
              skips: [...l.querySelectorAll('a.sideview-skip')].map(a => a.textContent + '|' + a.getAttribute('href')),

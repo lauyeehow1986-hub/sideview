@@ -803,6 +803,7 @@ function sendToShiny(name, value) {
     this.ruleDraft = null;
     // the join step whose Columns picker is open (one at a time, never beside the rule row)
     this.colsOpen = null;
+    this.dmOpen = false;  // the drawer's Data model view
     // the starting style of the generated code: option (widget), data attribute (gadget), else dplyr;
     // a loaded state's own style wins over it (see applyState)
     this.initialStyle = this.options.codeStyle ||
@@ -2747,6 +2748,18 @@ function sendToShiny(name, value) {
               self.showToast('Code copied to clipboard! (Click Clear to reset)', 'info', null, { silent: true });
             }
           });
+        }
+      } else if (action === 'show-data-model') {
+        self.toggleDataModel(btn);
+      } else if (action === 'copy-dm') {
+        self.copyDataModel(btn);
+      } else if (action === 'insert-dm') {
+        var model = self.dataModel();
+        if (model.pending || !model.code) return;
+        // like Insert Script, but nothing is cleared: it is not the pipeline's code that was inserted
+        if (self.sendToR('inject_script', { code: model.code }, 'Insert Script')) {
+          self.announce('Code inserted.');
+          self.showToast('Code inserted into script!', 'success', null, { silent: true });
         }
       } else if (action === 'pipeline-undo') {
         self.undoPipeline();
@@ -5453,6 +5466,8 @@ function sendToShiny(name, value) {
         '<option value="%&gt;%">%&gt;%</option><option value="|&gt;">|&gt;</option></select></label>',
         '<label class="sideview-code-choice">Code <select class="sideview-code-select" aria-label="Code style">',
         '<option value="dplyr">dplyr</option><option value="pharmaverse">pharmaverse</option></select></label>',
+        '<button type="button" class="sideview-btn sideview-dm-toggle" data-action="show-data-model" aria-expanded="false">' +
+        'Data model (dm package)</button>',
         '<span class="sideview-step-count" aria-live="polite"></span>'
       ].join('');
       var list = document.createElement('ol');
@@ -5460,6 +5475,10 @@ function sendToShiny(name, value) {
       list.setAttribute('aria-label', 'Pipeline steps');
       pp.insertBefore(list, pp.firstChild);
       pp.insertBefore(bar, list);
+      var dmPanel = document.createElement('div');
+      dmPanel.className = 'sideview-dm-panel';
+      dmPanel.hidden = true;
+      pp.insertBefore(dmPanel, list);
     }
   };
 
@@ -6021,6 +6040,109 @@ function sendToShiny(name, value) {
       btn.classList.toggle('has-code', n > 0);
       btn.setAttribute('aria-label', n ? 'Drawer (' + n + ' pipeline step' + (n === 1 ? '' : 's') + ')' : 'Drawer');
     }
+    this.renderDataModel();
+  };
+
+  // ---- the Data model view (dm package) ----------------------------------------
+  // The drawer's panel and the list view's section show what pipeline.dmCode() writes. It never
+  // changes the pipeline or generatedCode. Table and column names are written with textContent only.
+
+  /** {pending, code, notes}: pending until every join the model reads has its key check. */
+  SideviewEngine.prototype.dataModel = function () {
+    var self = this;
+    var pending = false;
+    this.pipeline.dmJoins().forEach(function (s) { if (!self.joinDiagFor(s)) pending = true; });
+    var m = this.pipeline.dmCode(this.joinDiag);
+    return { pending: pending, code: m.code, notes: m.notes };
+  };
+
+  // Insert only where the pipeline's own Insert Script exists and R can act on it:
+  // not in a module (an untrusted client) and not in a widget.
+  SideviewEngine.prototype.canInsertCode = function () {
+    return this.options.mode !== 'embedded' && typeof this.options.ns !== 'string' &&
+      !!this.container.querySelector('.sideview-drawer-actions [data-action="inject-script"]');
+  };
+
+  SideviewEngine.prototype.toggleDataModel = function (btn) {
+    var panel = this.container.querySelector('.sideview-dm-panel');
+    if (!panel) return;
+    this.dmOpen = !this.dmOpen;
+    panel.hidden = !this.dmOpen;
+    if (btn) btn.setAttribute('aria-expanded', this.dmOpen ? 'true' : 'false');
+    this.renderDataModel();
+  };
+
+  /** Bring the open panel and the list view's section up to date. */
+  SideviewEngine.prototype.renderDataModel = function () {
+    var panel = this.dmOpen ? this.container.querySelector('.sideview-dm-panel') : null;
+    var section = this.listView ? this.listView.bodyFor('datamodel') : null;
+    if (!panel && !section) return;
+    var model = this.dataModel();
+    if (panel) this.fillDataModel(panel, model);
+    if (section) this.fillDataModel(section, model);
+  };
+
+  // Built once per host, then updated in place, so focus and the Copy label stay.
+  SideviewEngine.prototype.fillDataModel = function (host, model) {
+    function make(parent, tag, cls) {
+      var node = document.createElement(tag);
+      node.className = cls;
+      parent.appendChild(node);
+      return node;
+    }
+    function setText(node, text) { if (node.textContent !== text) node.textContent = text; }
+    var view = host.querySelector('.sideview-dm-view');
+    if (!view) {
+      view = make(host, 'div', 'sideview-dm-view');
+      make(view, 'p', 'sideview-dm-status').setAttribute('role', 'status');
+      make(view, 'ul', 'sideview-dm-notes');
+      make(make(view, 'pre', 'sideview-code-block sideview-dm-pre'), 'code', 'sideview-dm-code');
+      var actions = make(view, 'div', 'sideview-dm-actions');
+      // the drawer has a Copy and an Insert Script of its own: the names say what these two take
+      var buttons = [['copy-dm', 'Copy', 'sideview-btn', 'Copy data model code']];
+      if (this.canInsertCode()) {
+        buttons.push(['insert-dm', 'Insert Script', 'sideview-btn sideview-btn-primary', 'Insert Script: data model code']);
+      }
+      buttons.forEach(function (b) {
+        var button = make(actions, 'button', b[2]);
+        button.type = 'button';
+        button.setAttribute('data-action', b[0]);
+        button.textContent = b[1];
+        button.setAttribute('aria-label', b[3]);
+      });
+    }
+    var ready = !model.pending && model.code !== '';
+    var status = view.querySelector('.sideview-dm-status');
+    setText(status, model.pending ? 'Checking joins...' : (!ready && !model.notes.length ? 'No tables to write.' : ''));
+    status.hidden = !status.textContent;
+    // with code, the notes are comment lines in it already; without, they say why there is none
+    var notes = view.querySelector('.sideview-dm-notes');
+    var shown = !model.pending && !ready ? model.notes : [];
+    while (notes.firstChild) notes.removeChild(notes.firstChild);
+    shown.forEach(function (text) {
+      var li = document.createElement('li');
+      li.textContent = text;
+      notes.appendChild(li);
+    });
+    notes.hidden = !shown.length;
+    setText(view.querySelector('.sideview-dm-code'), ready ? model.code : '');
+    view.querySelector('.sideview-dm-pre').hidden = !ready;
+    view.querySelectorAll('.sideview-dm-actions button').forEach(function (b) { b.disabled = !ready; });
+  };
+
+  SideviewEngine.prototype.copyDataModel = function (btn) {
+    var self = this;
+    var model = this.dataModel();
+    if (model.pending || !model.code) return;
+    copyText(model.code, btn.parentNode).then(function (copied) {
+      if (!copied) {
+        self.showToast('Copy failed. Select the code and press Ctrl+C.', 'error');
+        return;
+      }
+      self.announce('Code copied.');
+      btn.textContent = 'Copied!';
+      setTimeout(function () { btn.textContent = 'Copy'; }, 1500);
+    });
   };
 
   // Tables and columns currently on the canvas, for the builder selects.
@@ -7868,7 +7990,9 @@ function sendToShiny(name, value) {
     });
     put(this.paneNode('pipeline'), lv.bodyFor('pipeline'));
     // the code area and its buttons leave the drawer too
-    put(this.container.querySelector('.sideview-code-block'), lv.bodyFor('code'));
+    // by its code element: the Data model view's block has the same class and comes first
+    var codeText = this.container.querySelector('.sideview-code-text');
+    put(codeText && codeText.closest('.sideview-code-block'), lv.bodyFor('code'));
     put(this.container.querySelector('.sideview-drawer-actions'), lv.bodyFor('code'));
     if (lv.bodyFor('copilot')) put(this.paneNode('chat'), lv.bodyFor('copilot'));
     if (drawer) drawer.hidden = true;

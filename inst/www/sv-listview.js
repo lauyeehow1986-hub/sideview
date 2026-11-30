@@ -4,7 +4,7 @@
  * A normal-flow, scrolling column that stands in for the canvas for keyboard and screen-reader use.
  * The engine (sideview.js) creates it the first time the list view is shown (engine.setView('list'))
  * and calls its result hooks from the reply handlers. This file builds the shell: the Summary and the
- * h2 sections in order (Summary, Tables, Join, Merge SUPP, Transform, Pipeline, Code, Copilot).
+ * h2 sections in order (Summary, Tables, Join, Merge SUPP, Transform, Pipeline, Code, Data model, Copilot).
  * The section bodies are filled through the same render()/renderTable() entry points (Tables, Join, Merge SUPP,
  * Transform, Pipeline and Code each have their own render and result hooks below).
  *
@@ -23,6 +23,7 @@
     { key: 'transform', title: 'Transform' },
     { key: 'pipeline', title: 'Pipeline' },
     { key: 'code', title: 'Code' },
+    { key: 'datamodel', title: 'Data model' },
     { key: 'copilot', title: 'Copilot', needsLlm: true }
   ];
 
@@ -181,6 +182,7 @@
     if (sw) sw.setAttribute('aria-checked', this.engine.shortcutsOn() ? 'true' : 'false');
     var self = this;
     this.tables.forEach(function (st) { self.refreshTable(st); });
+    this.engine.renderDataModel();
   };
 
   ListView.prototype.buildSummary = function (body) {

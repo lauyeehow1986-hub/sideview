@@ -259,3 +259,267 @@ test_that("the widget draws a dm's keys on open and lists them in the list view"
     b$close()
   }
 })
+
+# ---- the Data model view -------------------------------------------------------------------------
+
+sv_dm_panel <- ".sideview-dm-panel"
+sv_dm_section <- "[data-sv-lv-body=\"datamodel\"]"
+
+# What one view (the drawer's panel, or the list view's section) shows.
+sv_dm_view <- function(b, host = sv_dm_panel) {
+  sv_js(b, sprintf("(() => { const h = document.querySelector('%s');
+    const q = s => h && h.querySelector(s);
+    const shown = x => !!x && !x.hidden && x.getClientRects().length > 0;
+    const code = q('code.sideview-dm-code'), status = q('.sideview-dm-status'), notes = q('.sideview-dm-notes');
+    const copy = q('[data-action=\"copy-dm\"]'), ins = q('[data-action=\"insert-dm\"]');
+    return { shown: shown(h),
+      code: shown(code) ? code.textContent : '',
+      status: shown(status) ? status.textContent : '',
+      notes: shown(notes) ? [...notes.querySelectorAll('li')].map(li => li.textContent).join(' | ') : '',
+      copy: !!copy, copyOff: !!copy && copy.disabled, insert: !!ins, insertOff: !!ins && ins.disabled }; })()", host))
+}
+
+sv_dm_wait_code <- function(b, text, host = sv_dm_panel) {
+  testthat::expect_true(sv_wait_js(b, sprintf(
+    "(() => { const c = document.querySelector('%s code.sideview-dm-code'); return !!c && c.textContent.includes(%s); })()",
+    host, as.character(jsonlite::toJSON(text, auto_unbox = TRUE))), timeout = 60), info = text)
+}
+
+# Open the drawer and then the Data model view, both with real clicks.
+sv_dm_open_view <- function(b) {
+  sv_stk_click(b, "[data-action=\"toggle-drawer\"]")
+  testthat::expect_true(sv_wait_js(b, "(() => { const d = document.querySelector('.sideview-drawer');
+    return !d.classList.contains('collapsed') && getComputedStyle(d).opacity === '1' && d.getAnimations().length === 0; })()", timeout = 30))
+  sv_stk_click(b, ".sideview-drawer [data-action=\"show-data-model\"]")
+}
+
+# writeText() is refused, so copyText() selects the text and copies it: record what a copy would take.
+sv_dm_stub_clipboard <- function(b) {
+  sv_js(b, "(() => { window._svCopied = [];
+    navigator.clipboard.writeText = () => Promise.reject(new Error('blocked'));
+    document.addEventListener('copy', () => { const a = document.activeElement;
+      window._svCopied.push(a && a.value !== undefined ? a.value.slice(a.selectionStart, a.selectionEnd) : String(window.getSelection())); });
+    return true; })()")
+}
+
+sv_dm_record_sends <- function(b) {
+  sv_js(b, paste0("(() => { const e = ", sv_dm_eng, "; window._svSent = []; const o = e.send;
+    e.send = function (n, v) { window._svSent.push([n, v]); return n === 'inject_script' ? true : o.apply(this, arguments); }; return true; })()"))
+}
+
+# Draw a join by hand: a real click on each of the two column ports.
+sv_dm_draw <- function(b, from, from_col, to, to_col) {
+  port <- function(t, c) sprintf(".sideview-card[data-card-name=\"%s\"] .sideview-col-port[data-col-name=\"%s\"]", t, c)
+  sv_stk_click(b, port(from, from_col))
+  Sys.sleep(0.2)
+  sv_stk_click(b, port(to, to_col))
+  testthat::expect_true(sv_wait_js(b, paste0(sv_dm_eng, ".pipeline.steps.length === 1"), timeout = 10))
+}
+
+sv_dm_open_app <- function(expr, width = 1600, height = 950, module = FALSE, env = parent.frame()) {
+  app <- sv_start_app(expr)
+  withr::defer(try(app$proc$kill(), silent = TRUE), envir = env)
+  b <- if (module) {
+    sv_open_page(app$url, width, height,
+                 wait_for = "document.querySelectorAll('.sideview-card .sideview-col-port').length > 0")
+  } else sv_open_page(app$url, width, height)
+  withr::defer(try(b$close(), silent = TRUE), envir = env)
+  testthat::expect_true(attr(b, "sv_ready"))
+  Sys.sleep(1)  # the first layout and fit
+  b
+}
+
+sv_dm_two_frames <- paste0(
+  "local({ a <- data.frame(id = 1:4, b_id = c(1L, 1L, 2L, 2L)); ",
+  "b <- data.frame(b_id = 1:2, label = c('x', 'y')); sideview(a, b, run = FALSE) })")
+
+test_that("the Data model view writes the dm of the untouched fixture, and Copy and Insert use that text", {
+  skip_if_no_browser()
+  testthat::skip_if_not_installed("dm")
+  b <- sv_dm_open_app(sv_dm_app_expr())
+  expect_false(sv_dm_view(b)$shown)
+  expect_identical(sv_js(b, "document.querySelector('.sideview-drawer [data-action=\"show-data-model\"]').textContent"),
+                   "Data model (dm package)")
+  # beside the Code select, in the pipeline bar
+  expect_true(sv_js(b, "document.querySelector('.sideview-code-choice').nextElementSibling.dataset.action === 'show-data-model'"))
+  code_before <- sv_js(b, paste0(sv_dm_eng, ".generatedCode"))
+
+  sv_dm_open_view(b)
+  sv_dm_wait_code(b, "dm::dm_add_fk(ae, c(STUDYID, USUBJID), dm)")
+  v <- sv_dm_view(b)
+  expect_true(v$shown)
+  expect_match(v$code, "dm::dm_add_fk(queries, raised_by, staff)", fixed = TRUE)
+  expect_match(v$code, "dm::dm_add_fk(queries, closed_by, staff)", fixed = TRUE)
+  expect_identical(v$status, "")
+  expect_false(grepl("Checking joins...", sv_js(b, "document.querySelector('.sideview-dm-panel').textContent"), fixed = TRUE))
+  expect_identical(v$code, sv_js(b, paste0(sv_dm_eng, ".dataModel().code")))
+  expect_identical(c(v$copy, v$copyOff, v$insert, v$insertOff), c(TRUE, FALSE, TRUE, FALSE))
+  # the drawer has its own Copy and Insert Script below: these two are named for what they take
+  expect_identical(unlist(sv_js(b, "[...document.querySelectorAll('.sideview-dm-panel .sideview-dm-actions button')].map(x => x.getAttribute('aria-label'))")),
+                   c("Copy data model code", "Insert Script: data model code"))
+  expect_identical(sv_js(b, "document.querySelector('[data-action=\"show-data-model\"]').getAttribute('aria-expanded')"), "true")
+  # the pipeline's own code is untouched
+  expect_identical(sv_js(b, paste0(sv_dm_eng, ".generatedCode")), code_before)
+  expect_false(grepl("dm::", sv_js(b, "document.querySelector('.sideview-code-text').textContent"), fixed = TRUE))
+
+  # Copy puts exactly that text on the clipboard, and clears nothing
+  sv_dm_stub_clipboard(b)
+  sv_js(b, "document.querySelector('.sideview-autoclear-toggle').checked = true; true")
+  sv_stk_click(b, ".sideview-dm-panel [data-action=\"copy-dm\"]")
+  expect_true(sv_wait_js(b, "window._svCopied.length === 1", timeout = 10))
+  expect_identical(sv_js(b, "window._svCopied[0]"), v$code)
+  expect_true(sv_wait_js(b, "document.querySelector('.sideview-dm-panel [data-action=\"copy-dm\"]').textContent === 'Copied!'", timeout = 5))
+  expect_true("Code copied." %in% unlist(sv_js(b, paste0(sv_dm_eng, ".announceLog.slice()"))))
+
+  # Insert sends the same text through the existing insert path
+  sv_dm_record_sends(b)
+  sv_stk_click(b, ".sideview-dm-panel [data-action=\"insert-dm\"]")
+  sent <- sv_js(b, "window._svSent.filter(s => s[0] === 'inject_script').map(s => s[1].code)")
+  expect_identical(unlist(sent), v$code)
+  expect_identical(sv_js(b, paste0(sv_dm_eng, ".generatedCode")), code_before)
+
+  # a second press closes the view
+  sv_stk_click(b, ".sideview-drawer [data-action=\"show-data-model\"]")
+  expect_false(sv_dm_view(b)$shown)
+  expect_identical(sv_js(b, "document.querySelector('[data-action=\"show-data-model\"]').getAttribute('aria-expanded')"), "false")
+
+  # the list view's section shows the same code, and its Copy works
+  sv_stk_click(b, "[data-sv-view-toggle]")
+  expect_true(sv_wait_js(b, paste0(sv_dm_eng, ".view === 'list'"), timeout = 15))
+  h2 <- unlist(sv_js(b, "[...document.querySelectorAll('.sideview-listview h2')].map(h => h.textContent)"))
+  expect_identical(h2[which(h2 == "Code") + 1L], "Data model")
+  sv_dm_wait_code(b, "dm::dm_add_fk(", sv_dm_section)
+  lv <- sv_dm_view(b, sv_dm_section)
+  expect_identical(lv$code, v$code)
+  expect_identical(c(lv$copyOff, lv$insert, lv$insertOff), c(FALSE, TRUE, FALSE))
+  # the list has the section, so the bar's button is not shown a second time
+  expect_false(sv_js(b, "document.querySelector('[data-action=\"show-data-model\"]').getClientRects().length > 0"))
+  # the pipeline's code block moved to the Code section, not the dm's
+  expect_true(sv_js(b, "!!document.querySelector('[data-sv-lv-body=\"code\"] .sideview-code-text')"))
+  expect_false(sv_js(b, "!!document.querySelector('[data-sv-lv-body=\"code\"] .sideview-dm-code')"))
+  sv_js(b, "window._svCopied = []; true")
+  sv_stk_click(b, paste0(sv_dm_section, " [data-action=\"copy-dm\"]"))
+  expect_true(sv_wait_js(b, "window._svCopied.length === 1", timeout = 10))
+  expect_identical(sv_js(b, "window._svCopied[0]"), v$code)
+  # and back: the code block returns to the drawer
+  sv_stk_click(b, "[data-sv-view-toggle]")
+  expect_true(sv_js(b, "!!document.querySelector('[data-pane=\"pipeline\"] > .sideview-code-block > .sideview-code-text')"))
+  expect_identical(attr(b, "sv_errors")(), character())
+})
+
+test_that("the Data model view waits for the check of a hand-drawn join, then writes its foreign key", {
+  skip_if_no_browser()
+  b <- sv_dm_open_app(sv_dm_two_frames)
+  # hold the join check back, so the waiting state stays on the page
+  sv_js(b, paste0("(() => { const e = ", sv_dm_eng, "; e._origSend = e.send; e._held = [];
+    e.send = function (n, v) { if (n === 'join_diagnostics_request') { this._held.push([n, v]); return true; }
+      return this._origSend.apply(this, arguments); }; return true; })()"))
+  sv_dm_draw(b, "a", "b_id", "b", "b_id")
+  sv_dm_open_view(b)
+  v <- sv_dm_view(b)
+  expect_identical(v$status, "Checking joins...")
+  expect_identical(c(v$code, v$notes), c("", ""))
+  expect_identical(c(v$copyOff, v$insertOff), c(TRUE, TRUE))
+  expect_true(sv_js(b, paste0(sv_dm_eng, ".dataModel().pending")))
+  sv_js(b, paste0("(() => { const e = ", sv_dm_eng, "; e.send = e._origSend; e._held.forEach(h => e.send(h[0], h[1])); return true; })()"))
+  sv_dm_wait_code(b, "dm::dm_add_fk(a, b_id, b)")
+  v <- sv_dm_view(b)
+  expect_identical(v$status, "")
+  expect_identical(c(v$copyOff, v$insertOff), c(FALSE, FALSE))
+  expect_false(sv_js(b, paste0(sv_dm_eng, ".dataModel().pending")))
+  # the pipeline's code is not the dm's
+  expect_false(grepl("dm::", sv_js(b, paste0(sv_dm_eng, ".generatedCode")), fixed = TRUE))
+  expect_match(sv_js(b, paste0(sv_dm_eng, ".generatedCode")), "left_join")
+
+  # the canvas's pipe setting follows into the open view
+  sv_js(b, paste0(sv_dm_eng, ".pipeline.setPipe('|>'); true"))
+  sv_dm_wait_code(b, "|>")
+  expect_identical(attr(b, "sv_errors")(), character())
+})
+
+test_that("with no joins the view writes dm::dm(a, b), and with only derived cards it has no tables to write", {
+  skip_if_no_browser()
+  b <- sv_dm_open_app(sv_dm_two_frames)
+  sv_dm_open_view(b)
+  sv_dm_wait_code(b, "dm::dm(a, b)")
+  expect_identical(sv_dm_view(b)$code, "dm::dm(a, b)")
+  sv_js(b, paste0("(() => { const p = ", sv_dm_eng, ".pipeline; const m = JSON.parse(JSON.stringify(p.tables));
+    Object.keys(m).forEach(k => { m[k].derived = true; m[k].lazy = null; }); p.setTables(m); return true; })()"))
+  v <- sv_dm_view(b)
+  expect_identical(v$status, "No tables to write.")
+  expect_identical(c(v$code, v$notes), c("", ""))
+  expect_identical(c(v$copyOff, v$insertOff), c(TRUE, TRUE))
+  expect_identical(attr(b, "sv_errors")(), character())
+})
+
+test_that("a table name that looks like HTML stays text in the drawer and the list view", {
+  skip_if_no_browser()
+  evil <- "<img src=x onerror=window.__x=1>"
+  b <- sv_dm_open_app(sprintf(
+    "sideview(`%s` = data.frame(k = c(1L, 1L)), b = data.frame(k = c(2L, 2L)), run = FALSE)", evil))
+  sv_js(b, sprintf("%s.addConnections([{fromTable: '%s', fromCol: 'k', toTable: 'b', toCol: 'k', type: 'left_join'}]); true",
+                   sv_dm_eng, evil))
+  sv_dm_open_view(b)
+  sv_dm_wait_code(b, "neither side has one row per key")
+  expect_match(sv_dm_view(b)$code, paste0("`", evil, "`"), fixed = TRUE)
+  check <- function(host) {
+    expect_equal(sv_js(b, sprintf("document.querySelector('%s').querySelectorAll('img').length", host)), 0)
+    expect_true(sv_js(b, "window.__x === undefined"))
+  }
+  check(sv_dm_panel)
+  sv_stk_click(b, "[data-sv-view-toggle]")
+  sv_dm_wait_code(b, evil, sv_dm_section)
+  check(sv_dm_section)
+  # a source problem is a note with no code: the name is text there too
+  sv_js(b, sprintf("(() => { const p = %s.pipeline; const m = JSON.parse(JSON.stringify(p.tables));
+    m['%s'].source = {id: 'db:1', label: '%s'}; p.setTables(m); return true; })()", sv_dm_eng, evil, evil))
+  v <- sv_dm_view(b, sv_dm_section)
+  expect_identical(v$code, "")
+  expect_match(v$notes, "A dm needs all tables on one source: ", fixed = TRUE)
+  expect_match(v$notes, evil, fixed = TRUE)
+  expect_identical(c(v$copyOff, v$insertOff), c(TRUE, TRUE))
+  check(sv_dm_section)
+  expect_identical(attr(b, "sv_errors")(), character())
+})
+
+test_that("module: a replaced table is checked again, and a key that no longer holds leaves the view", {
+  skip_if_no_browser()
+  b <- sv_dm_open_app(paste0(
+    "{ dm <<- data.frame(USUBJID = paste0('S', 1:4), AGE = c(34, 51, 62, 45), stringsAsFactors = FALSE);",
+    "ae <<- data.frame(USUBJID = paste0('S', c(1, 1, 2, 3)), AESEQ = 1:4, stringsAsFactors = FALSE);",
+    "shiny::shinyApp(shiny::fluidPage(shiny::actionButton('rep', 'Replace dm'), sideview::sideviewUI('m', height = '780px')),",
+    "function(input, output, session) { px <- sideview::sideviewServer('m', cards = list(ae = ae, dm = dm));",
+    "shiny::observeEvent(input$rep, sideview::sv_replace_card(px, 'dm', dm[c(1, 1:4), ])) }) }"),
+    width = 1400, height = 950, module = TRUE)
+  expect_true(sv_wait_js(b, "document.querySelectorAll('.sideview-card').length === 2", timeout = 60))
+  sv_dm_draw(b, "ae", "USUBJID", "dm", "USUBJID")
+  sv_dm_open_view(b)
+  sv_dm_wait_code(b, "dm::dm_add_fk(ae, USUBJID, dm)")
+  # a module canvas has no way to run or insert code
+  v <- sv_dm_view(b)
+  expect_identical(c(v$copy, v$insert), c(TRUE, FALSE))
+  sv_stk_click(b, "#rep")
+  sv_dm_wait_code(b, "neither side has one row per key")
+  v <- sv_dm_view(b)
+  expect_false(grepl("dm_add_fk(ae", v$code, fixed = TRUE))
+  expect_match(v$code, "# ae ~ dm: neither side has one row per key, so no foreign key", fixed = TRUE)
+  expect_identical(attr(b, "sv_errors")(), character())
+})
+
+test_that("a saved widget shows the Data model view with Copy and no Insert", {
+  skip_if_no_browser()
+  testthat::skip_if_not_installed("dm")
+  testthat::skip_if_not(rmarkdown::pandoc_available(), "pandoc not available")
+  d <- sv_dm_fixture()
+  file <- file.path(withr::local_tempdir(), "dm-view.html")
+  suppressMessages(save_sideview(sideview_widget(d), file, selfcontained = TRUE))
+  b <- sv_open_page(paste0("file:///", normalizePath(file, winslash = "/")), width = 1600, height = 950,
+                    wait_for = "!!document.querySelector('.sideview-card .sideview-col-port')")
+  withr::defer(try(b$close(), silent = TRUE))
+  Sys.sleep(1)
+  sv_dm_open_view(b)
+  sv_dm_wait_code(b, "dm::dm_add_fk(ae, c(STUDYID, USUBJID), dm)")
+  v <- sv_dm_view(b)
+  expect_identical(c(v$copy, v$insert), c(TRUE, FALSE))
+  expect_identical(attr(b, "sv_errors")(), character())
+})
