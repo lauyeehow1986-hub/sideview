@@ -56,8 +56,8 @@
 <h3 id="data-model-view-0-13-0">Data model view<a class="anchor" aria-label="anchor" href="#data-model-view-0-13-0"></a></h3>
 <ul><li>
 <strong>Data model (dm package)</strong> in the drawer, and a <strong>Data model</strong> section in the list view, write the canvas as <code>dm</code> package code with primary, unique and foreign keys, following the pipeline’s pipe. <strong>Copy</strong> is everywhere; <strong>Insert Script</strong> is in the gadget only.</li>
-<li>Keys declared in a <code>dm</code> object are written as declared. A join adds a foreign key when its key check shows that one side has one row per key. A join with no such side, a join whose check failed, and a join checked only on preview rows add none, and a comment line says why. Comment lines also say what else was left out.</li>
-<li>All the tables must be on one source (in memory, or one database connection). A <code>dm</code> object cannot be written for Arrow tables, and derived cards are left out.</li>
+<li>Keys declared in a <code>dm</code> object are written as declared. A join adds a foreign key when its key check shows that one side has one row per key. A join with no such side, a join whose check failed, and a join checked only on preview rows add none, and a comment line says why. Comment lines also report declared keys that had to be left out, and some joins that add no key. Derived cards, non-table cards and joins to them are left out without a comment, as are further joins between two tables that already have a declared key.</li>
+<li>All the tables must be on one source (in memory, or one database connection). A <code>dm</code> object cannot be written for Arrow tables.</li>
 <li>The code is text for you to review and run; sideview does not run it from this view. <strong>Done</strong> still returns the pipeline code.</li>
 </ul></div>
 <div class="section level3">

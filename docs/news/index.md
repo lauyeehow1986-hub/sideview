@@ -57,10 +57,12 @@ writes the canvas back as `dm` code. `dm` stays optional (Suggests).
   foreign key when its key check shows that one side has one row per
   key. A join with no such side, a join whose check failed, and a join
   checked only on preview rows add none, and a comment line says why.
-  Comment lines also say what else was left out.
+  Comment lines also report declared keys that had to be left out, and
+  some joins that add no key. Derived cards, non-table cards and joins
+  to them are left out without a comment, as are further joins between
+  two tables that already have a declared key.
 - All the tables must be on one source (in memory, or one database
-  connection). A `dm` object cannot be written for Arrow tables, and
-  derived cards are left out.
+  connection). A `dm` object cannot be written for Arrow tables.
 - The code is text for you to review and run; sideview does not run it
   from this view. **Done** still returns the pipeline code.
 

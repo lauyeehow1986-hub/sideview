@@ -491,18 +491,25 @@ Each sub-project gets its own spec, plan and build, in this order:
   else running: `Page.loadEventFired` timeout at `test-layout-browser.R:3083`; FAIL 1, SKIP 27, PASS 33963; note:
   `''NULL''` only. Each failed test passed in the other check run and in the full suite. The check's warnings and skips
   were not itemised.
-- **Both failures also happen without this branch** (probe scripts against an export of 99b790d): the `localStorage` steps
-  read "not blocked" in 17 of 30 runs on the new document; page opens timed out in 30 of 90 on 99b790d and 15 of 90 on the
-  branch (mostly a Chrome error page, a few with the page fully loaded). The cause is **not** established; no browser test
-  or helper was changed.
+- **Without this branch** (probe scripts, also run against an export of 99b790d): the `localStorage` symptom happens
+  there, "not blocked" on the new document in 17 of 30 runs. It was **not** reproduced on the branch (0 of 10 completed
+  runs: 8 in `t8-nav-branch.log`, 2 in `t8-nav-probe.log`; a load timeout ended both passes). For the load timeouts the
+  load probe (`t8-load-probe.R`) was **invalid**: the app R process had exited in every one of the six rounds
+  (`kill()` returned FALSE) and no normal page opened after the first Chrome error page, so its totals say nothing.
+  Likely cause, not verified: it held no page open, so the gadget's no-session grace period stopped the app. Before the
+  app stopped, a fully loaded page with no load event within the probe's 20 s was seen once on 99b790d and twice on the
+  branch. No cause is established for either failure; no browser test or helper was changed.
 - **Real headless Chrome** (`sideview(sv_dm_fixture() as d)`, 1400 and 700 px, light and dark, real clicks, 20 screenshots
   looked at): dashed keys, the notice with Hide suggestions, toolbar Hide suggestions / Show keys, the list view's four key
   rows with Add, and the Data model code in the drawer and list view; no JS errors, no sideways page scroll. No key was
   accepted in this script (the `dm` browser tests cover that). The notice covers list view fields while it shows (9 s).
-- **pkgdown:** `check_pkgdown()` clean. The first `build_site()` failed on the news page: linking `dm::pull_tbl()` loads
-  `dm`, whose load hook then needs `DiagrammeRsvg` (not installed). Rewording that span and `dm::dm()` in NEWS fixed it.
-  **Do not put an inline `dm::name` or `dm::name()` span in NEWS or articles.** (NEWS was reworded after the two check
-  runs.) `docs/CLAUDE.*` and `docs/MEMORY.*` removed with their sitemap and search entries.
+- **pkgdown:** `check_pkgdown()` clean. `build_site()` failed twice with the same cause: downlit links an inline span that
+  is only a `dm` function with its package prefix, which loads `dm`, whose load hook then needs `DiagrammeRsvg` (not
+  installed). First on the news page (two NEWS spans, reworded). Then, in fix round 1, on this file: the first version of
+  this entry quoted such spans, was written after the last build, and so commit d98d064 did not build. **Do not put an
+  inline code span that is only a `dm` function with its package prefix (with or without empty parentheses) in NEWS,
+  articles or any root `.md` file, and build the site after the last edit to them.** (NEWS was reworded after the two
+  check runs.) `docs/CLAUDE.*` and `docs/MEMORY.*` removed with their sitemap and search entries. CI was not run.
 - **RStudio checks: NOT yet done (the user does these).** In each of dialog, Viewer pane and external browser: open a `dm`
   object, accept a key, open Data model, Insert.
 
