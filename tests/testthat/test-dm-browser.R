@@ -564,6 +564,12 @@ test_that("a link lost after the join check takes its foreign key out of the Dat
   sv_dm_open_view(b)
   sv_dm_wait_code(b, "dm::dm_add_fk(ae, USUBJID, subj)")
   sv_dm_kill_con(b)
+  # All three tables use the closed connection. Marking a card also renders the (hidden) Inspect tab,
+  # which asks R about ae's first column, and R then finds ae's link lost too. That request is held
+  # back, so that first only subj, the parent, is known to be lost.
+  sv_js(b, paste0("(() => { const e = ", sv_dm_eng, "; window._svHeld = []; const o = e.send; e.send = function (n, v) {",
+    " if (n === 'column_profile_request') { window._svHeld.push({ table: v.table, go: () => o.call(e, n, v) }); return true; }",
+    " return o.apply(this, arguments); }; return true; })()"))
   # the next request for subj finds the lost link (the drawer is closed so that the card can be clicked)
   sv_stk_click(b, "[data-action=\"toggle-drawer\"]")
   expect_true(sv_wait_js(b, "(() => { const d = document.querySelector('.sideview-drawer');
@@ -579,6 +585,17 @@ test_that("a link lost after the join check takes its foreign key out of the Dat
   expect_false(grepl("dm_add_pk(subj", v$code, fixed = TRUE))
   expect_match(v$code, "dm::dm_add_pk(site, SITEID)", fixed = TRUE)
   expect_true(sv_js(b, paste0(sv_dm_eng, ".pipeline.tables.subj.partial")))
+  expect_identical(sv_dm_basis(b, "ae"), "full")
+
+  # now ae's link is found lost as well: the note names the first of the two, and still no key
+  expect_identical(unlist(sv_js(b, "window._svHeld.map(h => h.table)")), "ae")
+  sv_js(b, "window._svHeld.forEach(h => h.go()); true")
+  sv_dm_wait_code(b, "# ae is a preview here, so the parent side is unknown")
+  expect_identical(sv_dm_basis(b, "ae"), "preview")
+  v <- sv_dm_view(b)
+  expect_false(grepl("dm_add_fk(ae", v$code, fixed = TRUE))
+  expect_false(grepl("dm_add_pk(subj", v$code, fixed = TRUE))
+  expect_match(v$code, "dm::dm_add_pk(site, SITEID)", fixed = TRUE)
   expect_identical(attr(b, "sv_errors")(), character())
 })
 
