@@ -744,6 +744,8 @@ function sendToShiny(name, value) {
     this.suggestedConnections = [];
     // a dm's keys, kept so Show keys can draw them again
     this.dmRows = [];
+    // true when a card change took drawn dm lines away and the keys that follow have not come yet
+    this._dmDropped = false;
     this.lastDiscrepancy = null;
     // Join diagnostics by join signature (tables + keys); see joinDiagFor().
     this.joinDiag = {};
@@ -3940,6 +3942,8 @@ function sendToShiny(name, value) {
       });
     }
     this.suggestedConnections = [];
+    // cleared on purpose (Hide, Escape, a new set of lines): later keys must not bring them back
+    this._dmDropped = false;
     if (this.svg) {
       var oldSuggested = this.svg.querySelectorAll('.sideview-spline-suggested');
       for (var i = 0; i < oldSuggested.length; i++) {
@@ -4054,7 +4058,8 @@ function sendToShiny(name, value) {
       'info', 'dm-keys', { action: { label: 'Hide suggestions', run: function () { self.hideSuggestions(); } } });
   };
 
-  /** New rows for a dm's keys: the canvas redraws only if some are drawn now, with no toast. */
+  /** New rows for a dm's keys: the canvas redraws, with no toast, only if some are drawn now or the
+   *  card changes sent ahead of the rows took drawn ones away. */
   SideviewEngine.prototype.updateDmSuggestions = function (rows) {
     this.dmRows = asArray(rows);
     // the list view holds its own copy of the keys, whatever the canvas is drawing
@@ -4062,7 +4067,8 @@ function sendToShiny(name, value) {
     var dm = [];
     var other = [];
     this.suggestedConnections.forEach(function (s) { (s.dm ? dm : other).push(s); });
-    if (!dm.length) { this.updateSuggestButton(); return; }
+    if (!dm.length && !this._dmDropped) { this.updateSuggestButton(); return; }
+    this._dmDropped = false;
     dm.forEach(function (s) { if (s.path && s.path.parentNode) s.path.parentNode.removeChild(s.path); });
     this.suggestedConnections = other;
     this.drawDmGroups();
@@ -5076,10 +5082,12 @@ function sendToShiny(name, value) {
 
   /** Take away the drawn suggestions `test` picks; a suggested group goes whole when one of its lines does. */
   SideviewEngine.prototype.dropSuggestions = function (test) {
+    var self = this;
     var gone = {};
     this.suggestedConnections.forEach(function (s) { if (s.group && test(s)) gone[s.group] = true; });
     this.suggestedConnections = this.suggestedConnections.filter(function (s) {
       var drop = test(s) || (!!s.group && !!gone[s.group]);
+      if (drop && s.dm) self._dmDropped = true;
       if (drop && s.path && s.path.parentNode) s.path.parentNode.removeChild(s.path);
       return !drop;
     });

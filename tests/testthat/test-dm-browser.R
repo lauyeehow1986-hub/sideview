@@ -721,6 +721,8 @@ test_that("module: a replaced table keeps its drawn keys on its new columns, and
   Sys.sleep(1)
   expect_identical(sv_dm_groups(b), sv_dm_all)
   expect_true(sv_dm_ports_live(b))
+  # no line was taken away, so nothing is left to redraw when the next keys come
+  expect_false(sv_js(b, paste0(sv_dm_eng, "._dmDropped")))
   # in one row the lab results lines lie over the ae lines: that card is moved out of the row
   sv_js(b, paste0("(() => { const e = ", sv_dm_eng, "; document.querySelector('.sideview-card[data-card-name=\"lab results\"]')",
                   ".style.top = '420px'; e.updateConnectors(); return true; })()"))
@@ -799,5 +801,84 @@ test_that("module: a finished join check and a lost link each reach proxy$dm_cod
   sv_js(b, paste0("(() => { const e = ", sv_dm_eng, "; const m = [...e.cards.values()].find(c => c.name === 'subj');",
                   " e.markCardPreview(m.id); return true; })()"))
   expect_true(sv_dm_r_code_has(b, "subj is a preview here, so the parent side is unknown", timeout = 20))
+  expect_identical(attr(b, "sv_errors")(), character())
+})
+
+test_that("module: a card change that takes away every drawn key redraws them, and hidden keys stay hidden", {
+  skip_if_no_browser()
+  testthat::skip_if_not_installed("dm")
+  # every drawn key uses the parent's USUBJID; "Rename" gives that column another name and back
+  b <- sv_dm_open_app(sv_dm_module_expr(
+    before = paste0("f <- sv_cdisc_fixtures(); ",
+      "d <- dm::dm(subj = f$dm, ae = f$ae, lb = f$lb); d <- dm::dm_add_pk(d, subj, USUBJID); ",
+      "d <- dm::dm_add_fk(d, ae, USUBJID, subj); d <- dm::dm_add_fk(d, lb, USUBJID, subj); "),
+    cards = paste0("shiny::reactive({ x <- d; ",
+      "if (isTRUE(input$ren %% 2 == 1)) x <- dm::dm_rename(x, subj, SUBJ_ID = USUBJID); ",
+      # the same keys under other table names
+      "if (isTRUE(input$other > 0)) x <- dm::dm_rename_tbl(x, people = subj, events = ae, labs = lb); x })"),
+    ui = "shiny::actionButton('ren', 'Rename'), shiny::actionButton('other', 'Other names'), "),
+    height = 1000, module = TRUE)
+  groups <- c("dm:ae~subj#1", "dm:lb~subj#1")
+  paths <- "document.querySelectorAll('.sideview-spline-suggested-cdisc[data-kind=\"dm\"]').length"
+  expect_true(sv_wait_js(b, paste0(paths, " === 2"), timeout = 30))
+  expect_identical(sv_dm_groups(b), groups)
+  # the canvas has the keys R sent after the n-th click: the parent column they point at
+  renamed <- function(to) {
+    expect_true(sv_wait_js(b, sprintf(paste0(sv_dm_eng, ".dmRows.length === 2 && ", sv_dm_eng,
+                                             ".dmRows.every(r => r.to_col === '%s')"), to), timeout = 30))
+    Sys.sleep(1)
+  }
+  ends <- function() sort(unlist(sv_js(b, paste0(sv_dm_eng, ".suggestedConnections.map(s => s.fromCol + '>' + s.toCol)"))))
+
+  # shown keys: both lines lose their parent port, and both are drawn again on the new one
+  sv_stk_click(b, "#ren")
+  renamed("SUBJ_ID")
+  expect_identical(sv_dm_groups(b), groups)
+  expect_identical(ends(), rep("USUBJID>SUBJ_ID", 2))
+  expect_true(sv_dm_ports_live(b))
+  expect_identical(sv_dm_button_text(b), "Hide suggestions")
+
+  # hidden with the button
+  sv_stk_click(b, sv_dm_button)
+  expect_identical(sv_dm_button_text(b), "Show keys")
+  sv_stk_click(b, "#ren")
+  renamed("USUBJID")
+  expect_identical(sv_js(b, paste0(sv_dm_eng, ".suggestedConnections.length")), 0L)
+  expect_identical(sv_js(b, paste0(paths)), 0L)
+  expect_identical(sv_dm_button_text(b), "Show keys")
+
+  # shown again, then hidden with Escape
+  sv_stk_click(b, sv_dm_button)
+  expect_true(sv_wait_js(b, paste0(paths, " === 2"), timeout = 10))
+  sv_dm_key(b, "Escape", "Escape", 27)
+  expect_identical(sv_js(b, paste0(paths)), 0L)
+  sv_stk_click(b, "#ren")
+  renamed("SUBJ_ID")
+  expect_identical(sv_js(b, paste0(paths)), 0L)
+
+  # hidden in the list view: nothing comes back on the canvas
+  sv_stk_click(b, sv_dm_button)
+  expect_true(sv_wait_js(b, paste0(paths, " === 2"), timeout = 10))
+  sv_stk_click(b, "[data-sv-view-toggle]")
+  expect_true(sv_wait_js(b, paste0(sv_dm_eng, ".view === 'list'"), timeout = 10))
+  sv_dm_key(b, "Escape", "Escape", 27)
+  expect_identical(sv_js(b, paste0(sv_dm_eng, ".suggestedConnections.length")), 0L)
+  sv_stk_click(b, "#ren")
+  renamed("USUBJID")
+  sv_stk_click(b, "[data-sv-view-toggle]")
+  expect_true(sv_wait_js(b, paste0(sv_dm_eng, ".view === 'canvas'"), timeout = 10))
+  Sys.sleep(0.5)
+  expect_identical(sv_js(b, paste0(sv_dm_eng, ".suggestedConnections.length")), 0L)
+  expect_identical(sv_js(b, paste0(paths)), 0L)
+
+  # a dm with other table names: the new cards come, the old ones go, and the keys follow
+  sv_stk_click(b, sv_dm_button)
+  expect_true(sv_wait_js(b, paste0(paths, " === 2"), timeout = 10))
+  sv_stk_click(b, "#other")
+  expect_true(sv_wait_js(b, paste0(sv_dm_eng, ".dmRows.length === 2 && ", sv_dm_eng,
+                                   ".dmRows.every(r => r.to_table === 'people')"), timeout = 30))
+  Sys.sleep(1)
+  expect_identical(sv_dm_groups(b), c("dm:events~people#1", "dm:labs~people#1"))
+  expect_true(sv_dm_ports_live(b))
   expect_identical(attr(b, "sv_errors")(), character())
 })
