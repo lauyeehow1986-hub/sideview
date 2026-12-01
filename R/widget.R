@@ -41,6 +41,9 @@ sideview_widget_dependencies <- function() {
 #'
 #' @param ... Arbitrary table objects (`data.frame`, `tibble`, `table`, `gt`,
 #'   `flextable`, `htmlwidgets`), named or unnamed, or a single list of tables.
+#'   A `dm` object (the dm package) becomes one card per table it holds (its
+#'   argument name is not used); its foreign keys are drawn as suggested joins,
+#'   and table names must then be unique across all the tables.
 #' @param width Optional widget width (e.g. \code{"100\%"}).
 #' @param height Optional widget height (e.g. \code{"600px"}).
 #' @param elementId Optional HTML element identifier.

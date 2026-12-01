@@ -13,7 +13,7 @@ exporting via save_sideview()."><meta property="og:image" content="https://lauye
 
     <a class="navbar-brand me-2" href="../index.html">sideview</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.12.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.13.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -72,7 +72,10 @@ exporting via <code><a href="save_sideview.html">save_sideview()</a></code>.</p>
 
 <dl><dt id="arg--">...<a class="anchor" aria-label="anchor" href="#arg--"></a></dt>
 <dd><p>Arbitrary table objects (<code>data.frame</code>, <code>tibble</code>, <code>table</code>, <code>gt</code>,
-<code>flextable</code>, <code>htmlwidgets</code>), named or unnamed, or a single list of tables.</p></dd>
+<code>flextable</code>, <code>htmlwidgets</code>), named or unnamed, or a single list of tables.
+A <code>dm</code> object (the dm package) becomes one card per table it holds (its
+argument name is not used); its foreign keys are drawn as suggested joins,
+and table names must then be unique across all the tables.</p></dd>
 
 
 <dt id="arg-width">width<a class="anchor" aria-label="anchor" href="#arg-width"></a></dt>

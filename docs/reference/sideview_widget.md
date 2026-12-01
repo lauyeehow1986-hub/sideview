@@ -30,6 +30,9 @@ sideview_widget(
 
   Arbitrary table objects (`data.frame`, `tibble`, `table`, `gt`,
   `flextable`, `htmlwidgets`), named or unnamed, or a single list of
+  tables. A `dm` object (the dm package) becomes one card per table it
+  holds (its argument name is not used); its foreign keys are drawn as
+  suggested joins, and table names must then be unique across all the
   tables.
 
 - width:

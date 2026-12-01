@@ -32,7 +32,9 @@ sv_highlight(proxy, name, cols)
 
   A table: anything
   [`sideview()`](https://lauyeehow1986-hub.github.io/sideview/reference/sideview.md)
-  accepts.
+  accepts, except a `dm` object (add its tables one at a time, or pass
+  it to
+  [`sideviewServer()`](https://lauyeehow1986-hub.github.io/sideview/reference/sideviewUI.md)).
 
 - name:
 

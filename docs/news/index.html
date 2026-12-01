@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">sideview</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.12.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.13.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -36,7 +36,39 @@
     </div>
 
     <div class="section level2">
-<h2 class="pkg-version" data-toc-text="0.12.0" id="sideview-0120">sideview 0.12.0<a class="anchor" aria-label="anchor" href="#sideview-0120"></a></h2>
+<h2 class="pkg-version" data-toc-text="0.13.0" id="sideview-0130">sideview 0.13.0<a class="anchor" aria-label="anchor" href="#sideview-0130"></a></h2>
+<p><code>dm</code> support (E3): a <code>dm</code> object from the <code>dm</code> package opens as one card per table, its keys can be accepted as joins, and a Data model view writes the canvas back as <code>dm</code> code. <code>dm</code> stays optional (Suggests).</p>
+<div class="section level3">
+<h3 id="opening-a-dm-object-0-13-0">Opening a <code>dm</code> object<a class="anchor" aria-label="anchor" href="#opening-a-dm-object-0-13-0"></a></h3>
+<ul><li>
+<code><a href="../reference/sideview.html">sideview()</a></code>, <code><a href="../reference/sideview_widget.html">sideview_widget()</a></code>, <code><a href="../reference/save_sideview.html">save_sideview()</a></code>, <code><a href="../reference/sideviewUI.html">sideviewServer()</a></code> and <code><a href="../reference/sv_suggest_mappings.html">sv_suggest_mappings()</a></code> take a <code>dm</code> object. Each of its tables is a card, and generated pipeline code names it <code>dm::pull_tbl(&lt;your dm&gt;, &lt;table&gt;)</code> (the table name alone when the call gives no expression to write, such as a <code>dm</code> object passed as a ready-made value). <code>sideviewServer(cards =)</code> takes a <code>dm</code> object on its own; the other functions also take it beside other tables.</li>
+<li>Table names must be unique when a <code>dm</code> object is among the tables. A zoomed <code>dm</code> object is refused, with the way to fix it. <code><a href="../reference/sv_codebook.html">sv_codebook()</a></code>, <code><a href="../reference/sv_describe.html">sv_describe()</a></code> and <code><a href="../reference/sv_stack.html">sv_stack()</a></code> do not read a <code>dm</code> object: pass <code>dm::dm_get_tables(x)</code>. <code><a href="../reference/sv_add_card.html">sv_add_card()</a></code> takes one table at a time.</li>
+<li>The code the AI copilot generates still names tables by card name; it does not take them from the <code>dm</code> object.</li>
+</ul></div>
+<div class="section level3">
+<h3 id="key-suggestions-0-13-0">Key suggestions<a class="anchor" aria-label="anchor" href="#key-suggestions-0-13-0"></a></h3>
+<ul><li>Each foreign key of the <code>dm</code> object is drawn as dashed suggested lines when the canvas opens, with a notice. Click a line to add the whole key as one join. A key is not a join until you accept it, and a declared key replaces the other suggestions for the same two tables. <code><a href="../reference/sv_suggest_mappings.html">sv_suggest_mappings()</a></code> lists the keys with confidence 1 and <code>kind = "dm"</code>. The list view lists them with an Add button.</li>
+<li>One join per pair of tables: when two keys link the same two tables, accepting the second shows a notice. The other key stays in the <code>dm</code> export.</li>
+<li>
+<strong>Hide suggestions</strong> (toolbar button, or Esc) takes the dashed lines away, and <strong>Show keys</strong> draws the keys that are not joined yet again.</li>
+</ul></div>
+<div class="section level3">
+<h3 id="data-model-view-0-13-0">Data model view<a class="anchor" aria-label="anchor" href="#data-model-view-0-13-0"></a></h3>
+<ul><li>
+<strong>Data model (dm package)</strong> in the drawer, and a <strong>Data model</strong> section in the list view, write the canvas as <code>dm</code> package code with primary, unique and foreign keys, following the pipeline’s pipe. <strong>Copy</strong> is everywhere; <strong>Insert Script</strong> is in the gadget only.</li>
+<li>Keys declared in a <code>dm</code> object are written as declared. A join adds a foreign key when its key check shows that one side has one row per key. A join with no such side, a join whose check failed, and a join checked only on preview rows add none, and a comment line says why. Comment lines also say what else was left out.</li>
+<li>All the tables must be on one source (in memory, or one database connection). A <code>dm</code> object cannot be written for Arrow tables, and derived cards are left out.</li>
+<li>The code is text for you to review and run; sideview does not run it from this view. <strong>Done</strong> still returns the pipeline code.</li>
+</ul></div>
+<div class="section level3">
+<h3 id="shiny-module-0-13-0">Shiny module<a class="anchor" aria-label="anchor" href="#shiny-module-0-13-0"></a></h3>
+<ul><li>
+<code><a href="../reference/sideviewProxy.html">sideviewProxy()</a></code> has <code>dm_code()</code>, the Data model code as the browser last sent it (<code>""</code> when there is none). Like <code><a href="https://rstudio.github.io/htmltools/reference/builder.html" class="external-link">code()</a></code>, it is text from the browser: never <code><a href="https://rdrr.io/r/base/eval.html" class="external-link">eval()</a></code> it unattended.</li>
+<li>When a reactive <code>cards</code> cannot be read, the canvas keeps the cards it has and warns once for each reason.</li>
+</ul></div>
+</div>
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.12.0" id="sideview-0120">sideview 0.12.0<a class="anchor" aria-label="anchor" href="#sideview-0120"></a></h2><p class="text-muted">CRAN release: 2026-11-30</p>
 <p>Pharmaverse code (E2): an eligible left join can be written with <code><a href="https:/pharmaverse.github.io/admiral/v1.5.0/cran-release/reference/derive_vars_merged.html">admiral::derive_vars_merged()</a></code>, and a join step has a Columns picker. Checked with unit tests, the mock-DOM tests, real-browser tests and by hand in RStudio.</p>
 <div class="section level3">
 <h3 id="compare-no-longer-loses-values-without-saying-so-0-12-0">Compare no longer loses values without saying so<a class="anchor" aria-label="anchor" href="#compare-no-longer-loses-values-without-saying-so-0-12-0"></a></h3>

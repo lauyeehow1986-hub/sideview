@@ -13,6 +13,7 @@ test_that("a dm is expanded before the table-list check: `def` is never a card",
 })
 
 test_that("cards carry code_ref, dm_keys and a memory data source", {
+  testthat::skip_if_not_installed("dm")
   cards <- sv_dm_cards(sv_dm_fixture(), "d")
   by <- stats::setNames(cards, vapply(cards, function(cd) cd$name, ""))
   expect_identical(by$ae$code_ref, "dm::pull_tbl(d, ae)")
@@ -94,6 +95,7 @@ test_that("a table name that is not syntactic gives a code reference that parses
 })
 
 test_that("a zoomed dm is refused", {                                              # Review Focus 3
+  testthat::skip_if_not_installed("dm")
   z <- dm::dm_zoom_to(sv_dm_fixture(), ae)
   expect_error(sideview(z, run = FALSE), "dm_update_zoomed\\(\\) or dm::dm_discard_zoomed\\(\\)")
   expect_error(sideview_widget(z), "This dm is zoomed in on a table")
@@ -306,6 +308,7 @@ test_that("a self-referencing foreign key gives no row", {
 })
 
 test_that("a foreign key whose parent is not among the cards gives no row", {
+  testthat::skip_if_not_installed("dm")
   cards <- sv_dm_cards(sv_dm_fixture(), "d")
   res <- dm_rows(sv_suggest_mappings(Filter(function(cd) cd$name != "dm", cards)))
   expect_setequal(res$to_table, "staff")
@@ -399,6 +402,7 @@ test_that("sv_suggest_mappings() refuses clashing table names when a dm is given
 })
 
 test_that("sv_suggest_mappings() takes clashing names as before when no dm object is passed", {
+  testthat::skip_if_not_installed("dm")
   df <- data.frame(id = 1:3)
   expect_s3_class(sv_suggest_mappings(list(a = df, a = df)), "sv_mappings")
   # Auto Map passes cards that came from a dm: the canvas has already checked their names
@@ -430,6 +434,7 @@ test_that("a foreign key whose columns the cards lack gives no row and hides not
 })
 
 test_that("one missing column drops the whole key, and a dropped key takes no group number", {
+  testthat::skip_if_not_installed("dm")
   cards <- sv_dm_cards(sv_dm_fixture(), "d")
   names(cards) <- dm_card_names(cards)
   cards$dm$data$USUBJID <- NULL

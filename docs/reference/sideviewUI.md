@@ -76,7 +76,12 @@ sideviewServer(
   the canvas by name each time it fires: new names are added, names that
   are gone are removed, and names still there are replaced unless the
   table is [`identical()`](https://rdrr.io/r/base/identical.html) to the
-  one on the canvas.
+  one on the canvas. A `dm` object (package `dm`), given on its own or
+  returned by the reactive, makes one card per table, and its foreign
+  keys are drawn as suggested joins; to add other tables use
+  [`sv_add_card()`](https://lauyeehow1986-hub.github.io/sideview/reference/sv_add_card.md).
+  When a reactive gives a value that cannot be read as a whole, the
+  canvas keeps its cards and warns once.
 
 - state:
 
@@ -114,9 +119,13 @@ sideviewServer(
 `sideview_proxy`: a list with the reactives
 [`code()`](https://rstudio.github.io/htmltools/reference/builder.html)
 (the composed code, `""` for none), `pipeline()` (the typed steps as a
-list), `state()` (a state object, or `NULL` before the first change) and
-`cards()` (the card names), plus `id`, `ns` and `session`. The values
-update after the user's changes settle (300 ms).
+list), `state()` (a state object, or `NULL` before the first change),
+`cards()` (the card names) and `dm_code()` (the R code of the Data model
+view, `""` before the first change), plus `id`, `ns` and `session`. The
+values update after the user's changes settle (300 ms). Like
+[`code()`](https://rstudio.github.io/htmltools/reference/builder.html),
+`dm_code()` is text from the browser: never
+[`eval()`](https://rdrr.io/r/base/eval.html) it unattended.
 
 ## Details
 

@@ -11,7 +11,7 @@ on name similarity (40%), data type compatibility (20%), and Jaccard value overl
 
     <a class="navbar-brand me-2" href="../index.html">sideview</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.12.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.13.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -56,8 +56,18 @@ on name similarity (40%), data type compatibility (20%), and Jaccard value overl
 
 
 <dl><dt id="arg-cards">cards<a class="anchor" aria-label="anchor" href="#arg-cards"></a></dt>
-<dd><p>A list of <code>sideview_card</code> objects or tabular data frames. Alternatively,
-individual cards or tables can be passed via <code>...</code>.</p></dd>
+<dd><p>A list of <code>sideview_card</code> objects or tabular data frames, or a <code>dm</code>
+object (the dm package). Alternatively, individual cards, tables or <code>dm</code>
+objects can be passed via <code>...</code>. A <code>dm</code> is read as one table per table it
+holds, and its foreign keys are suggested: one row per key column pair, with
+the child table on the left, confidence 1. These rows come first, are never
+filtered by <code>min_confidence</code> or turned off by <code>cdisc</code>, and are kept when a
+table has no rows. Two tables with such a key get no CDISC or heuristic row.
+A foreign key from a table to itself, to a table that was not passed, or
+with a column its tables do not have, gives no row and leaves the other
+suggestions for those tables. When a <code>dm</code> is passed, table names must be
+unique across all the tables. The reason names a <code>dm</code> passed as <code>cards</code> by
+the expression given (such as its name); otherwise it says "in the dm".</p></dd>
 
 
 <dt id="arg--">...<a class="anchor" aria-label="anchor" href="#arg--"></a></dt>
@@ -100,10 +110,13 @@ heuristic rows either.</p></dd>
 
 <dt><code>group</code></dt>
 <dd><p><code>NA</code> for heuristic rows; <code>"cdisc:&lt;from&gt;~&lt;to&gt;"</code> for the rows of
-one CDISC key (the columns of one join).</p></dd>
+one CDISC key (the columns of one join); <code>"dm:&lt;child&gt;~&lt;parent&gt;#&lt;k&gt;"</code> for
+the rows of one foreign key of a <code>dm</code>, where <code>k</code> numbers the foreign keys
+between the same two tables, in either direction.</p></dd>
 
 <dt><code>kind</code></dt>
-<dd><p><code>NA</code> for heuristic rows; <code>"trace"</code>, <code>"subject"</code> or <code>"visit"</code>; <code>"supp"</code> for a SUPP– merge.</p></dd>
+<dd><p><code>NA</code> for heuristic rows; <code>"trace"</code>, <code>"subject"</code> or <code>"visit"</code>; <code>"supp"</code>
+for a SUPP– merge; <code>"dm"</code> for a foreign key of a <code>dm</code>.</p></dd>
 
 
 </dl></div>
