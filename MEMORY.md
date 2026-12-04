@@ -3,7 +3,7 @@
 Running log of what changed, why, and how it was verified. Newest entries first.
 Each entry: **date — change — why — verification**. Keep the "Open issues" table current.
 
-## Roadmap and task list (keep current; updated 2026-12-01)
+## Roadmap and task list (keep current; updated 2026-12-05)
 
 Agreed 2026-11-13: five sub-projects, each with its own spec, plan and PR. D and E must also work in the
 list view and the console, not only on the canvas.
@@ -14,7 +14,7 @@ list view and the console, not only on the canvas.
 | C | Accessibility testing (axe-core, AX-tree tests, NVDA script, CI a11y job) | done, 0.8.0 (PR #12, NVDA fixes #19) |
 | B | Keyboard and low vision (access switch) | done, 0.9.0 (PR #20, version bump #22) |
 | D | Unmatched / dropped rows as cards; stack two tables and compare columns; compare data cuts by key | **D1 done, on `main` (42256d2; docs PR #23, a11y test fix PR #24)**; **D2 (stack) done, on `main` (PR #31; all RStudio checks confirmed by the user: gadget, duckdb, Arrow, widget, list view)**; build notes `plans/2026-11-17-d2-stack-design.md`, plan `plans/2026-11-17-d2-stack-implementation.md`; **D3 (compare data cuts) done, on `main` (PR #34; docs PR #35; all RStudio checks confirmed by the user; version 0.10.0 in DESCRIPTION)**; spec `plans/2026-11-16-derived-cards-design.md`, D1 plan `plans/2026-11-16-derived-cards-d1-implementation.md`; version bumped to 0.10.0 with D3 |
-| E | Order agreed 2026-11-22: **E1** `metatools::combine_supp()` code style for SUPP merges; **E2** ADSL merges written with `admiral::derive_vars_merged()`; then `dm` import and export; `pointblank` export; `metacore` spec check (labelled "spec check") | **E1 design approved 2026-11-22**: `plans/2026-11-22-e1-combine-supp-design.md`; plan `plans/2026-11-22-e1-combine-supp-implementation.md` (7 tasks); **E1 done (0.11.0): PR #37 merged 2026-11-29 (b805d63, head 1667433, CI green); RStudio check steps 1-7 passed (user, 2026-11-29)**; **E2 done (0.12.0): PR #39 merged 2026-11-29 (c56e4db); RStudio check steps 1-8 passed (user, 2026-11-29; dialog, and step 8 also pane and browser)**; Copy button fix: PR #40 merged 2026-11-29 (d0eb152), all RStudio checks passed (user). **E3 (`dm` import and export, 0.13.0) built on branch `e/dm`, not pushed; final review and the user's RStudio checks pending**; spec `plans/2026-11-30-e3-dm-design.md`, plan `plans/2026-11-30-e3-dm-implementation.md`. **Still to design:** E4 `pointblank` export, E5 `metacore` spec check |
+| E | Order agreed 2026-11-22: **E1** `metatools::combine_supp()` code style for SUPP merges; **E2** ADSL merges written with `admiral::derive_vars_merged()`; then `dm` import and export; `pointblank` export; `metacore` spec check (labelled "spec check") | **E1 design approved 2026-11-22**: `plans/2026-11-22-e1-combine-supp-design.md`; plan `plans/2026-11-22-e1-combine-supp-implementation.md` (7 tasks); **E1 done (0.11.0): PR #37 merged 2026-11-29 (b805d63, head 1667433, CI green); RStudio check steps 1-7 passed (user, 2026-11-29)**; **E2 done (0.12.0): PR #39 merged 2026-11-29 (c56e4db); RStudio check steps 1-8 passed (user, 2026-11-29; dialog, and step 8 also pane and browser)**; Copy button fix: PR #40 merged 2026-11-29 (d0eb152), all RStudio checks passed (user). **E3 (`dm` import and export, 0.13.0) built on branch `e/dm`, not pushed; final-review fixes done 2026-12-05; the user's RStudio checks pending**; spec `plans/2026-11-30-e3-dm-design.md`, plan `plans/2026-11-30-e3-dm-implementation.md`. **Still to design:** E4 `pointblank` export, E5 `metacore` spec check |
 
 Other pending tasks:
 - [x] CI workflow was invalid since the a11y job (steps context in job env): fixed in PR #21 (2026-11-16).
@@ -28,7 +28,8 @@ Other pending tasks:
 - [ ] Manual-script gaps for B: checks 2 and 14-19 not walked one by one; High Contrast Night sky not confirmed.
 - [ ] Backlog for B: visible hint/toast when `C` starts a connect. (The "dismiss suggestions" control is built in E3 on
       `e/dm`: Hide suggestions button and Esc; not on `main` yet.)
-- [ ] E3: final review of `e/dm`; RStudio checks by the user (list in the 2026-12-01 Log entry); then push and PR when asked.
+- [ ] E3: RStudio checks by the user (list in the 2026-12-01 Log entry; final-review fixes done 2026-12-05); then push and PR
+      when asked.
 - [ ] Cleanup (only when the user asks): local branches already merged into `main` (`d/d2-stack`, `d2/plan`,
       `docs/d2-rstudio-checks`, `docs/d2-stack-spec`, `docs/e1-notes`, `docs/news-rstudio-done`, `docs/roadmap-d2-done`,
       `docs/roadmap-d3-done`, `e/derive-vars-merged`, `fix/copy-clipboard`). Keep `docs/readme-cran`: it is checked out
@@ -471,6 +472,24 @@ Each sub-project gets its own spec, plan and build, in this order:
 
 
 ## Log
+
+### 2026-12-05 - E3 final review fixes (branch `e/dm`, not pushed)
+- **Change:** the `dm` code (`dmCode()`) keeps a join-derived foreign key whose child has keys with no parent row and now
+  adds a comment line for it; a join on other columns than a declared key between its tables gets a comment line too.
+  NEWS, the `dmCode` JSDoc, spec 5.3 (also its unique-key wording), the implementation plan, the `sv_dm_expr` roxygen and
+  one stale test comment now match the code.
+- **How the orphan line is decided:** from join-check counts that the R reply, the lazy twin and the browser twin all
+  have (`n_*`, `matched_*`, `na_*`, `rule_dropped_*`). A child row with any key part missing is skipped, as `dm`'s
+  constraint check does. **Limit:** without a date rule, with several key columns and missing parts on both sides, the
+  line can be missing; it is never written wrongly.
+- **Verified (Windows, R 4.5.2, `NOT_CRAN=true`, filtered runs only):** the new tests against 835e8cc: 6 tests fail
+  (29 expectations). With the fix: files matching `dm` (2026-12-01, including real Chrome) FAIL 0, SKIP 0, PASS 1130,
+  1 warning (shiny built under a newer R); the files app, assets, codebook, compare, computer-use-gui, copilot, derive,
+  derive-code, diagnostics, features-verification, join-rules, merged, pipeline, say, stack, state and supp
+  FAIL 0, WARN 0, SKIP 0, PASS 22665. `node --check` on sv-pipeline.js. Real headless Chrome: both comment lines
+  show in the drawer's and the list view's Data model code (screenshots looked at). Site rebuilt, `check_pkgdown()`
+  clean, dev-note pages scrubbed.
+- **Not run:** full `devtools::test()` / `check()`, CI, RStudio by hand.
 
 ### 2026-12-01 - E3: `dm` import and export, version 0.13.0 (branch `e/dm`, not pushed)
 - **Change:** a `dm` object opens as one card per table; its foreign keys are dashed suggested lines (Hide suggestions / Esc,

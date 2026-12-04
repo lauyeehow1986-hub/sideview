@@ -58,9 +58,16 @@ writes the canvas back as `dm` code. `dm` stays optional (Suggests).
   key. A join with no such side, a join whose check failed, and a join
   checked only on preview rows add none, and a comment line says why.
   Comment lines also report declared keys that had to be left out, and
-  some joins that add no key. Derived cards, non-table cards and joins
-  to them are left out without a comment, as are further joins between
-  two tables that already have a declared key.
+  some joins that add no key.
+- A key that a join adds is written even when the data does not satisfy
+  it, with a comment line: the parent’s key has missing values, or some
+  child keys have no row in the parent. With several key columns and
+  missing values on both sides, the key check cannot always show the
+  second case, and then there is no comment line.
+- Between two tables that already have a declared key, a join adds
+  nothing; a comment line says so when its columns are not those of a
+  declared key. Derived cards, non-table cards, joins to them and
+  disabled steps are left out without a comment.
 - All the tables must be on one source (in memory, or one database
   connection). A `dm` object cannot be written for Arrow tables.
 - The code is text for you to review and run; sideview does not run it

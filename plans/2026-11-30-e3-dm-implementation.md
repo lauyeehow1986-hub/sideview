@@ -295,6 +295,7 @@ Add: the same composed code evaluated in an environment holding only `my_dm <- s
   - `<a> ~ <b>: neither side has one row per key, so no foreign key`
 - A side is unique when its `dup_keys_*` is `0` (`x` is the step's `table`, `y` its `right`). One unique side is the parent; both unique: the right table.
 - A join-derived parent whose `na_*` is above 0 keeps its key and adds `<parent>: the key <cols> has missing values; dm::dm_examine_constraints() will report it`.
+- (Final review fix) A join-derived foreign key with child keys that have no parent row is kept and adds `<child>: some keys have no row in <parent>; dm::dm_examine_constraints() will report it`; a drawn join on a declared pair whose columns differ from the declared key adds a note too (spec 5.3).
 - Join-derived keys only: a parent with no PK gets the first referenced key set (step order) as PK; another set becomes a UK unless it equals one already written. Sets are compared ignoring order; the FK's pairs are reordered to the written key's order.
 - `ref_columns` is written only when the referenced columns are not the parent's PK.
 - Shape: `dm::dm(...)`, then PKs, UKs, FKs, each in card order (FKs by child, then parent), joined by ` <pipe>\n  `. A table is `name = ref` unless `ref === ident(name)`. One column is bare, several are `c(a, b)`; names go through `ident()`. Notes are `# ` lines above the code (newlines in a note replaced by a space). With nothing to write, `code` is `''`.
