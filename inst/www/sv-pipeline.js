@@ -1908,13 +1908,52 @@
   function keySet(cols) { return JSON.stringify(cols.slice().sort()); }
 
   /**
+   * True when a join check shows a child row that has a value in every key column and no parent row:
+   * what dm::dm_examine_constraints() reports (it skips a child row with any part of its key
+   * missing). `chk` is a joinDiagnostics() reply, `toRight` says the child is its x side, and `width`
+   * is the number of key columns. matched_* counts the rows with a partner, where NA matches NA; under
+   * a date rule a missing key matches nothing, and rule_dropped_* counts the other rows with a key
+   * partner. With several key columns and missing key parts on both sides, the counts do not say how
+   * many child rows with a missing part have a partner: then every one is taken to have none, so that
+   * a true result is always right, but an orphan can go unseen.
+   */
+  function dmOrphans(chk, toRight, width) {
+    var side = toRight ? 'x' : 'y';
+    var alone = chk['n_' + side] - chk['matched_' + side];  // child rows with no partner
+    var missing = chk['na_' + side];
+    var dropped = chk['rule_dropped_' + side];
+    if (dropped !== undefined) return alone - dropped - missing > 0;
+    // one key column: a missing key in the parent is the partner of every missing key in the child
+    if (width === 1 && chk[toRight ? 'na_y' : 'na_x'] > 0) missing = 0;
+    return alone - missing > 0;
+  }
+
+  /** A foreign key's or a join's column pairs as one comparable string, in any order. */
+  function pairSet(pairs) {
+    return JSON.stringify(pairs.map(function (p) { return JSON.stringify(p); }).sort());
+  }
+
+  /** True when a join on `by` from table `a` to table `b` is on the column pairs of the declared `fk`. */
+  function isDeclaredJoin(a, b, by, fk) {
+    var joined = pairSet(by.map(function (p) { return [p.left, p.right]; }));
+    var cols = fk.cols.map(function (c, i) { return [c, fk.refs[i]]; });
+    var back = fk.cols.map(function (c, i) { return [fk.refs[i], c]; });
+    return (a === fk.child && b === fk.parent && joined === pairSet(cols)) ||
+      (a === fk.parent && b === fk.child && joined === pairSet(back));
+  }
+
+  /**
    * The canvas's data model as dm code: `{code, notes}`. `cards` (in canvas order) are
    * `{name, code_ref, is_lazy, lazy_source, derived, tabular, partial, source: {id, label}, dm_keys,
    * columns}`; `checks` holds joinDiagnostics() replies by joinSig() (absent: not checked); `opts` is
    * `{steps, pipe}`. Keys a card carries from a dm are written as they are; each join between two
    * tables that no such foreign key connects adds one, from the side that repeats to the side with one
-   * row per key. `notes` says what was left out; they are also the comment lines above `code`, which
-   * is '' when nothing can be written.
+   * row per key. `notes` are also the comment lines above `code`, which is '' when nothing can be
+   * written. They say why no code can be written; which declared keys are left out; why a join adds no
+   * foreign key; that a join on other pairs than a declared key between its tables is left out; and
+   * that dm::dm_examine_constraints() will report a key a join added (missing values in the parent's
+   * key, or child keys with no parent row). Without a note: derived and non-table cards, joins to
+   * them, disabled steps, and a join on the pairs of a declared key.
    */
   function dmCode(cards, checks, opts) {
     opts = opts || {};
@@ -1938,7 +1977,7 @@
       byName.set(card.name, { card: card, at: i, pk: null, uks: [] });
     });
     var fks = [];             // {child, cols, parent, refs}, columns paired by position
-    var declared = new Set(); // the table pairs a declared foreign key connects, written or not
+    var declared = new Map(); // the declared foreign keys by the table pair they connect, written or not
     // dm takes one foreign key per child table, child columns (in order) and parent: that slot, and the
     // parent columns of the key in it
     var written = new Map();
@@ -1961,7 +2000,10 @@
       });
       (keys.fks || []).forEach(function (fk) {
         var parent = fk.ref_table;
-        declared.add(pairKey(card.name, parent));
+        var pair = pairKey(card.name, parent);
+        if (!declared.has(pair)) declared.set(pair, []);
+        var decl = { child: card.name, cols: fk.cols, parent: parent, refs: fk.ref_cols, written: false };
+        declared.get(pair).push(decl);
         if (!byName.has(parent)) {
           note(card.name + ': the foreign key to ' + parent + ' is left out because ' + parent +
             ' is not on the canvas');
@@ -1969,6 +2011,7 @@
         }
         var childThere = stillThere(card.name, fk.cols);
         if (stillThere(parent, fk.ref_cols) && childThere) {
+          decl.written = true;
           written.set(fkSlot(card.name, fk.cols, parent), JSON.stringify(fk.ref_cols));
           fks.push({ child: card.name, cols: fk.cols.slice(), parent: parent, refs: fk.ref_cols.slice() });
         }
@@ -1977,7 +2020,22 @@
 
     dmJoinSteps(opts.steps, byName).forEach(function (s) {
       var a = s.table, b = s.right, by = s.by || [];
-      if (!by.length || declared.has(pairKey(a, b))) return;
+      if (!by.length) return;
+      var own = declared.get(pairKey(a, b));
+      if (own) {
+        // the declared keys stand for the pair; say so when the join is on something else
+        if (!own.some(function (fk) { return isDeclaredJoin(a, b, by, fk); })) {
+          var used = own.filter(function (fk) { return fk.written; }).length;
+          var on = by.map(function (p) {
+            return p.left === p.right ? p.left : p.left + ' = ' + p.right;
+          }).join(', ');
+          note(a + ' ~ ' + b + ': ' +
+            (used ? (used > 1 ? 'the declared keys are used' : 'the declared key is used') + '; '
+              : 'these tables have a declared key, so ') +
+            'the drawn join on (' + on + ') is left out');
+        }
+        return;
+      }
       function noKey(why) { note(a + ' ~ ' + b + ': ' + why + ', so no foreign key'); }
       var foreign = null;
       by.forEach(function (p) {
@@ -2032,6 +2090,9 @@
       if ((toRight ? chk.na_y : chk.na_x) > 0) {
         note(parent + ': the key ' + refs.join(', ') + ' has missing values; ' +
           'dm::dm_examine_constraints() will report it');
+      }
+      if (dmOrphans(chk, toRight, by.length)) {
+        note(child + ': some keys have no row in ' + parent + '; dm::dm_examine_constraints() will report it');
       }
       if (taken === undefined) {
         written.set(slot, JSON.stringify(refs));

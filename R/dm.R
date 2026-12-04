@@ -41,8 +41,12 @@ sv_dm_check_names <- function(args, cards) {
 #' The expression generated code can use to reach a `dm` again
 #'
 #' @param e The unevaluated argument.
-#' @return `e` as text when it is a name or a call that fits on one line of at most 200 characters.
-#'   `NULL` for anything else, including a value placed in the call, a pipe's `.` and `..1`.
+#' @return `e` as text, or `NULL` when no usable text can be written:
+#'   - `e` is not a name or a call (a value placed in the call, as `do.call()` does);
+#'   - `e` is a pipe's `.` on its own;
+#'   - `e` is or contains `..1`, `..2` and so on;
+#'   - the text is more than one line (deparsed with a width of 500);
+#'   - the text is longer than 200 characters.
 #' @noRd
 sv_dm_expr <- function(e) {
   if (!is.symbol(e) && !is.call(e)) return(NULL)

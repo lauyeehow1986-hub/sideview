@@ -882,3 +882,44 @@ test_that("module: a card change that takes away every drawn key redraws them, a
   expect_true(sv_dm_ports_live(b))
   expect_identical(attr(b, "sv_errors")(), character())
 })
+
+test_that("the Data model view and the list view show the notes for a left-out join and for orphan keys", {
+  skip_if_no_browser()
+  testthat::skip_if_not_installed("dm")
+  expr <- paste0(
+    "local({ p <- data.frame(pid = 1:3, site = 1:3); k <- data.frame(kid = 1:4, pid = c(1L, 1L, 2L, 3L), site = c(1L, 1L, 2L, 3L)); ",
+    "d <- dm::dm(k = k, p = p); d <- dm::dm_add_pk(d, p, pid); d <- dm::dm_add_fk(d, k, pid, p); ",
+    "a <- data.frame(aid = 1:4, b_id = c(1L, 1L, 2L, 9L)); b <- data.frame(b_id = 1:2, label = c('x', 'y')); ",
+    "sideview(d, a, b, run = FALSE) })")
+  b <- sv_dm_open_app(expr)
+  sv_dm_draw(b, "a", "b_id", "b", "b_id")
+  # a second join, on other columns than the declared key between k and p
+  sv_stk_click(b, ".sideview-card[data-card-name=\"k\"] .sideview-col-port[data-col-name=\"site\"]")
+  Sys.sleep(0.2)
+  sv_stk_click(b, ".sideview-card[data-card-name=\"p\"] .sideview-col-port[data-col-name=\"site\"]")
+  expect_true(sv_wait_js(b, paste0(sv_dm_eng, ".pipeline.steps.length === 2"), timeout = 10))
+  orphans <- "# a: some keys have no row in b; dm::dm_examine_constraints() will report it"
+  left_out <- "# k ~ p: the declared key is used; the drawn join on (site) is left out"
+  sv_dm_open_view(b)
+  sv_dm_wait_code(b, orphans)
+  code <- sv_dm_view(b)$code
+  expect_true(all(c(orphans, left_out) %in% strsplit(code, "\n", fixed = TRUE)[[1]]))
+  expect_true(grepl("dm::dm_add_fk(a, b_id, b)", code, fixed = TRUE))
+  expect_false(grepl("dm::dm_add_fk(k, site", code, fixed = TRUE))
+  # on screen, not only in the DOM
+  expect_true(sv_js(b, paste0("(() => { const p = document.querySelector('.sideview-dm-panel .sideview-dm-pre'); ",
+                              "const r = p.getBoundingClientRect(); return r.height > 0 && r.width > 0 && ",
+                              "p.contains(document.elementFromPoint(r.left + 20, r.top + 10)); })()")))
+  shot <- Sys.getenv("SV_DM_SHOT")
+  if (nzchar(shot)) b$screenshot(paste0(shot, "-drawer.png"))
+  sv_stk_click(b, "[data-sv-view-toggle]")
+  expect_true(sv_wait_js(b, paste0(sv_dm_eng, ".view === 'list'"), timeout = 15))
+  sv_dm_wait_code(b, left_out, sv_dm_section)
+  expect_identical(sv_dm_view(b, sv_dm_section)$code, code)
+  if (nzchar(shot)) {
+    sv_js(b, sprintf("document.querySelector('%s').scrollIntoView({block: 'center'}); true", sv_dm_section))
+    Sys.sleep(0.5)
+    b$screenshot(paste0(shot, "-list.png"))
+  }
+  expect_identical(attr(b, "sv_errors")(), character())
+})

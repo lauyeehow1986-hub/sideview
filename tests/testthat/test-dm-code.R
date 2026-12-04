@@ -351,6 +351,139 @@ test_that("a join-derived parent with missing keys keeps its key, with a note", 
   expect_length(ae_dm("uniq(2, 0, 5, 0)")$notes, 0)
 })
 
+# ---- a join-derived key with child rows that have no parent row ------------------------------------
+
+orphan_note <- function(child = "ch", parent = "p") {
+  sprintf("%s: some keys have no row in %s; dm::dm_examine_constraints() will report it", child, parent)
+}
+
+# What dmCode() writes for one join of the data frames `ch` (child) and `p` (parent, one row per key),
+# from the reply of each check: in memory, on duckdb and the browser's twin. `swap` draws the join
+# from the parent to the child, so that the child is the check's y. Every check must give the same
+# notes. The code from the in-memory check is run, and `fails` says whether dm reports the foreign key.
+dm_orphan_run <- function(ch, p, by, swap = FALSE, rule = NULL) {
+  tables <- if (swap) list(p = p, ch = ch) else list(ch = ch, p = p)
+  x <- tables[[1]]
+  y <- tables[[2]]
+  by_xy <- stats::setNames(by, by)
+  checks <- list(memory = sv_join_diagnostics_json(sv_join_diagnostics(x, y, by_xy, rule = rule)))
+  if (requireNamespace("duckdb", quietly = TRUE) && requireNamespace("dbplyr", quietly = TRUE)) {
+    con <- DBI::dbConnect(duckdb::duckdb())
+    on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+    DBI::dbWriteTable(con, "x", x)
+    DBI::dbWriteTable(con, "y", y)
+    checks$lazy <- sv_join_diagnostics_json(
+      sv_join_diagnostics(dplyr::tbl(con, "x"), dplyr::tbl(con, "y"), by_xy, rule = rule))
+  }
+  json <- function(v) {
+    as.character(jsonlite::toJSON(v, auto_unbox = TRUE, null = "null", na = "null", Date = "ISO8601"))
+  }
+  step <- list(id = 1, kind = "join", table = names(tables)[1], right = names(tables)[2],
+               type = "left_join", enabled = TRUE,
+               by = lapply(by, function(col) list(left = col, right = col)))
+  step$rule <- rule
+  cards <- lapply(names(tables), function(n) {
+    list(name = n, code_ref = n, source = list(id = "memory", label = "memory"), tabular = TRUE,
+         columns = as.list(names(tables[[n]])))
+  })
+  types <- function(df) lapply(df, function(v) class(v)[1])
+  res <- run_pipeline_js(sprintf("
+    const step = %s, cards = %s, replies = %s;
+    replies.browser = P.joinDiagnostics(%s, %s, step.by,
+      { rule: step.rule, xTypes: %s, yTypes: %s });
+    out = {};
+    Object.keys(replies).forEach(k => {
+      out[k] = P.dmCode(cards, { [P.Pipeline.prototype.joinSig.call(null, step)]: replies[k] },
+                        { steps: [step], pipe: '%%>%%' });
+    });",
+    json(step), json(cards), json(checks),
+    json(lapply(x, as.list)), json(lapply(y, as.list)), json(types(x)), json(types(y))))
+  notes <- lapply(res, function(r) as.character(unlist(r$notes)))
+  for (k in names(notes)) expect_identical(notes[[k]], notes$memory, info = paste(k, "check"))
+  env <- new.env(parent = baseenv())
+  env$ch <- ch
+  env$p <- p
+  env$`%>%` <- dplyr::`%>%`
+  built <- eval(parse(text = res$memory$code), env)
+  found <- as.data.frame(dm::dm_examine_constraints(built))
+  fk <- found[found$kind == "FK", ]
+  expect_identical(nrow(fk), 1L)
+  list(notes = notes$memory, fails = !fk$is_key, checks = names(notes))
+}
+
+test_that("the orphan note appears exactly when dm_examine_constraints() fails the join's key", {
+  skip_if_not_installed("dm")
+  num <- function(...) data.frame(id = c(...))
+  two <- function(a, b) data.frame(a = a, b = b)
+  ab <- c("a", "b")
+  cases <- list(
+    "all child keys found" = list(num(1, 1, 2), num(1, 2, 3), "id", FALSE),
+    "one orphan" = list(num(1, 2, 9), num(1, 2, 3), "id", TRUE),
+    "missing child key only" = list(num(1, 2, NA), num(1, 2, 3), "id", FALSE),
+    "missing child key and an orphan" = list(num(1, NA, 9), num(1, 2), "id", TRUE),
+    "missing key on both sides" = list(num(1, NA, NA), num(1, NA), "id", FALSE),
+    # the child's missing keys have a partner here, and must not be taken off the unmatched rows
+    "missing keys on both sides and an orphan" = list(num(1, NA, NA, 9), num(1, NA), "id", TRUE),
+    "missing parent key and an orphan" = list(num(1, 9), num(1, NA), "id", TRUE),
+    "compound, all found" = list(two(1:2, 1:2), two(1:3, 1:3), ab, FALSE),
+    "compound, orphan" = list(two(c(1, 1), c(1, 2)), two(1:2, 1:2), ab, TRUE),
+    "compound, partly missing child key only" = list(two(c(1, 9), c(1, NA)), two(1:2, 1:2), ab, FALSE),
+    "compound, partly missing child key and an orphan" =
+      list(two(c(1, 9, 9), c(1, NA, 9)), two(1:2, 1:2), ab, TRUE),
+    "compound, missing parts on both sides, no orphan" =
+      list(two(c(1, 1), c(1, NA)), two(c(1, 2), c(1, NA)), ab, FALSE),
+    "compound, more orphans than missing child keys" =
+      list(two(c(1, 8, 9), c(NA, 8, 9)), two(c(2, 1), c(NA, 1)), ab, TRUE))
+  for (name in names(cases)) {
+    case <- cases[[name]]
+    for (swap in c(FALSE, TRUE)) {
+      ch <- case[[1]]
+      # with both sides unique the right table is the parent: a swapped join needs a child that repeats
+      if (swap && !anyDuplicated(ch)) ch <- rbind(ch, ch[1L, , drop = FALSE])
+      run <- dm_orphan_run(ch, case[[2]], case[[3]], swap = swap)
+      expect_identical(run$fails, case[[4]], info = paste(name, swap))
+      expect_identical(orphan_note() %in% run$notes, case[[4]], info = paste(name, swap))
+    }
+  }
+})
+
+test_that("with a date rule, a row the rule drops is not taken for an orphan", {
+  skip_if_not_installed("dm")
+  day <- function(...) as.Date("2026-01-01") + c(...)
+  p <- data.frame(id = c(1, 2), from = day(0, 0), to = day(10, 10))
+  rule <- list(shape = "between", xCol = "d", yFrom = "from", yTo = "to")
+  for (case in list(
+    list(data.frame(id = c(1, 1, 2), d = day(1, 50, 60)), FALSE),   # keys found, rows outside the range
+    list(data.frame(id = c(1, 1, 9), d = day(1, 50, 2)), TRUE),     # an orphan beside a dropped row
+    list(data.frame(id = c(1, 1, NA), d = day(1, 50, 2)), FALSE),   # a missing key
+    list(data.frame(id = c(1, NA, 9), d = day(1, 2, 50)), TRUE))) {
+    run <- dm_orphan_run(case[[1]], p, "id", rule = rule)
+    expect_identical(run$fails, case[[2]])
+    expect_identical(orphan_note() %in% run$notes, case[[2]])
+  }
+})
+
+test_that("with several key columns and missing parts on both sides an orphan can go unseen", {
+  skip_if_not_installed("dm")
+  # one (1, NA) child row has a partner in the parent; the counts cannot tell such a row from one
+  # with none, so each is taken to have none: the note is never wrong, but here it is not written
+  run <- dm_orphan_run(data.frame(a = c(1, 1, 9), b = c(NA, NA, 9)),
+                       data.frame(a = c(1, 1), b = c(NA, 1)), c("a", "b"))
+  expect_true(run$fails)
+  expect_false(orphan_note() %in% run$notes)
+})
+
+test_that("the orphan note names the child, and a check without the counts gives none", {
+  out <- dm_js("
+    cards = [card('dm', ['id']), card('ae', ['id'])];
+    steps = [join('dm', 'ae', [['id', 'id']])];
+    res = [Object.assign(uniq(0, 2), { n_x: 3, matched_x: 3, n_y: 6, matched_y: 5 })];")
+  expect_identical(out$notes, orphan_note("ae", "dm"))
+  expect_identical(out$code, paste0("# ", out$notes, "\n", dm_lines(
+    "dm::dm(dm, ae)", "dm::dm_add_pk(dm, id)", "dm::dm_add_fk(ae, id, dm)")))
+  expect_length(ae_dm("uniq(2, 0)")$notes, 0)
+})
+
 test_that("a second key set on a join-derived parent becomes a unique key", {
   out <- dm_js("
     cards = [card('ae', ['USUBJID']), card('lb', ['SUBJID']), card('dm', ['USUBJID', 'SUBJID'])];
@@ -385,7 +518,7 @@ test_that("key sets are compared ignoring order and the pairs follow the written
 })
 
 test_that("a join on a declared unique key of a parent with no primary key adds no key", {
-  # dm refuses dm_add_uk() after an equal primary key, so the declared unique key stands for it
+  # the join references the columns of the declared unique key, so the parent gets no other key
   out <- dm_js("
     cards = [card('ae', ['SUBJID']),
              card('dm', ['SUBJID'], { dm_keys: keys(null, [['SUBJID']]) })];
@@ -415,7 +548,7 @@ test_that("keys are written in card order: primary, unique, then foreign by chil
     "dm::dm_add_fk(v, pid, p)", "dm::dm_add_fk(v, sid, s)"))
 })
 
-test_that("a declared foreign key between two tables silences every join between them", {
+test_that("a declared foreign key between two tables stands for every join between them", {
   cards <- "
     cards = [card('ae', ['USUBJID', 'SITE'], { dm_keys: keys(null, [],
                [fk(['USUBJID'], 'dm', ['USUBJID'])]) }),
@@ -423,15 +556,53 @@ test_that("a declared foreign key between two tables silences every join between
   declared <- dm_lines("dm::dm(ae, dm)", "dm::dm_add_pk(dm, USUBJID)",
                        "dm::dm_add_fk(ae, USUBJID, dm)")
   # a join containing the declared key, a join on other columns, and one the other way round
-  for (step in c("join('ae', 'dm', [['USUBJID', 'USUBJID'], ['SITE', 'SITE']])",
-                 "join('ae', 'dm', [['SITE', 'SITE']])",
-                 "join('dm', 'ae', [['SITE', 'SITE']])")) {
+  steps <- c(
+    "join('ae', 'dm', [['USUBJID', 'USUBJID'], ['SITE', 'SITE']])" =
+      "ae ~ dm: the declared key is used; the drawn join on (USUBJID, SITE) is left out",
+    "join('ae', 'dm', [['SITE', 'SITE']])" =
+      "ae ~ dm: the declared key is used; the drawn join on (SITE) is left out",
+    "join('dm', 'ae', [['SITE', 'USUBJID']])" =
+      "dm ~ ae: the declared key is used; the drawn join on (SITE = USUBJID) is left out")
+  for (step in names(steps)) {
     out <- dm_js(paste0(cards, "steps = [", step, "]; res = [uniq(1, 0)];"))
-    expect_identical(out$code, declared)
-    expect_length(out$notes, 0)
+    expect_identical(out$notes, steps[[step]])
+    expect_identical(out$code, paste0("# ", steps[[step]], "\n", declared))
     unchecked <- dm_js(paste0(cards, "steps = [", step, "];"))
-    expect_length(unchecked$notes, 0)
+    expect_identical(unchecked$notes, steps[[step]])
   }
+})
+
+test_that("a join on the pairs of a declared key leaves nothing out, in either direction and any order", {
+  cards <- "
+    cards = [card('ae', ['s', 'u', 'x'], { dm_keys: keys(null, [],
+               [fk(['s', 'u'], 'dm', ['STUDYID', 'USUBJID']), fk(['x'], 'dm', ['USUBJID'])]) }),
+             card('dm', ['STUDYID', 'USUBJID'], { dm_keys: keys(['STUDYID', 'USUBJID']) })];"
+  declared <- dm_js(cards)
+  for (step in c("join('ae', 'dm', [['s', 'STUDYID'], ['u', 'USUBJID']])",
+                 "join('ae', 'dm', [['u', 'USUBJID'], ['s', 'STUDYID']])",
+                 "join('dm', 'ae', [['USUBJID', 'u'], ['STUDYID', 's']])",
+                 "join('ae', 'dm', [['x', 'USUBJID']])")) {
+    # a check that would give both notes of a join-derived key
+    out <- dm_js(paste0(cards, "steps = [", step, "];
+      res = [Object.assign(uniq(1, 0, 0, 2), { n_x: 5, matched_x: 1, n_y: 5, matched_y: 1 })];"))
+    expect_length(out$notes, 0)
+    expect_identical(out$code, declared$code)
+  }
+  # the same columns paired the other way is another key; two declared keys are named in the plural
+  swapped <- dm_js(paste0(cards, "steps = [join('ae', 'dm', [['s', 'USUBJID'], ['u', 'STUDYID']])];"))
+  expect_identical(swapped$notes, paste0("ae ~ dm: the declared keys are used; ",
+    "the drawn join on (s = USUBJID, u = STUDYID) is left out"))
+})
+
+test_that("a drawn join is left out with a note when the declared key itself could not be written", {
+  out <- dm_js("
+    cards = [card('ae', ['SITE'], { dm_keys: keys(null, [], [fk(['GONE'], 'dm', ['SITE'])]) }),
+             card('dm', ['SITE'])];
+    steps = [join('ae', 'dm', [['SITE', 'SITE']])];
+    res = [uniq(1, 0)];")
+  expect_identical(out$notes, c(
+    "ae: GONE is no longer a column, so that key is left out",
+    "ae ~ dm: these tables have a declared key, so the drawn join on (SITE) is left out"))
 })
 
 test_that("a declared foreign key from a table to itself is written", {
