@@ -113,6 +113,21 @@ test_that("a dm's keys are drawn on open, one key per pair, with Hide suggestion
   expect_identical(sv_dm_groups(b), setdiff(sv_dm_all, "dm:ae~dm#1"))
   sv_dm_key(b, "z", "KeyZ", 90, modifiers = 2)
   expect_true(sv_wait_js(b, paste0(sv_dm_eng, ".pipeline.steps.length === 0 && ", sv_dm_eng, ".connections.length === 0"), timeout = 10))
+  # the undone key is a suggestion again: all four dashed groups are back, with Hide suggestions
+  expect_true(sv_wait_js(b, "document.querySelectorAll('.sideview-spline-suggested-cdisc[data-kind=\"dm\"]').length === 6", timeout = 10))
+  expect_identical(sv_dm_groups(b), sv_dm_all)
+  expect_identical(sv_dm_button_text(b), "Hide suggestions")
+  # but not when the user hid them: accept, hide, undo leaves the canvas without dashed lines
+  sv_dm_click_group(b, "dm:ae~dm#1")
+  expect_true(sv_wait_js(b, paste0(sv_dm_eng, ".pipeline.steps.length === 1"), timeout = 10))
+  sv_stk_click(b, sv_dm_button)
+  expect_identical(sv_dm_state(b)$suggested, 0L)
+  sv_dm_key(b, "z", "KeyZ", 90, modifiers = 2)
+  expect_true(sv_wait_js(b, paste0(sv_dm_eng, ".pipeline.steps.length === 0"), timeout = 10))
+  expect_identical(sv_dm_state(b)$suggested, 0L)
+  expect_identical(sv_dm_button_text(b), "Show keys")
+  sv_stk_click(b, sv_dm_button)
+  expect_identical(sv_dm_groups(b), sv_dm_all)
 
   # 3. the second key of one pair of tables is refused and adds nothing
   sv_dm_click_group(b, "dm:queries~staff#1")

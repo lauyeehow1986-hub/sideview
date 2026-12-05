@@ -817,6 +817,7 @@ function sendToShiny(name, value) {
         if (label === 'undo' || label === 'redo') {
           self.forgetSuppChecks(null);
           self.syncSplinesToJoins();
+          self.redrawDmKeysAfterUndo();
         }
         self.announceStepChange(label);
         self.renderPipeline();
@@ -4045,6 +4046,7 @@ function sendToShiny(name, value) {
     var self = this;
     this.dmRows = asArray(rows);
     this.clearSuggestedSplines();
+    this._dmHiddenByUser = false;
     var drawn = this.drawDmGroups();
     this.suggestionsChanged();
     this.updateConnectors();
@@ -4087,6 +4089,14 @@ function sendToShiny(name, value) {
   SideviewEngine.prototype.hideSuggestions = function () {
     this.dismissToast('dm-keys');
     this.clearSuggestedSplines();
+    this._dmHiddenByUser = true;
+  };
+
+  /** Undo or redo took a join away: draw the dm's key again (it is a suggestion once more), unless the
+   *  user hid the suggestions on purpose. Keys that are joined are not drawn. */
+  SideviewEngine.prototype.redrawDmKeysAfterUndo = function () {
+    if (this._dmHiddenByUser || !this.dmRows || !this.dmRows.length) return;
+    this.showDmSuggestions(this.dmRows, false);
   };
 
   /** Draw the dm's keys that are not joined yet. */
