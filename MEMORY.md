@@ -28,7 +28,7 @@ Other pending tasks:
 - [ ] Manual-script gaps for B: checks 2 and 14-19 not walked one by one; High Contrast Night sky not confirmed.
 - [ ] Backlog for B: visible hint/toast when `C` starts a connect. (The "dismiss suggestions" control is built in E3 on
       `e/dm`: Hide suggestions button and Esc; not on `main` yet.)
-- [ ] E3: RStudio checks by the user (dialog passed 2026-12-06; Viewer pane and external browser still to do); then push and PR
+- [ ] E3: RStudio checks by the user (dialog and Viewer pane passed 2026-12-06; external browser still to do); then push and PR
       when asked.
 - [ ] Cleanup (only when the user asks): local branches already merged into `main` (`d/d2-stack`, `d2/plan`,
       `docs/d2-rstudio-checks`, `docs/d2-stack-spec`, `docs/e1-notes`, `docs/news-rstudio-done`, `docs/roadmap-d2-done`,
@@ -478,11 +478,13 @@ Each sub-project gets its own spec, plan and build, in this order:
   Show keys, accept a key, Data model view with Copy, Insert into the editor (the inserted code reproduced the declared
   keys: primary and foreign keys `identical`), a join drawn from `lb` to `dm_` (unique key on `dm_`, foreign key with
   `ref_columns`, orphan comment; `dm_examine_constraints()` reported only U9), and the list view (suggested keys with
-  Add, Data model section). Not yet done: Viewer pane and external browser.
+  Add, Data model section). **Viewer pane:** steps 0 to 9 all passed (reported by the user). Not yet done: external browser.
 - **Bug found (step 4):** accepting a dashed dm key and pressing Ctrl+Z left no line on the canvas (the join went, the
   dashed key did not come back). Fixed in a4c130d: undo and redo redraw the dm's unjoined keys unless the user hid the
   suggestions (`redrawDmKeysAfterUndo()`, `_dmHiddenByUser`); real-Chrome test added in test-dm-browser.R (395 pass).
   The user retested the fix in the dialog: passed.
+- **Pane note:** the pane blocks the console while the canvas is open: close it with Done or Cancel before running R code
+  (a second `sideview()` inside it gives "Can't call runApp() from within runApp()"; Restart R clears it). Insert Script works while it is open.
 - **Notes for the next viewers:** the key check line is in the drawer's Pipeline tab only; the join direction decides
   the parent (drawn from child to parent); the inserted code must be assigned to a name to compare it with the original.
 
