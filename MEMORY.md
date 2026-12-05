@@ -3,7 +3,7 @@
 Running log of what changed, why, and how it was verified. Newest entries first.
 Each entry: **date — change — why — verification**. Keep the "Open issues" table current.
 
-## Roadmap and task list (keep current; updated 2026-11-30)
+## Roadmap and task list (keep current; updated 2026-12-05)
 
 Agreed 2026-11-13: five sub-projects, each with its own spec, plan and PR. D and E must also work in the
 list view and the console, not only on the canvas.
@@ -14,7 +14,7 @@ list view and the console, not only on the canvas.
 | C | Accessibility testing (axe-core, AX-tree tests, NVDA script, CI a11y job) | done, 0.8.0 (PR #12, NVDA fixes #19) |
 | B | Keyboard and low vision (access switch) | done, 0.9.0 (PR #20, version bump #22) |
 | D | Unmatched / dropped rows as cards; stack two tables and compare columns; compare data cuts by key | **D1 done, on `main` (42256d2; docs PR #23, a11y test fix PR #24)**; **D2 (stack) done, on `main` (PR #31; all RStudio checks confirmed by the user: gadget, duckdb, Arrow, widget, list view)**; build notes `plans/2026-11-17-d2-stack-design.md`, plan `plans/2026-11-17-d2-stack-implementation.md`; **D3 (compare data cuts) done, on `main` (PR #34; docs PR #35; all RStudio checks confirmed by the user; version 0.10.0 in DESCRIPTION)**; spec `plans/2026-11-16-derived-cards-design.md`, D1 plan `plans/2026-11-16-derived-cards-d1-implementation.md`; version bumped to 0.10.0 with D3 |
-| E | Order agreed 2026-11-22: **E1** `metatools::combine_supp()` code style for SUPP merges; **E2** ADSL merges written with `admiral::derive_vars_merged()`; then `dm` import and export; `pointblank` export; `metacore` spec check (labelled "spec check") | **E1 design approved 2026-11-22**: `plans/2026-11-22-e1-combine-supp-design.md`; plan `plans/2026-11-22-e1-combine-supp-implementation.md` (7 tasks); **E1 done (0.11.0): PR #37 merged 2026-11-29 (b805d63, head 1667433, CI green); RStudio check steps 1-7 passed (user, 2026-11-29)**; **E2 done (0.12.0): PR #39 merged 2026-11-29 (c56e4db); RStudio check steps 1-8 passed (user, 2026-11-29; dialog, and step 8 also pane and browser)**; Copy button fix: PR #40 merged 2026-11-29 (d0eb152), all RStudio checks passed (user). **Still to design:** `dm` import and export, `pointblank` export, `metacore` spec check |
+| E | Order agreed 2026-11-22: **E1** `metatools::combine_supp()` code style for SUPP merges; **E2** ADSL merges written with `admiral::derive_vars_merged()`; then `dm` import and export; `pointblank` export; `metacore` spec check (labelled "spec check") | **E1 design approved 2026-11-22**: `plans/2026-11-22-e1-combine-supp-design.md`; plan `plans/2026-11-22-e1-combine-supp-implementation.md` (7 tasks); **E1 done (0.11.0): PR #37 merged 2026-11-29 (b805d63, head 1667433, CI green); RStudio check steps 1-7 passed (user, 2026-11-29)**; **E2 done (0.12.0): PR #39 merged 2026-11-29 (c56e4db); RStudio check steps 1-8 passed (user, 2026-11-29; dialog, and step 8 also pane and browser)**; Copy button fix: PR #40 merged 2026-11-29 (d0eb152), all RStudio checks passed (user). **E3 (`dm` import and export, 0.13.0) built on branch `e/dm`, not pushed; final-review fixes done 2026-12-05; the user's RStudio checks pending**; spec `plans/2026-11-30-e3-dm-design.md`, plan `plans/2026-11-30-e3-dm-implementation.md`. **Still to design:** E4 `pointblank` export, E5 `metacore` spec check |
 
 Other pending tasks:
 - [x] CI workflow was invalid since the a11y job (steps context in job env): fixed in PR #21 (2026-11-16).
@@ -22,17 +22,15 @@ Other pending tasks:
       green after PR #28 (2026-11-17), and the arrow 26 / duckdb 2.0 `test-lazy.R:1101` failure did not show.
 - [x] D3 compare: reserved or clashing column names are refused, and columns that cannot be compared are listed
       (branch `fix/compare-silent-loss`, 2026-11-30; see the Log).
-- [ ] CRAN update: CRAN has 0.3.0 (checked 2026-11-30), so the next release is 0.12.0. Release fixes done on
-      `fix/compare-silent-loss` (see the Log); submitted, waiting for CRAN.
-      - [x] CI green on the branch (PR #41, all jobs, including the 3 "lazy tests" jobs; 2026-11-30).
-      - [x] win-builder: R-devel (r90926) and R 4.6.2 both `Status: OK` (2026-11-30).
-      - [x] CI and win-builder environments and results added to `cran-comments.md`.
-      - [x] Rebuild the committed `docs/` site (NEWS.md and README.md changed; 2026-11-30, dev-note pages scrubbed).
-      - [x] The user's go-ahead to submit. Submitted 2026-11-30 13:10 UTC (source 26022cc; see `CRAN-SUBMISSION`).
-      - [ ] The user clicks the confirmation link in CRAN's email.
-      - [ ] CRAN's reply. After acceptance: tag `v0.12.0`.
+- [x] CRAN update: 0.12.0 is on CRAN (page checked 2026-11-30; before it, 0.3.0). Release fixes in PR #41, submission
+      records in PR #42. Submitted 2026-11-30 13:10 UTC from 26022cc; tag `v0.12.0` and the GitHub release are on that
+      commit.
 - [ ] Manual-script gaps for B: checks 2 and 14-19 not walked one by one; High Contrast Night sky not confirmed.
-- [ ] Backlog for B: visible hint/toast when `C` starts a connect; a "dismiss suggestions" control.
+- [ ] Backlog for B: visible hint/toast when `C` starts a connect. (The "dismiss suggestions" control is built in E3 on
+      `e/dm`: Hide suggestions button and Esc; not on `main` yet.)
+- [x] E3: RStudio checks by the user (dialog, Viewer pane and external browser passed 2026-12-06)
+- [ ] E3: push and PR (waiting for the user's choice)
+      when asked.
 - [ ] Cleanup (only when the user asks): local branches already merged into `main` (`d/d2-stack`, `d2/plan`,
       `docs/d2-rstudio-checks`, `docs/d2-stack-spec`, `docs/e1-notes`, `docs/news-rstudio-done`, `docs/roadmap-d2-done`,
       `docs/roadmap-d3-done`, `e/derive-vars-merged`, `fix/copy-clipboard`). Keep `docs/readme-cran`: it is checked out
@@ -390,6 +388,20 @@ Each sub-project gets its own spec, plan and build, in this order:
    fallback, workspace-version warning and migration slot, r-universe.
 
 ## Backlog (future rounds, not yet scheduled)
+- **E3 (`dm`) known, not fixed** (2026-12-01):
+  - in the one-row module layout the `lab results` key lines can cover the `ae` lines, so the `ae` key cannot be clicked until
+    a card is moved (the list view Add button is not affected by the lines). In the 1400 px gadget screenshots the keys onto `dm`
+    also share one horizontal stretch and are hard to tell apart there;
+  - a module card that R can only serve from its preview (duckdb missing) is still labelled as the whole table (existing
+    behaviour);
+  - "from the dm" in the key notice, tooltips and list view (the spec's wording) can be read as the CDISC `dm` table, as in
+    "ae to dm by STUDYID, USUBJID, from the dm";
+  - tests, older than E3: `test-layout-browser.R:3181` and `:3236` use `sv_acc_ready`, defined only in
+    `test-access-browser.R`, which gives about 2000 "restarting interrupted promise evaluation" warnings when `layout-browser`
+    runs without that file;
+  - the other deferred minors are the "minor (deferred)" lines in
+    `.superpowers/sdd/2026-11-30-e3-dm-implementation/progress.md` (the two about CLAUDE.md are done); the final review of
+    the branch triages them.
 - **E2 follow-ups** (0.12.0, from the task reviews and the final review 2026-11-29; none gives a silently different join result):
   - list view: when Add makes or reuses a join step in the reverse direction, the Columns choice is dropped with no notice (toast, or map it);
     when `columnsBefore` is null the "already in" fallback reads the raw card columns, so it misses columns from an earlier join;
@@ -461,6 +473,96 @@ Each sub-project gets its own spec, plan and build, in this order:
 
 
 ## Log
+
+### 2026-12-06 - E3 RStudio checks: all three viewers passed, one bug found and fixed (branch `e/dm`, not pushed)
+- **Verified (reported by the user, dialog viewer):** open a `dm` (cards, dashed keys, notice), Hide suggestions / Esc /
+  Show keys, accept a key, Data model view with Copy, Insert into the editor (the inserted code reproduced the declared
+  keys: primary and foreign keys `identical`), a join drawn from `lb` to `dm_` (unique key on `dm_`, foreign key with
+  `ref_columns`, orphan comment; `dm_examine_constraints()` reported only U9), and the list view (suggested keys with
+  Add, Data model section). **Viewer pane:** steps 0 to 9 all passed (reported by the user). **External browser:** steps 2 to 9 all passed (reported by the user).
+  All three viewers are done.
+- **Bug found (step 4):** accepting a dashed dm key and pressing Ctrl+Z left no line on the canvas (the join went, the
+  dashed key did not come back). Fixed in a4c130d: undo and redo redraw the dm's unjoined keys unless the user hid the
+  suggestions (`redrawDmKeysAfterUndo()`, `_dmHiddenByUser`); real-Chrome test added in test-dm-browser.R (395 pass).
+  The user retested the fix in the dialog: passed.
+- **Pane note:** the pane blocks the console while the canvas is open: close it with Done or Cancel before running R code
+  (a second `sideview()` inside it gives "Can't call runApp() from within runApp()"; Restart R clears it). Insert Script works while it is open.
+- **Notes for the next viewers:** the key check line is in the drawer's Pipeline tab only; the join direction decides
+  the parent (drawn from child to parent); the inserted code must be assigned to a name to compare it with the original.
+
+### 2026-12-05 - E3 final review fixes (branch `e/dm`, not pushed)
+- **Change:** the `dm` code (`dmCode()`) keeps a join-derived foreign key whose child has keys with no parent row and now
+  adds a comment line for it; a join on other columns than a declared key between its tables gets a comment line too.
+  NEWS, the `dmCode` JSDoc, spec 5.3 (also its unique-key wording), the implementation plan, the `sv_dm_expr` roxygen and
+  one stale test comment now match the code.
+- **How the orphan line is decided:** from join-check counts that the R reply, the lazy twin and the browser twin all
+  have (`n_*`, `matched_*`, `na_*`, `rule_dropped_*`). A child row with any key part missing is skipped, as `dm`'s
+  constraint check does. **Limit:** without a date rule, with several key columns and missing parts on both sides, the
+  line can be missing; it is never written wrongly.
+- **Verified (Windows, R 4.5.2, `NOT_CRAN=true`, filtered runs only):** the new tests against 835e8cc: 6 tests fail
+  (29 expectations). With the fix: files matching `dm` (2026-12-01, including real Chrome) FAIL 0, SKIP 0, PASS 1130,
+  1 warning (shiny built under a newer R); the files app, assets, codebook, compare, computer-use-gui, copilot, derive,
+  derive-code, diagnostics, features-verification, join-rules, merged, pipeline, say, stack, state and supp
+  FAIL 0, WARN 0, SKIP 0, PASS 22665. `node --check` on sv-pipeline.js. Real headless Chrome: both comment lines
+  show in the drawer's and the list view's Data model code (screenshots looked at). Site rebuilt, `check_pkgdown()`
+  clean, dev-note pages scrubbed.
+- **After the fix commits (2026-12-05, 8109526):** full `devtools::test()` (`NOT_CRAN=true`): 0 failed expectations,
+  0 skips, 37423 passed, **2 errors**, both `Page.loadEventFired` timeouts in `test-access-browser.R` (:37, :1067); that
+  file run alone: FAIL 0, PASS 394, 1 warning. `devtools::check()`: **1 error** (the localStorage test,
+  `test-a11y-browser.R:580`), 0 warnings, 1 note (a `NULL` file in the check directory); that file run alone: FAIL 0,
+  PASS 1212. So neither run was green in one pass.
+- **Correction from the re-review:** the orphan line can be written wrongly after all: date-time keys in different time
+  zones, and (R check only, contrived) double keys with very different decimals, because the join check compares keys
+  as text. A character child key against an integer parent key gets no line. Left as is. CI and RStudio by hand: not run.
+
+### 2026-12-01 - E3: `dm` import and export, version 0.13.0 (branch `e/dm`, not pushed)
+- **Change:** a `dm` object opens as one card per table; its foreign keys are dashed suggested lines (Hide suggestions / Esc,
+  Show keys); the Data model view writes the canvas as `dm` package code; module `$dm_code()`. `dm` stays in Suggests.
+  The docs round added NEWS, CLAUDE.md, README, roxygen, the site, `skip_if_not_installed("dm")` in five tests of
+  `test-dm.R`, and two reworded NEWS lines (see pkgdown below).
+- **Full suite** (`NOT_CRAN=true devtools::test()`, before the `test-dm.R` change): all 41 files ran, 0 failed expectations,
+  0 skips, 35088 passed, **1 error**: `Page.loadEventFired` timeout at `test-layout-browser.R:3740`. The `layout-browser`
+  filter alone afterwards: FAIL 0, SKIP 0, PASS 1267. Warnings (2098): 2096 "restarting interrupted promise evaluation"
+  (the `sv_acc_ready` lines in Backlog) and 2 chromote "deregister_and_dec" messages with that timeout.
+- **Without `dm`** (child R process whose library path was a temporary folder of junctions to every user-library package but
+  `dm`; nothing uninstalled): plain tables work in `sideview()`, `sideview_widget()` and `sv_suggest_mappings()`; a fake
+  `dm`-class object gets a clear error. The first run found 5 tests in `test-dm.R` that errored instead of skipping; after
+  the fix `filter = "dm"` gave FAIL 0, ERROR 0, SKIP 68, PASS 307. With `dm`, `filter = "^dm$"`: FAIL 0, PASS 293.
+- **`devtools::check()`, run twice, neither free of errors:** both 0 warnings; each had 1 error from one failed test.
+  Run 1: `test-a11y-browser.R:580` (the injected script that blocks `localStorage` had no effect); FAIL 1, SKIP 27,
+  PASS 33984; notes: `''NULL''` in the check directory (known here) and "unable to verify current time". Run 2, nothing
+  else running: `Page.loadEventFired` timeout at `test-layout-browser.R:3083`; FAIL 1, SKIP 27, PASS 33963; note:
+  `''NULL''` only. Each failed test passed in the other check run and in the full suite. The check's warnings and skips
+  were not itemised.
+- **Without this branch** (probe scripts, also run against an export of 99b790d): the `localStorage` symptom happens
+  there, "not blocked" on the new document in 17 of 30 runs. It was **not** reproduced on the branch (0 of 10 completed
+  runs: 8 in `t8-nav-branch.log`, 2 in `t8-nav-probe.log`; a load timeout ended both passes). For the load timeouts the
+  load probe (`t8-load-probe.R`) was **invalid**: the app R process had exited in every one of the six rounds
+  (`kill()` returned FALSE) and no normal page opened after the first Chrome error page, so its totals say nothing.
+  Likely cause, not verified: it held no page open, so the gadget's no-session grace period stopped the app. Before the
+  app stopped, a fully loaded page with no load event within the probe's 20 s was seen once on 99b790d and twice on the
+  branch. No cause is established for either failure; no browser test or helper was changed.
+- **Real headless Chrome** (`sideview(sv_dm_fixture() as d)`, 1400 and 700 px, light and dark, real clicks, 20 screenshots
+  looked at): dashed keys, the notice with Hide suggestions, toolbar Hide suggestions / Show keys, the list view's four key
+  rows with Add, and the Data model code in the drawer and list view; no JS errors, no sideways page scroll. No key was
+  accepted in this script (the `dm` browser tests cover that). The notice covers list view fields while it shows (9 s).
+- **pkgdown:** `check_pkgdown()` clean. `build_site()` failed twice with the same cause: downlit links an inline span that
+  is only a `dm` function with its package prefix, which loads `dm`, whose load hook then needs `DiagrammeRsvg` (not
+  installed). First on the news page (two NEWS spans, reworded). Then, in fix round 1, on this file: the first version of
+  this entry quoted such spans, was written after the last build, and so commit d98d064 did not build. **Do not put an
+  inline code span that is only a `dm` function with its package prefix (with or without empty parentheses) in NEWS,
+  articles or any root `.md` file, and build the site after the last edit to them.** (NEWS was reworded after the two
+  check runs.) `docs/CLAUDE.*` and `docs/MEMORY.*` removed with their sitemap and search entries. CI was not run.
+- **RStudio checks: NOT yet done (the user does these).** In each of dialog, Viewer pane and external browser: open a `dm`
+  object, accept a key, open Data model, Insert.
+
+### 2026-11-30 - sideview 0.12.0 released
+- **CRAN:** the package page shows 0.12.0, published 2026-11-30. The reviewer note left out the compare fix: compare is
+  not in 0.3.0 (checked in its CRAN source), so CRAN users never had that bug.
+- **GitHub:** annotated tag `v0.12.0` on 26022cc (the source of the uploaded file) and release "sideview 0.12.0",
+  marked latest, with the 0.12.0 NEWS section and a link to the changelog.
+- **For next time:** a `pkgdown` job on PR #42 failed because Ubuntu's package servers could not be reached; not a
+  code fault, so the job was rerun.
 
 ### 2026-11-30 - D3 compare fix: RStudio hand checks passed
 - **Verified (reported by the user; code of the merged `main`, fba1107):** all 12 steps passed. Console: normal compare

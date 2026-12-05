@@ -11,7 +11,7 @@ discrepancy recoding, and LLM-assisted tidyverse code generation."><meta propert
 
     <a class="navbar-brand me-2" href="../index.html">sideview</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.12.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.13.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -69,7 +69,10 @@ discrepancy recoding, and LLM-assisted tidyverse code generation.</p>
 
 <dl><dt id="arg--">...<a class="anchor" aria-label="anchor" href="#arg--"></a></dt>
 <dd><p>Arbitrary table objects (<code>data.frame</code>, <code>tibble</code>, <code>matrix</code>,
-<code>table</code>, <code>gt</code>, <code>flextable</code>, <code>htmlwidgets</code>), named or unnamed.</p></dd>
+<code>table</code>, <code>gt</code>, <code>flextable</code>, <code>htmlwidgets</code>), named or unnamed. A <code>dm</code>
+object (the dm package) becomes one card per table it holds (its argument
+name is not used); its foreign keys are drawn as suggested joins, and table
+names must then be unique across all the tables.</p></dd>
 
 
 <dt id="arg-title">title<a class="anchor" aria-label="anchor" href="#arg-title"></a></dt>

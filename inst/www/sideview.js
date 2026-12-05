@@ -742,6 +742,10 @@ function sendToShiny(name, value) {
     this.panzoom = null;
     this.generatedCode = '';
     this.suggestedConnections = [];
+    // a dm's keys, kept so Show keys can draw them again
+    this.dmRows = [];
+    // true when a card change took drawn dm lines away and the keys that follow have not come yet
+    this._dmDropped = false;
     this.lastDiscrepancy = null;
     // Join diagnostics by join signature (tables + keys); see joinDiagFor().
     this.joinDiag = {};
@@ -801,6 +805,7 @@ function sendToShiny(name, value) {
     this.ruleDraft = null;
     // the join step whose Columns picker is open (one at a time, never beside the rule row)
     this.colsOpen = null;
+    this.dmOpen = false;  // the drawer's Data model view
     // the starting style of the generated code: option (widget), data attribute (gadget), else dplyr;
     // a loaded state's own style wins over it (see applyState)
     this.initialStyle = this.options.codeStyle ||
@@ -812,6 +817,7 @@ function sendToShiny(name, value) {
         if (label === 'undo' || label === 'redo') {
           self.forgetSuppChecks(null);
           self.syncSplinesToJoins();
+          self.redrawDmKeysAfterUndo();
         }
         self.announceStepChange(label);
         self.renderPipeline();
@@ -869,6 +875,9 @@ function sendToShiny(name, value) {
       (this.container.getAttribute ? this.container.getAttribute('data-sv-view') : null);
     this._pendingView = null;
     if (startView === 'list') this.setView('list', { silent: true });
+    // A widget carries a dm's keys: they are drawn once the cards are laid out, after any restored state.
+    this._pendingDm = this.options.suggestions || null;
+    this.drawPendingDm();
 
     // Registered last: an engine whose setup threw never replaces a working one for this ns.
     this.registerEngine();
@@ -1296,6 +1305,7 @@ function sendToShiny(name, value) {
         if (self.arrangeCards(true) && !self._restoredView) self.fitAll({ maxScale: 1, minScale: Math.max(READABLE_SCALE, self.minScaleNow()) });
         self.scheduleSnapshot();
       }
+      self.drawPendingDm();
       self.scheduleConnectorUpdate();
     };
     this._needsInitialLayout = true;
@@ -1906,6 +1916,17 @@ function sendToShiny(name, value) {
     vt.setAttribute('data-sv-view-toggle', '');
     vt.setAttribute('aria-pressed', this.view === 'list' ? 'true' : 'false');
     vt.title = 'List view: the tables as text, for keyboard and screen-reader use';
+    // Hide suggestions / Show keys: a text button, shown only when it has something to do.
+    if (!tb.querySelector('[data-action="toggle-suggestions"]')) {
+      var sb = document.createElement('button');
+      sb.type = 'button';
+      sb.className = 'sideview-btn sideview-suggest-toggle';
+      sb.setAttribute('data-action', 'toggle-suggestions');
+      sb.hidden = true;
+      var drawerBtn = tb.querySelector('[data-action="toggle-drawer"]');
+      if (drawerBtn && drawerBtn.parentNode === tb) tb.insertBefore(sb, drawerBtn);
+      else tb.appendChild(sb);
+    }
   };
 
   // Keys in the shortcut list. Kept in sync with the keydown handlers.
@@ -1922,7 +1943,7 @@ function sendToShiny(name, value) {
     [['/'], 'Type an AI prompt'],
     [['Ctrl+Z', 'Ctrl+Y'], 'Undo / redo a pipeline step'],
     [['Ctrl+Enter'], 'Add the step in a builder tab, or apply a date rule'],
-    [['Esc'], 'Cancel a connection, close a popover, or restore a card'],
+    [['Esc'], 'Cancel a connection, close a popover, or restore a card, or hide suggested joins'],
     [['?'], 'Show or hide this list']
   ];
 
@@ -2731,12 +2752,27 @@ function sendToShiny(name, value) {
             }
           });
         }
+      } else if (action === 'show-data-model') {
+        self.toggleDataModel(btn);
+      } else if (action === 'copy-dm') {
+        self.copyDataModel(btn);
+      } else if (action === 'insert-dm') {
+        var model = self.dataModel();
+        if (model.pending || !model.code) return;
+        // like Insert Script, but nothing is cleared: it is not the pipeline's code that was inserted
+        if (self.sendToR('inject_script', { code: model.code }, 'Insert Script')) {
+          self.announce('Code inserted.');
+          self.showToast('Code inserted into script!', 'success', null, { silent: true });
+        }
       } else if (action === 'pipeline-undo') {
         self.undoPipeline();
       } else if (action === 'pipeline-redo') {
         self.redoPipeline();
       } else if (action === 'clear-operation') {
         self.clearOperations();
+      } else if (action === 'toggle-suggestions') {
+        if (self.suggestedConnections.length) self.hideSuggestions();
+        else self.showKeys();
       } else if (action === 'suggest-mappings') {
         self.requestSuggestedMappings();
       } else if (action === 'apply-auto-clean') {
@@ -3253,6 +3289,11 @@ function sendToShiny(name, value) {
       var maxed = self.overlay ? self.overlay.querySelector('.sideview-card.is-maximized') : null;
       if (maxed) {
         self.toggleMaximizeCard(maxed, maxed.querySelector('[data-action="maximize-card"]'));
+        return;
+      }
+      // last in line: nothing else took Escape (a field being typed in keeps it)
+      if (self.suggestedConnections.length && self.ownsKeyboard() && !isTypingTarget(e.target)) {
+        self.hideSuggestions();
       }
     });
 
@@ -3426,6 +3467,10 @@ function sendToShiny(name, value) {
     if (isLazyCard) cardEl.dataset.lazy = String(cardData.lazy);
     if (isTruncated) cardEl.dataset.truncated = 'true';
     if (cardData.codeRef) cardEl.dataset.codeRef = String(cardData.codeRef);
+    // a card from a dm: as the gadget's data-dm, data-dm-keys and data-source (JSON text)
+    if (cardData.dm) cardEl.dataset.dm = JSON.stringify(cardData.dm);
+    if (cardData.dmKeys) cardEl.dataset.dmKeys = JSON.stringify(cardData.dmKeys);
+    if (cardData.dataSource) cardEl.dataset.source = JSON.stringify(cardData.dataSource);
     cardEl.dataset.rowsBasis = isPreviewCard ? 'preview' : 'full';
     if ((isLazyCard || isTruncated) && shownRows != null) cardEl.dataset.previewRows = String(shownRows);
     header.innerHTML = [
@@ -3514,7 +3559,8 @@ function sendToShiny(name, value) {
       colLabels: cardData.col_labels || null,
       colInexact: cardData.col_inexact === undefined ? null : cardData.col_inexact,
       cdisc: cardData.cdisc || null,
-      derivedInputs: cardData.derived ? asArray(cardData.derived.inputs).map(String) : null
+      derivedInputs: cardData.derived ? asArray(cardData.derived.inputs).map(String) : null,
+      colNames: importedColNames(cardEl, cardEl._virtualTable)
     };
     this.cards.set(cardId, cardMeta);
     this.renderCdiscBadge(cardMeta);
@@ -3551,12 +3597,22 @@ function sendToShiny(name, value) {
         lazy: d.lazy || null, codeRef: d.codeRef || null,
         // R class names; setTables maps them to kinds (Date, date-time, numeric, ...) for the date-rule check
         kinds: (vt && vt.colTypes) || {},
-        // the card's column order, and whether its rows are only a preview the engine cannot check against R
+        // the card's column order, and whether its rows are only a preview: a lazy card in a widget, or one R
+        // can only answer from its preview (no duckdb, or a lost link: markCardPreview() syncs again)
         columns: self.cardColNames(c.name),
-        partial: !self.hasR() && d.rowsBasis === 'preview'
+        partial: d.rowsBasis === 'preview',
+        // for the dm: where the card came from, and what the export may take from it. Only a data
+        // frame (or lazy table) card has the engine's grid; gt, flextable and htmlwidget cards do not.
+        dm: parseJsonText(d.dm),
+        dmKeys: parseJsonText(d.dmKeys),
+        source: parseJsonText(d.source),
+        derived: d.derived === 'true',
+        tabular: !!vt,
+        colNames: c.colNames || []
       };
     });
     this.pipeline.setTables(meta);
+    this.updateSuggestButton();
     // a card came or went: the Merge into buttons name their targets on the canvas
     this.refreshSuppButtons();
     this.stackCardsChanged();
@@ -3724,7 +3780,8 @@ function sendToShiny(name, value) {
         x: parseFloat(cardEl.style.left) || 0,
         y: parseFloat(cardEl.style.top) || 0,
         colLabels: parseJsonAttr(cardEl, 'data-col-labels'),
-        cdisc: parseJsonAttr(cardEl, 'data-cdisc')
+        cdisc: parseJsonAttr(cardEl, 'data-cdisc'),
+        colNames: importedColNames(cardEl, cardEl._virtualTable)
       };
       self.cards.set(cardId, cardMeta);
       self.renderCdiscBadge(cardMeta);
@@ -3756,6 +3813,9 @@ function sendToShiny(name, value) {
       vt.remote.total = shown;
       vt.resetRemote();
     }
+    // The data model takes no key from a check on this card, also from one made before the link was lost.
+    this.syncTableMeta();
+    this.scheduleSnapshot();
     // Checks still waiting on the whole table are answered from the preview, and say so.
     this.renderPipeline();
     this.renderJoinCheck();
@@ -3883,14 +3943,184 @@ function sendToShiny(name, value) {
       });
     }
     this.suggestedConnections = [];
+    // cleared on purpose (Hide, Escape, a new set of lines): later keys must not bring them back
+    this._dmDropped = false;
     if (this.svg) {
       var oldSuggested = this.svg.querySelectorAll('.sideview-spline-suggested');
       for (var i = 0; i < oldSuggested.length; i++) {
         if (oldSuggested[i].parentNode) oldSuggested[i].parentNode.removeChild(oldSuggested[i]);
       }
     }
-    pruneHitPaths(this);
+    this.suggestionsChanged();
   };
+
+  /** After suggested paths went away or arrived: drop dead hit paths and relabel the toolbar button. */
+  SideviewEngine.prototype.suggestionsChanged = function () {
+    pruneHitPaths(this);
+    this.updateSuggestButton();
+  };
+
+  /** 'Hide suggestions' while any are drawn; else 'Show keys' while a dm's keys can be drawn again. */
+  SideviewEngine.prototype.updateSuggestButton = function () {
+    var btn = this.container.querySelector('[data-action="toggle-suggestions"]');
+    if (!btn) return;
+    var drawn = !!(this.suggestedConnections && this.suggestedConnections.length);
+    var again = false;
+    if (!drawn && this.dmRows && this.dmRows.length && this.cards) {
+      var tables = (this.pipeline && this.pipeline.tables) || {};
+      this.cards.forEach(function (card) {
+        if (tables[card.name] && tables[card.name].dm) again = true;
+      });
+    }
+    btn.hidden = !(drawn || again);
+    var label = drawn ? 'Hide suggestions' : 'Show keys';
+    if (btn.textContent !== label) btn.textContent = label;
+  };
+
+  // ---- a dm's keys ----------------------------------------------------------
+
+  var DM_REFUSAL = 'These tables already have a join. The other key stays in the dm export.';
+
+  /** A set of key pairs [{left, right}] as one comparable string. */
+  function pairSetSig(pairs) {
+    var seen = {};
+    pairs.forEach(function (p) { seen[JSON.stringify([p.left, p.right])] = true; });
+    return Object.keys(seen).sort().join('|');
+  }
+
+  /** The joins between two tables, each as the signature of its key pairs read from "from" to "to":
+   *  one for each join step (either direction) and one for the canvas connections. */
+  SideviewEngine.prototype.joinSigsBetween = function (from, to) {
+    var sigs = [];
+    (this.pipeline.steps || []).forEach(function (s) {
+      if (s.kind !== 'join' || !s.by || !s.by.length) return;
+      if (s.table === from && s.right === to) sigs.push(pairSetSig(s.by));
+      else if (s.table === to && s.right === from) {
+        sigs.push(pairSetSig(s.by.map(function (p) { return { left: p.right, right: p.left }; })));
+      }
+    });
+    var wired = [];
+    (this.connections || []).forEach(function (c) {
+      if (c.fromTable === from && c.toTable === to) wired.push({ left: c.fromCol, right: c.toCol });
+      else if (c.fromTable === to && c.toTable === from) wired.push({ left: c.toCol, right: c.fromCol });
+    });
+    if (wired.length) sigs.push(pairSetSig(wired));
+    return sigs;
+  };
+
+  /** True when the two tables have a join on other keys: a dm's key must not be added to it. */
+  SideviewEngine.prototype.dmKeyRefused = function (from, to, pairs) {
+    var sig = pairSetSig(pairs);
+    return this.joinSigsBetween(from, to).some(function (s) { return s !== sig; });
+  };
+
+  /** True when the two tables are already joined on exactly these keys. */
+  SideviewEngine.prototype.dmKeyJoined = function (from, to, pairs) {
+    return this.joinSigsBetween(from, to).indexOf(pairSetSig(pairs)) >= 0;
+  };
+
+  SideviewEngine.prototype.refuseDmKey = function () {
+    this.showToast(DM_REFUSAL, 'warning');
+  };
+
+  /** Draws one dashed group for each stored key; returns the child table of each group drawn. */
+  SideviewEngine.prototype.drawDmGroups = function () {
+    var self = this;
+    var groups = {};
+    var order = [];
+    this.dmRows.forEach(function (c) {
+      if (!c || !c.group) return;
+      if (!groups[c.group]) { groups[c.group] = []; order.push(c.group); }
+      groups[c.group].push(c);
+    });
+    var drawn = [];
+    order.forEach(function (g) {
+      var child = self.renderSuggestedGroup(g, groups[g]);
+      if (child) drawn.push(child);
+    });
+    return drawn;
+  };
+
+  /** Store a dm's keys and draw them; "announce" adds the toast. */
+  SideviewEngine.prototype.showDmSuggestions = function (rows, announce) {
+    var self = this;
+    this.dmRows = asArray(rows);
+    this.clearSuggestedSplines();
+    this._dmHiddenByUser = false;
+    var drawn = this.drawDmGroups();
+    this.suggestionsChanged();
+    this.updateConnectors();
+    this.listHook('onSuggested', { candidates: this.dmRows });
+    if (!announce || !drawn.length) return;
+    var info = (this.pipeline.tables || {})[drawn[0]];
+    var expr = info && info.dm && info.dm.expr;
+    this.showToast((expr ? expr + ': ' : '') + (drawn.length === 1
+      ? '1 key from the dm is drawn as a dashed line. Click it to add it as a join.'
+      : drawn.length + ' keys from the dm are drawn as dashed lines. Click one to add it as a join.'),
+      'info', 'dm-keys', { action: { label: 'Hide suggestions', run: function () { self.hideSuggestions(); } } });
+  };
+
+  /** New rows for a dm's keys: the canvas redraws, with no toast, only if some are drawn now or the
+   *  card changes sent ahead of the rows took drawn ones away. */
+  SideviewEngine.prototype.updateDmSuggestions = function (rows) {
+    this.dmRows = asArray(rows);
+    // the list view holds its own copy of the keys, whatever the canvas is drawing
+    this.listHook('replaceDm', this.dmRows);
+    var dm = [];
+    var other = [];
+    this.suggestedConnections.forEach(function (s) { (s.dm ? dm : other).push(s); });
+    if (!dm.length && !this._dmDropped) { this.updateSuggestButton(); return; }
+    this._dmDropped = false;
+    dm.forEach(function (s) { if (s.path && s.path.parentNode) s.path.parentNode.removeChild(s.path); });
+    this.suggestedConnections = other;
+    this.drawDmGroups();
+    this.suggestionsChanged();
+    this.updateConnectors();
+  };
+
+  /** The widget's keys wait until the cards have been laid out (a widget can start hidden). */
+  SideviewEngine.prototype.drawPendingDm = function () {
+    if (!this._pendingDm || (this._needsInitialLayout && this.view !== 'list')) return;
+    var rows = this._pendingDm;
+    this._pendingDm = null;
+    this.showDmSuggestions(rows, true);
+  };
+
+  SideviewEngine.prototype.hideSuggestions = function () {
+    this.dismissToast('dm-keys');
+    this.clearSuggestedSplines();
+    this._dmHiddenByUser = true;
+  };
+
+  /** Undo or redo took a join away: draw the dm's key again (it is a suggestion once more), unless the
+   *  user hid the suggestions on purpose. Keys that are joined are not drawn. */
+  SideviewEngine.prototype.redrawDmKeysAfterUndo = function () {
+    if (this._dmHiddenByUser || !this.dmRows || !this.dmRows.length) return;
+    this.showDmSuggestions(this.dmRows, false);
+  };
+
+  /** Draw the dm's keys that are not joined yet. */
+  SideviewEngine.prototype.showKeys = function () {
+    this.showDmSuggestions(this.dmRows, false);
+    if (!this.suggestedConnections.length) this.showToast('No suggested joins found', 'info');
+  };
+
+  // The connection a drawn suggestion becomes, on the ports its entry holds.
+  function suggestedJoin(s) {
+    var c1 = s.fromElement.closest('.sideview-card');
+    var c2 = s.toElement.closest('.sideview-card');
+    return {
+      fromCard: c1 ? c1.dataset.cardId : s.fromTable,
+      fromTable: s.fromTable,
+      fromCol: s.fromCol,
+      fromElement: s.fromElement,
+      toCard: c2 ? c2.dataset.cardId : s.toTable,
+      toTable: s.toTable,
+      toCol: s.toCol,
+      toElement: s.toElement,
+      type: 'left_join'
+    };
+  }
 
   SideviewEngine.prototype.renderSuggestedSplines = function (suggestions) {
     var self = this;
@@ -3957,11 +4187,6 @@ function sendToShiny(name, value) {
       var p2 = self.findPortElement(toTable, toCol);
       if (!p1 || !p2) return;
 
-      var card1 = p1.closest('.sideview-card');
-      var card2 = p2.closest('.sideview-card');
-      var card1Id = card1 ? card1.dataset.cardId : fromTable;
-      var card2Id = card2 ? card2.dataset.cardId : toTable;
-
       var path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
       path.setAttribute('class', 'sideview-connector-path sideview-spline-suggested dashMove');
       path.dataset.suggested = 'true';
@@ -3985,25 +4210,15 @@ function sendToShiny(name, value) {
         e.stopPropagation();
         e.preventDefault();
 
+        var sIdx = self.suggestedConnections.findIndex(function (s) { return s.path === path; });
+        if (sIdx === -1) return;
+        // the ports the entry holds now: replaceCard() moves them to the card's new columns
+        var live = self.suggestedConnections.splice(sIdx, 1)[0];
         if (path.parentNode) {
           path.parentNode.removeChild(path);
         }
-        var sIdx = self.suggestedConnections.findIndex(function (s) { return s.path === path; });
-        if (sIdx !== -1) {
-          self.suggestedConnections.splice(sIdx, 1);
-        }
-
-        self.addConnection({
-          fromCard: card1Id,
-          fromTable: fromTable,
-          fromCol: fromCol,
-          fromElement: p1,
-          toCard: card2Id,
-          toTable: toTable,
-          toCol: toCol,
-          toElement: p2,
-          type: 'left_join'
-        });
+        self.suggestionsChanged();
+        self.addConnection(suggestedJoin(live));
 
         self.showToast('Accepted suggested mapping: ' + fromCol + ' ↔ ' + toCol + ' (' + confPct + '%)', 'success');
       });
@@ -4033,7 +4248,8 @@ function sendToShiny(name, value) {
     visit: 'visit key'
   };
 
-  // One CDISC key set: a dashed path per key, accepted together as a single join.
+  // One CDISC key set or one dm foreign key: a dashed path per key pair, accepted together as a single
+  // join. Returns the child (from) table when the group was drawn.
   SideviewEngine.prototype.renderSuggestedGroup = function (groupId, rows) {
     var self = this;
     var pairs = [];
@@ -4051,10 +4267,16 @@ function sendToShiny(name, value) {
     pairs = pairs.filter(function (p) { return p.fromTable === fromTable && p.toTable === toTable; });
     // a SUPP-- group (from the SUPP card to its parent) is a merge, not a join
     var isSupp = rows[0].kind === 'supp';
+    // a dm group is one foreign key: drawn or left out whole
+    var isDm = rows[0].kind === 'dm';
+    var asBy = function (list) {
+      return list.map(function (p) { return { left: p.fromCol, right: p.toCol }; });
+    };
+    if (isDm && self.dmKeyJoined(fromTable, toTable, asBy(pairs))) return;
 
     // Keys already connected (either direction) are not offered again.
     pairs = pairs.filter(function (p) {
-      return isSupp || !self.connections.some(function (conn) {
+      return isSupp || isDm || !self.connections.some(function (conn) {
         return (conn.fromTable === p.fromTable && conn.fromCol === p.fromCol &&
                 conn.toTable === p.toTable && conn.toCol === p.toCol) ||
                (conn.fromTable === p.toTable && conn.fromCol === p.toCol &&
@@ -4064,7 +4286,7 @@ function sendToShiny(name, value) {
     if (!pairs.length) return;
 
     // An existing join in the opposite direction decides: the new keys follow it.
-    var opposite = !isSupp && (self.connections.some(function (conn) {
+    var opposite = !isSupp && !isDm && (self.connections.some(function (conn) {
       return conn.fromTable === toTable && conn.toTable === fromTable;
     }) || (self.pipeline.steps || []).some(function (s) {
       return s.kind === 'join' && s.table === toTable && s.right === fromTable;
@@ -4094,7 +4316,9 @@ function sendToShiny(name, value) {
     var cols = pairs.map(function (p) {
       return p.fromCol === p.toCol ? p.fromCol : p.fromCol + '=' + p.toCol;
     }).join(', ');
-    var titleText = isSupp
+    var titleText = isDm
+      ? 'Suggested join from the dm: ' + fromTable + ' to ' + toTable + ' by ' + cols + '. Click to accept'
+      : isSupp
       ? 'Suggested CDISC merge: ' + fromTable + ' into ' + toTable + ' (one column per QNAM). Click to merge'
       : 'Suggested CDISC join: ' + fromTable + ' to ' + toTable + ' by ' + cols +
         (kind && CDISC_KIND_LABELS[kind] ? ' (' + CDISC_KIND_LABELS[kind] + ')' : '') +
@@ -4106,35 +4330,32 @@ function sendToShiny(name, value) {
     function accept(e) {
       if (e) { e.stopPropagation(); e.preventDefault(); }
       if (accepted) return;
+      // refused before anything changes: the paths stay and nothing is added to undo
+      if (isDm && self.dmKeyRefused(fromTable, toTable, asBy(pairs))) {
+        self.refuseDmKey();
+        return;
+      }
       accepted = true;
+      // the entries, not what was resolved when drawn: replaceCard() moves their ports
+      var live = self.suggestedConnections.filter(function (s) { return members.indexOf(s.path) >= 0; });
       members.forEach(function (m) {
         if (m.parentNode) m.parentNode.removeChild(m);
       });
       self.suggestedConnections = self.suggestedConnections.filter(function (s) {
         return members.indexOf(s.path) < 0;
       });
-      pruneHitPaths(self);
+      self.suggestionsChanged();
       if (isSupp) {
         // the merge check decides; its reply adds the supp step (never a join)
         self.mergeSupp(fromTable, toTable, null);
         return;
       }
-      self.addConnections(resolved.map(function (r) {
-        var c1 = r.p1.closest('.sideview-card');
-        var c2 = r.p2.closest('.sideview-card');
-        return {
-          fromCard: c1 ? c1.dataset.cardId : r.pair.fromTable,
-          fromTable: r.pair.fromTable,
-          fromCol: r.pair.fromCol,
-          fromElement: r.p1,
-          toCard: c2 ? c2.dataset.cardId : r.pair.toTable,
-          toTable: r.pair.toTable,
-          toCol: r.pair.toCol,
-          toElement: r.p2,
-          type: 'left_join'
-        };
-      }));
-      self.showToast('Accepted CDISC join: ' + fromTable + ' to ' + toTable + ' by ' + cols, 'success');
+      // a path left over from before the same join was added some other way
+      if (isDm && self.dmKeyJoined(fromTable, toTable, asBy(pairs))) return;
+      if (!live.length) return;
+      self.addConnections(live.map(suggestedJoin));
+      self.showToast((isDm ? 'Accepted join from the dm: ' : 'Accepted CDISC join: ') +
+        fromTable + ' to ' + toTable + ' by ' + cols, 'success');
     }
 
     resolved.forEach(function (r) {
@@ -4167,9 +4388,11 @@ function sendToShiny(name, value) {
         toCol: r.pair.toCol,
         toElement: r.p2,
         confidence: 1,
-        reason: 'CDISC rule'
+        dm: isDm,
+        reason: isDm ? 'dm foreign key' : 'CDISC rule'
       });
     });
+    return fromTable;
   };
 
   /** Marker ids are per engine so two canvases on one page never share a <marker>. */
@@ -4826,6 +5049,12 @@ function sendToShiny(name, value) {
       if (touchesFrom) c.fromElement = portOf(next, c.fromCol) || c.fromElement;
       if (touchesTo) c.toElement = portOf(next, c.toCol) || c.toElement;
     });
+    // Suggested joins follow in the same way; one on a column that is gone goes, with its whole group.
+    this.suggestedConnections.forEach(function (s) {
+      if (s.fromTable === name) s.fromElement = portOf(next, s.fromCol);
+      if (s.toTable === name) s.toElement = portOf(next, s.toCol);
+    });
+    this.dropSuggestions(function (s) { return !s.fromElement || !s.toElement; });
 
     var out = this.pipeline.disableMissing(name, columns, oldColumns);
     // R rebuilt a derived card from the new data and recomputed its plan (a SUPP merge's IDVARs, key kinds):
@@ -4861,6 +5090,20 @@ function sendToShiny(name, value) {
     return out;
   };
 
+  /** Take away the drawn suggestions `test` picks; a suggested group goes whole when one of its lines does. */
+  SideviewEngine.prototype.dropSuggestions = function (test) {
+    var self = this;
+    var gone = {};
+    this.suggestedConnections.forEach(function (s) { if (s.group && test(s)) gone[s.group] = true; });
+    this.suggestedConnections = this.suggestedConnections.filter(function (s) {
+      var drop = test(s) || (!!s.group && !!gone[s.group]);
+      if (drop && s.dm) self._dmDropped = true;
+      if (drop && s.path && s.path.parentNode) s.path.parentNode.removeChild(s.path);
+      return !drop;
+    });
+    this.suggestionsChanged();
+  };
+
   /** Take a card off the canvas; its steps and joins are disabled, not deleted. */
   SideviewEngine.prototype.removeCard = function (name) {
     var meta = this.cardMetaByName(name);
@@ -4870,6 +5113,7 @@ function sendToShiny(name, value) {
     this.connections.slice().forEach(function (c) {
       if (c.fromTable === name || c.toTable === name) self.dropConnectionVisually(c);
     });
+    this.dropSuggestions(function (s) { return s.fromTable === name || s.toTable === name; });
     var el = meta.element;
     // keyboard focus and a keyboard connect on this card move on before it goes
     if (this.access) this.access.cardRemoving(el);
@@ -4970,6 +5214,8 @@ function sendToShiny(name, value) {
     this.cards.forEach(function (m) { names.push(m.name); });
     this.send('sideview_snapshot', {
       code: isNoCode(code) ? '' : code,
+      // the Data model view's text, from the same checks: a snapshot never asks for one
+      dm_code: this.pipeline.dmCode(this.joinDiag).code,
       pipeline: JSON.stringify(this.pipeline.steps),
       state: JSON.stringify(this.getState()),
       cards: names
@@ -5243,6 +5489,8 @@ function sendToShiny(name, value) {
         '<option value="%&gt;%">%&gt;%</option><option value="|&gt;">|&gt;</option></select></label>',
         '<label class="sideview-code-choice">Code <select class="sideview-code-select" aria-label="Code style">',
         '<option value="dplyr">dplyr</option><option value="pharmaverse">pharmaverse</option></select></label>',
+        '<button type="button" class="sideview-btn sideview-dm-toggle" data-action="show-data-model" aria-expanded="false">' +
+        'Data model (dm package)</button>',
         '<span class="sideview-step-count" aria-live="polite"></span>'
       ].join('');
       var list = document.createElement('ol');
@@ -5250,6 +5498,10 @@ function sendToShiny(name, value) {
       list.setAttribute('aria-label', 'Pipeline steps');
       pp.insertBefore(list, pp.firstChild);
       pp.insertBefore(bar, list);
+      var dmPanel = document.createElement('div');
+      dmPanel.className = 'sideview-dm-panel';
+      dmPanel.hidden = true;
+      pp.insertBefore(dmPanel, list);
     }
   };
 
@@ -5811,6 +6063,109 @@ function sendToShiny(name, value) {
       btn.classList.toggle('has-code', n > 0);
       btn.setAttribute('aria-label', n ? 'Drawer (' + n + ' pipeline step' + (n === 1 ? '' : 's') + ')' : 'Drawer');
     }
+    this.renderDataModel();
+  };
+
+  // ---- the Data model view (dm package) ----------------------------------------
+  // The drawer's panel and the list view's section show what pipeline.dmCode() writes. It never
+  // changes the pipeline or generatedCode. Table and column names are written with textContent only.
+
+  /** {pending, code, notes}: pending until every join the model reads has its key check. */
+  SideviewEngine.prototype.dataModel = function () {
+    var self = this;
+    var pending = false;
+    this.pipeline.dmJoins().forEach(function (s) { if (!self.joinDiagFor(s)) pending = true; });
+    var m = this.pipeline.dmCode(this.joinDiag);
+    return { pending: pending, code: m.code, notes: m.notes };
+  };
+
+  // Insert only where the pipeline's own Insert Script exists and R can act on it:
+  // not in a module (an untrusted client) and not in a widget.
+  SideviewEngine.prototype.canInsertCode = function () {
+    return this.options.mode !== 'embedded' && typeof this.options.ns !== 'string' &&
+      !!this.container.querySelector('.sideview-drawer-actions [data-action="inject-script"]');
+  };
+
+  SideviewEngine.prototype.toggleDataModel = function (btn) {
+    var panel = this.container.querySelector('.sideview-dm-panel');
+    if (!panel) return;
+    this.dmOpen = !this.dmOpen;
+    panel.hidden = !this.dmOpen;
+    if (btn) btn.setAttribute('aria-expanded', this.dmOpen ? 'true' : 'false');
+    this.renderDataModel();
+  };
+
+  /** Bring the open panel and the list view's section up to date. */
+  SideviewEngine.prototype.renderDataModel = function () {
+    var panel = this.dmOpen ? this.container.querySelector('.sideview-dm-panel') : null;
+    var section = this.listView ? this.listView.bodyFor('datamodel') : null;
+    if (!panel && !section) return;
+    var model = this.dataModel();
+    if (panel) this.fillDataModel(panel, model);
+    if (section) this.fillDataModel(section, model);
+  };
+
+  // Built once per host, then updated in place, so focus and the Copy label stay.
+  SideviewEngine.prototype.fillDataModel = function (host, model) {
+    function make(parent, tag, cls) {
+      var node = document.createElement(tag);
+      node.className = cls;
+      parent.appendChild(node);
+      return node;
+    }
+    function setText(node, text) { if (node.textContent !== text) node.textContent = text; }
+    var view = host.querySelector('.sideview-dm-view');
+    if (!view) {
+      view = make(host, 'div', 'sideview-dm-view');
+      make(view, 'p', 'sideview-dm-status').setAttribute('role', 'status');
+      make(view, 'ul', 'sideview-dm-notes');
+      make(make(view, 'pre', 'sideview-code-block sideview-dm-pre'), 'code', 'sideview-dm-code');
+      var actions = make(view, 'div', 'sideview-dm-actions');
+      // the drawer has a Copy and an Insert Script of its own: the names say what these two take
+      var buttons = [['copy-dm', 'Copy', 'sideview-btn', 'Copy data model code']];
+      if (this.canInsertCode()) {
+        buttons.push(['insert-dm', 'Insert Script', 'sideview-btn sideview-btn-primary', 'Insert Script: data model code']);
+      }
+      buttons.forEach(function (b) {
+        var button = make(actions, 'button', b[2]);
+        button.type = 'button';
+        button.setAttribute('data-action', b[0]);
+        button.textContent = b[1];
+        button.setAttribute('aria-label', b[3]);
+      });
+    }
+    var ready = !model.pending && model.code !== '';
+    var status = view.querySelector('.sideview-dm-status');
+    setText(status, model.pending ? 'Checking joins...' : (!ready && !model.notes.length ? 'No tables to write.' : ''));
+    status.hidden = !status.textContent;
+    // with code, the notes are comment lines in it already; without, they say why there is none
+    var notes = view.querySelector('.sideview-dm-notes');
+    var shown = !model.pending && !ready ? model.notes : [];
+    while (notes.firstChild) notes.removeChild(notes.firstChild);
+    shown.forEach(function (text) {
+      var li = document.createElement('li');
+      li.textContent = text;
+      notes.appendChild(li);
+    });
+    notes.hidden = !shown.length;
+    setText(view.querySelector('.sideview-dm-code'), ready ? model.code : '');
+    view.querySelector('.sideview-dm-pre').hidden = !ready;
+    view.querySelectorAll('.sideview-dm-actions button').forEach(function (b) { b.disabled = !ready; });
+  };
+
+  SideviewEngine.prototype.copyDataModel = function (btn) {
+    var self = this;
+    var model = this.dataModel();
+    if (model.pending || !model.code) return;
+    copyText(model.code, btn.parentNode).then(function (copied) {
+      if (!copied) {
+        self.showToast('Copy failed. Select the code and press Ctrl+C.', 'error');
+        return;
+      }
+      self.announce('Code copied.');
+      btn.textContent = 'Copied!';
+      setTimeout(function () { btn.textContent = 'Copy'; }, 1500);
+    });
   };
 
   // Tables and columns currently on the canvas, for the builder selects.
@@ -5913,6 +6268,7 @@ function sendToShiny(name, value) {
       this.renderPipeline();
       this.renderJoinCheck();
       this.listHook('onJoinDiag', data.id, this.joinDiag[data.id]);
+      this.scheduleSnapshot();
       return;
     }
     ['by', 'unmatched_x', 'unmatched_y', 'type_issues', 'warnings', 'hints'].forEach(function (k) {
@@ -5927,6 +6283,7 @@ function sendToShiny(name, value) {
     this.renderPipeline();
     this.renderJoinCheck();
     this.listHook('onJoinDiag', data.id, data);
+    this.scheduleSnapshot();
   };
 
   // A toast for a risky join, once per set of keys.
@@ -7050,9 +7407,25 @@ function sendToShiny(name, value) {
   // ---- CDISC tags -----------------------------------------------------------------
 
   function parseJsonAttr(el, attr) {
-    var raw = el.getAttribute ? el.getAttribute(attr) : null;
+    return parseJsonText(el.getAttribute ? el.getAttribute(attr) : null);
+  }
+
+  function parseJsonText(raw) {
     if (!raw) return null;
     try { return JSON.parse(raw); } catch (err) { return null; }
+  }
+
+  // Every column of a card as it was put on the canvas (a rename in the grid does not change it).
+  // A pre-rendered table with no rows has no column list in its grid: its header ports name them.
+  function importedColNames(cardEl, vt) {
+    if (vt && vt.sourceColNames && vt.sourceColNames.length) return vt.sourceColNames.slice();
+    var out = [];
+    cardEl.querySelectorAll('.sideview-col-port').forEach(function (port) {
+      if (port.dataset && port.dataset.colName !== undefined && out.indexOf(port.dataset.colName) < 0) {
+        out.push(port.dataset.colName);
+      }
+    });
+    return out;
   }
 
   // Tooltip of the domain badge (spec 7): "<label> · <standard> <class>", the evidence lines,
@@ -7642,7 +8015,9 @@ function sendToShiny(name, value) {
     });
     put(this.paneNode('pipeline'), lv.bodyFor('pipeline'));
     // the code area and its buttons leave the drawer too
-    put(this.container.querySelector('.sideview-code-block'), lv.bodyFor('code'));
+    // by its code element: the Data model view's block has the same class and comes first
+    var codeText = this.container.querySelector('.sideview-code-text');
+    put(codeText && codeText.closest('.sideview-code-block'), lv.bodyFor('code'));
     put(this.container.querySelector('.sideview-drawer-actions'), lv.bodyFor('code'));
     if (lv.bodyFor('copilot')) put(this.paneNode('chat'), lv.bodyFor('copilot'));
     if (drawer) drawer.hidden = true;
@@ -9043,6 +9418,7 @@ function sendToShiny(name, value) {
           return this.view;
         }
         this.listView = new global.SideviewListView(this);
+        if (this.dmRows.length) this.listView.onSuggested({ candidates: this.dmRows });
       }
       // a maximized card and an open popover belong to the canvas
       this.closeActivePopover();
@@ -9085,6 +9461,7 @@ function sendToShiny(name, value) {
         var vt = card.element && card.element._virtualTable;
         if (vt && vt.render) vt.render();
       });
+      this.drawPendingDm();
       this.scheduleConnectorUpdate();
     }
     this.container.classList.toggle('sv-view-list', list);
@@ -9269,12 +9646,41 @@ function sendToShiny(name, value) {
       }, 10);
       if (!isError && !silent) this.announce(message);
     }
-    // Errors carry a fix hint, so they stay up longer.
-    var ttl = (isError || type === 'warning') ? 9000 : 4500;
+    var action = opts && opts.action;
+    if (action) {
+      // a real button after the text (writing the text again above removed any earlier one)
+      var shown = toast;
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'sideview-btn sideview-toast-action';
+      btn.textContent = action.label;
+      btn.addEventListener('click', function () {
+        clearTimeout(shown._hideTimer);
+        action.run();
+        shown.remove();
+      });
+      toast.appendChild(btn);
+    }
+    // Errors carry a fix hint, and a button needs time to be reached: both stay up longer.
+    var ttl = (isError || type === 'warning' || action) ? 9000 : 4500;
     toast._hideTimer = setTimeout(function () {
       toast.classList.remove('visible');
       toast._removeTimer = setTimeout(function () { toast.remove(); }, 300);
     }, ttl);
+  };
+
+  /** Remove a keyed toast now: its button has nothing left to do. */
+  SideviewEngine.prototype.dismissToast = function (key) {
+    var live = this.container.querySelectorAll('.sideview-toast');
+    for (var i = 0; i < live.length; i++) {
+      if (live[i].getAttribute('data-toast-key') !== String(key)) continue;
+      clearTimeout(live[i]._hideTimer);
+      clearTimeout(live[i]._removeTimer);
+      var held = live[i].contains(document.activeElement);
+      live[i].remove();
+      // focus stays on the canvas, so its keys keep working
+      if (held) this.container.focus({ preventScroll: true });
+    }
   };
 
   var LAZY_ERROR_HINT = 'This step may need data in R: move collect() above it.';
@@ -9413,10 +9819,12 @@ function sendToShiny(name, value) {
 
     // Suggested mappings from server
     self.onMessage('sideview_suggested_mappings', function (data) {
-      if (data) {
-        self.renderSuggestedSplines(data);
-        self.listHook('onSuggested', data);
-      }
+      if (!data) return;
+      // open: true draws a dm's keys and says so; false only brings drawn ones up to date;
+      // no open field is an Auto Map reply
+      if (data.open === true) self.showDmSuggestions(data.candidates, true);
+      else if (data.open === false) self.updateDmSuggestions(data.candidates);
+      else { self.renderSuggestedSplines(data); self.listHook('onSuggested', data); }
     });
 
     // Column profile computed in R on the full data (reply to column_profile_request)

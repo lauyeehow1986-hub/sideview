@@ -332,6 +332,15 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
       )
     }
     if (is.null(result$error)) {
+      # R-only: the lazy tables this check read from their preview rows only (no duckdb, or a lost
+      # link). The data model takes no key from such a check, even on a canvas that shows the card
+      # as whole (a module's). as.list so a single name stays a JSON array.
+      preview <- c(req$left, req$right)[vapply(list(cx, cy), function(cd) {
+        isTRUE(cd$is_lazy) && !card_full(cd)
+      }, NA)]
+      if (length(preview)) result$preview_tables <- as.list(unique(preview))
+    }
+    if (is.null(result$error)) {
       # R-only: the browser shows a notice when derive_vars_merged() cannot run here
       result$admiral_installed <- requireNamespace("admiral", quietly = TRUE) &&
         utils::packageVersion("admiral") >= "1.1.0"
@@ -739,11 +748,13 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
       pipe <- isTRUE(evt$pipe)
 
       # A lazy (arrow / duckdb) table is named by its code_ref and the code ends in collect().
+      # A table pulled from a dm is named by its code_ref too.
       card <- card_store$get(tbl)
       lazy <- !is.null(card) && isTRUE(card$is_lazy)
-      # code_ref is the card's name unless the card is written as an expression (a duckdb tbl()).
-      is_code <- lazy && !identical(card$code_ref, tbl)
-      code <- sv_auto_clean_rules(payload, df_name = if (lazy) card$code_ref else tbl,
+      # code_ref is the card's name unless the card is written as an expression (a duckdb tbl(),
+      # or dm::pull_tbl()).
+      is_code <- (lazy || !is.null(card[["dm"]])) && !identical(card$code_ref, tbl)
+      code <- sv_auto_clean_rules(payload, df_name = if (is_code) card$code_ref else tbl,
                                   col = col, pipe = pipe, lazy = lazy, df_is_code = is_code)
       if (!is.null(code) && nzchar(code)) {
         dispatch_message("sideview_code_update", list(code = code, source = "auto_clean"))
@@ -1058,6 +1069,19 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
       payloads <- lapply(built, function(cd) sv_card_payload(cd, NULL))
       session$onFlushed(function() {
         for (p in payloads) dispatch_message("sideview_card_add", list(card = p))
+      }, once = TRUE)
+    }
+  }
+  # Gadget: a dm's keys are drawn when the canvas opens (a module has no canvas yet at this point).
+  # Registered after the derived cards above, so their tables are on the canvas first.
+  if (!isTRUE(module)) {
+    dm_rows <- sv_dm_mapping_rows(current_cards())
+    if (!is.null(dm_rows)) {
+      # one list per row, as in the Auto Map reply: Shiny would send a data frame column by column
+      candidates <- sv_dm_wire_rows(dm_rows)
+      session$onFlushed(function() {
+        dispatch_message("sideview_suggested_mappings",
+                         list(candidates = candidates, count = length(candidates), open = TRUE))
       }, once = TRUE)
     }
   }

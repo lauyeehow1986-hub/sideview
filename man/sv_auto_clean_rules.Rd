@@ -47,9 +47,9 @@ expression such as \code{dplyr::tbl(con, "visits")} when \code{df_is_code} is TR
 the values compared, so the generated code uses no \code{trimws()} or \code{tolower()}.}
 
 \item{df_is_code}{Logical; TRUE when \code{df_name} is R code (such as
-\code{dplyr::tbl(con, "visits")}) to use as written. FALSE (the default) treats it as a
-table name and backtick-quotes it when it is not syntactic, as in \code{visits (2020)}.
-Only used when \code{lazy} is TRUE.}
+\code{dplyr::tbl(con, "visits")} or \code{dm::pull_tbl(my_dm, ae)}) to use as written.
+FALSE (the default) treats it as a table name and backtick-quotes it when it is not
+syntactic, as in \code{visits (2020)}.}
 }
 \value{
 A character string of tidyverse code, or \code{NULL} if no discrepancies require cleaning.

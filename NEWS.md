@@ -1,3 +1,56 @@
+# sideview 0.13.0
+
+`dm` support (E3): a `dm` object from the `dm` package opens as one card per table, its keys can be accepted as joins,
+and a Data model view writes the canvas back as `dm` code. `dm` stays optional (Suggests).
+
+## Opening a `dm` object
+
+* `sideview()`, `sideview_widget()`, `save_sideview()`, `sideviewServer()` and `sv_suggest_mappings()` take a `dm`
+  object. Each of its tables is a card, and generated pipeline code names it `dm::pull_tbl(<your dm>, <table>)` (the
+  table name alone when the call gives no expression to write, such as a `dm` object passed as a ready-made value).
+  `sideviewServer(cards =)` takes a `dm` object on its own; the other functions also take it beside other tables.
+* Table names must be unique when a `dm` object is among the tables. A zoomed `dm` object is refused, with the way
+  to fix it. `sv_codebook()`, `sv_describe()` and `sv_stack()` do not read a `dm` object: pass
+  `dm::dm_get_tables(x)`. `sv_add_card()` takes one table at a time.
+* The code the AI copilot generates still names tables by card name; it does not take them from the `dm` object.
+
+## Key suggestions
+
+* Each foreign key of the `dm` object is drawn as dashed suggested lines when the canvas opens, with a notice. Click a
+  line to add the whole key as one join. A key is not a join until you accept it, and a declared key replaces the
+  other suggestions for the same two tables. `sv_suggest_mappings()` lists the keys with confidence 1 and
+  `kind = "dm"`. The list view lists them with an Add button.
+* One join per pair of tables: when two keys link the same two tables, accepting the second shows a notice. The other
+  key stays in the `dm` export.
+* **Hide suggestions** (toolbar button, or Esc) takes the dashed lines away, and **Show keys** draws the keys that are
+  not joined yet again.
+
+## Data model view
+
+* **Data model (dm package)** in the drawer, and a **Data model** section in the list view, write the canvas as
+  `dm` package code with primary, unique and foreign keys, following the pipeline's pipe. **Copy** is everywhere;
+  **Insert Script** is in the gadget only.
+* Keys declared in a `dm` object are written as declared. A join adds a foreign key when its key check shows that one
+  side has one row per key. A join with no such side, a join whose check failed, and a join checked only on preview
+  rows add none, and a comment line says why. Comment lines also report declared keys that had to be left out, and
+  some joins that add no key.
+* A key that a join adds is written even when the data does not satisfy it, with a comment line: the parent's key has
+  missing values, or some child keys have no row in the parent. With several key columns and missing values on both
+  sides, the key check cannot always show the second case, and then there is no comment line.
+* Between two tables that already have a declared key, a join adds nothing; a comment line says so when its columns are
+  not those of a declared key. Derived cards, non-table cards, joins to them and disabled steps are left out without a
+  comment.
+* All the tables must be on one source (in memory, or one database connection). A `dm` object cannot be written for
+  Arrow tables.
+* The code is text for you to review and run; sideview does not run it from this view. **Done** still returns the
+  pipeline code.
+
+## Shiny module
+
+* `sideviewProxy()` has `dm_code()`, the Data model code as the browser last sent it (`""` when there is none).
+  Like `code()`, it is text from the browser: never `eval()` it unattended.
+* When a reactive `cards` cannot be read, the canvas keeps the cards it has and warns once for each reason.
+
 # sideview 0.12.0
 
 Pharmaverse code (E2): an eligible left join can be written with `admiral::derive_vars_merged()`, and a join step has a

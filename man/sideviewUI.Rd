@@ -44,7 +44,11 @@ the browser and wins.}
 \item{cards}{Tables for the canvas: a (named) list as \code{\link[=sideview]{sideview()}} takes, or a
 \strong{reactive} returning one. A reactive is compared with the canvas by name each
 time it fires: new names are added, names that are gone are removed, and names
-still there are replaced unless the table is \code{identical()} to the one on the canvas.}
+still there are replaced unless the table is \code{identical()} to the one on the canvas.
+A \code{dm} object (package \code{dm}), given on its own or returned by the reactive,
+makes one card per table, and its foreign keys are drawn as suggested joins; to
+add other tables use \code{\link[=sv_add_card]{sv_add_card()}}. When a reactive gives a value that cannot
+be read as a whole, the canvas keeps its cards and warns once.}
 
 \item{state}{A saved workspace applied once after the first cards arrive: a state
 object, or its JSON text (a string whose first non-blank character is an opening curly brace).}
@@ -66,8 +70,10 @@ It changes the code the browser composes, nothing R evaluates.}
 \code{sideviewUI()} returns a \code{shiny.tag.list}. \code{sideviewServer()} returns a
 \code{sideview_proxy}: a list with the reactives \code{code()} (the composed code, \code{""}
 for none), \code{pipeline()} (the typed steps as a list), \code{state()} (a state object,
-or \code{NULL} before the first change) and \code{cards()} (the card names), plus \code{id},
+or \code{NULL} before the first change), \code{cards()} (the card names) and \code{dm_code()}
+(the R code of the Data model view, \code{""} before the first change), plus \code{id},
 \code{ns} and \code{session}. The values update after the user's changes settle (300 ms).
+Like \code{code()}, \code{dm_code()} is text from the browser: never \code{eval()} it unattended.
 }
 \description{
 \code{sideviewUI()} and \code{sideviewServer()} put an R-backed sideview canvas into your

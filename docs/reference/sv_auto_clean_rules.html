@@ -13,7 +13,7 @@ discrepancies, and fuzzy string distance variations (Levenshtein distance &amp;l
 
     <a class="navbar-brand me-2" href="../index.html">sideview</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.12.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.13.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -110,9 +110,9 @@ the values compared, so the generated code uses no <code><a href="https://rdrr.i
 
 <dt id="arg-df-is-code">df_is_code<a class="anchor" aria-label="anchor" href="#arg-df-is-code"></a></dt>
 <dd><p>Logical; TRUE when <code>df_name</code> is R code (such as
-<code>dplyr::tbl(con, "visits")</code>) to use as written. FALSE (the default) treats it as a
-table name and backtick-quotes it when it is not syntactic, as in <code>visits (2020)</code>.
-Only used when <code>lazy</code> is TRUE.</p></dd>
+<code>dplyr::tbl(con, "visits")</code> or <code>dm::pull_tbl(my_dm, ae)</code>) to use as written.
+FALSE (the default) treats it as a table name and backtick-quotes it when it is not
+syntactic, as in <code>visits (2020)</code>.</p></dd>
 
 </dl></div>
     <div class="section level2">

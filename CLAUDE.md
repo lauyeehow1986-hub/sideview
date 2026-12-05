@@ -31,6 +31,7 @@ accessible canvas: inst/www/sv-access.js (`SideviewAccess`, owned by the engine 
           `sideview.js`): keyboard on cards and column headers, reading order, focus following. Switch, zoom floor
           and the `?` rows live in sideview.js; low-vision rules in sideview.css under `.sv-access`
 llm/copilot: R/llm.R, R/copilot.R              pan/zoom: inst/www/sv-panzoom.js (small in-house impl)
+dm: R/dm.R (sv_dm_cards, sv_dm_mapping_rows, sv_data_source; `dm` is in Suggests)
 state: R/state.R (sv_save_state/sv_load_state) styles: inst/www/sideview.css (--sv-* tokens)
 rstudio bridge: R/rstudio.R
 ```
@@ -40,11 +41,11 @@ rstudio bridge: R/rstudio.R
   `send_console_and_exit`, `eval_env`, `sideview_card_moved`, `sideview_highlight_changed`,
   `sideview_rows_request`, `join_diagnostics_request`, `derive_request` (`{id, op, inputs, args, name?}`: validated by `sv_derive_clean()`, inputs are store names, args off the allowlist dropped, the SUPP plan is R's own), `derive_forget` (`{name}`: only a card with `derived`), `stack_check_request` (`{id, tables, fixes?}`: `tables` are 2 to 8 store names, each once; cleaned with `derive_request`'s stack rules by one helper, `sv_stack_clean()`; a refusal changes nothing), `compare_request` (`{id, old, new, by?}`: `old` and `new` are store names, `by` is 1 to 20 column names the same in both; cleaned by `sv_compare_clean()`, which `derive_request`'s compare ops use too; with no `by` R suggests one from the cards' CDISC tags; a refusal changes nothing), `column_profile_request`, `supp_check_request` (`{id, parent, supp, plan?, rdomain?}`; `rdomain` is a hint R takes only if it is in the SUPP card's tag `rdomains` or the card has no tags; module: routed by `ns`, the client only names cards in the R store), `codebook_export`,
   `state_save`, `state_open_request`, `sideview_ready` (module: the canvas is on the page, R sends its cards),
-  `sideview_snapshot` (module: `{code, pipeline, state, cards}`, pipeline/state as JSON text, debounced 300 ms),
+  `sideview_snapshot` (module: `{code, dm_code, pipeline, state, cards}`, pipeline/state as JSON text, debounced 300 ms; `dm_code` is the Data model code, and R keeps it only when it is text),
   `sideview_done`, `sideview_cancel`,
   `cancel` (miniUI dialog close).
 - Custom messages (R → client): `sideview_code_update`, `sideview_discrepancies`,
-  `sideview_suggested_mappings` (candidates carry `group`, e.g. `"cdisc:adae~ae"`, and `kind`, `"trace"|"subject"|"visit"`, both null for heuristic rows; a group is drawn as dashed paths with class `sideview-spline-suggested-cdisc` and accepted as one join by `addConnections()`: one undo step, one `column_mapped` per key), `sideview_copilot_reply`, `sideview_inject_result`,
+  `sideview_suggested_mappings` (candidates carry `group`, e.g. `"cdisc:adae~ae"` or `"dm:ae~dm#1"` (`dm:<child>~<parent>#<k>`), and `kind`, `"trace"|"subject"|"visit"|"dm"`, both null for heuristic rows; a group is drawn as dashed paths with class `sideview-spline-suggested-cdisc` and accepted as one join by `addConnections()`: one undo step, one `column_mapped` per key; `open` is three-valued: `true` (a `dm` object's keys when the canvas opens) draws them with a toast; `false` (module, the cards changed) replaces the stored `dm` rows and redraws only if `dm` lines are drawn or that card change had just removed them, with no toast; absent is an Auto Map reply. The widget gets no message: `options.suggestions` carries the same rows), `sideview_copilot_reply`, `sideview_inject_result`,
   `sideview_console_result`, `sideview_eval_result`, `sideview_rows`, `sideview_ai_status`,
   `sideview_join_diagnostics` (the R reply of a non-error check also has the R-only `admiral_installed`: TRUE when admiral >= 1.1.0 is installed; the widget never has it), `sideview_derive_result` (`{id, error}`: a refused `derive_request`; success is a `sideview_card_add` with `request_id`), `sideview_stack_check` (`{id, columns, n_rows, id_col, name, open_label, code_preview, text}` from `sv_stack_plan()`, each column with a `table` cell per input; or `{id, error}`; carries `ns` in module mode), `sideview_compare` (`{id, old_name, new_name, by, n_old, n_new, added, removed, changed, same, repeated_*, compared, type_changed, only_old, only_new, per_column, changed_values, text, open, code_preview}`: the counts and lines of `sv_compare_finish()`, `by` an array and `per_column` an object, `open` the three button labels, `code_preview` `{added, removed, changed}`; or `{id, error}`, with `by: []` when no key could be suggested; carries `ns` in module mode), `sideview_column_profile`, `sideview_supp_check` (`{id, ...check}` from `sv_supp_check()`, or `{id, error}`; carries `ns` in module mode; the check has a `combine_supp` field `{ok, reason, prep: {rdomain, idvar_na}, installed}`, where `installed` is `null` from the browser and TRUE/FALSE (metatools >= 0.3.0) from the R handler), `sideview_codebook_saved` (module: carries `csv`, the file text, plus `filename`; the browser downloads it),
   `sideview_state_saved`, `sideview_state_loaded`,
@@ -82,6 +83,17 @@ rstudio bridge: R/rstudio.R
   unregisters the Arrow views a cached lazy table put on the session connection (`sv_arrow_views` attribute). Do not use `is.nan()`/`is.infinite()` in lazy
   expressions (dbplyr turns them into `PRINTF('%f', col)`, which fails on integer types): use `isnan()`/`isinf()`.
   Lazy "contains" is `str_detect(col, "<escaped literal>")`, never `stringr::fixed()`.
+- **`dm` objects (0.13.0):** `R/dm.R` reads a `dm` object: `sv_dm_cards()` makes one card per table (`code_ref`
+  `dm::pull_tbl(<expr>, <table>)`, or the table name when there is no expression to write; `dm = list(expr)`;
+  `dm_keys`; neither is saved in state) and `sv_dm_mapping_rows()` turns foreign keys into suggestion rows. Ask
+  `sv_is_dm()` before anything that takes a list. Cards made from an argument, from `...` or on the module path get
+  `data_source` (`sv_data_source()`; a ready-made `sideview_card` gets it from its `source`, and none without one).
+  A `dm` object's keys are suggestions until accepted, one join per pair of tables.
+  `SideviewPipeline.dmCode(cards, checks, opts)` (sv-pipeline.js, no R twin) returns `{code, notes}` for the Data model
+  view (drawer and list view), the snapshot's `dm_code` and `sideviewProxy()$dm_code()`: declared keys as declared,
+  join keys only from key checks that did not read a preview; the tables must share one source (never Arrow), and
+  derived and non-tabular cards are left out. `Pipeline.refFor(name)` writes `codeRef` for lazy and `dm` cards (a
+  derived card keeps its name). Like `$code()`, never `eval()` `dm_code` unattended.
 - **Sentences:** `sv_say_join` / `sv_say_supp` / `sv_say_profile` (R/say.R) and `sayJoin` / `saySupp` / `sayProfile` (sv-pipeline.js) are twins (test-say.R, byte-equal). Change them together. `sv_describe()` (R/describe.R) is R only.
 - **Codebook:** `sv_codebook()` has a `rows_profiled` column after `n` (`n` = true row count, `rows_profiled` =
   rows profiled; equal except for a preview-only card). `SideviewPipeline.codebookRow()`/`codebookCsv()` write the
@@ -89,7 +101,9 @@ rstudio bridge: R/rstudio.R
 - **Join diagnostics:** `cdisc_notes` (list of strings, maybe empty) is an R-only field of the
   `sideview_join_diagnostics` reply, added by the `join_diagnostics_request` handler and shown under a "CDISC"
   heading after the warnings; the widget's browser-computed diagnostics never carry it, and the twins below
-  do not produce it. `derive_offers` is the same kind of R-only field, on this reply and on `sideview_supp_check`: a list of
+  do not produce it. `preview_tables` (R only too, on a non-error reply) lists the lazy tables this check read from their
+  preview rows (no duckdb, or a lost link); `dmCode` reads it, and a card's own preview flag, so such a check gives no
+  foreign key. `derive_offers` is the same kind of R-only field, on this reply and on `sideview_supp_check`: a list of
   `{op, inputs, args, n, label}` for the "open these rows as a card" buttons (`sv_derive_offers_join()` / `sv_derive_offers_supp()`,
   offers with `n == 0` and key-type clashes dropped; the SUPP plan is left out, R recomputes it). The widget never has it. `sv_join_diagnostics()` (R/diagnostics.R) and `SideviewPipeline.joinDiagnostics()`
   (sv-pipeline.js) are twins with the same snake_case fields; `test-diagnostics.R` checks parity and that row

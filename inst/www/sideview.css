@@ -690,6 +690,11 @@ html.sv-standalone body {
   border-color: var(--sv-border);
 }
 
+/* display: inline-flex above would otherwise show a hidden button */
+.sideview-container .sideview-btn[hidden] {
+  display: none;
+}
+
 .sideview-container .sideview-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
@@ -1508,9 +1513,57 @@ html.sv-standalone body {
   color: var(--sv-text-muted);
 }
 
-/* the bar must fit at 560px: the controls wrap, the count stays on the right */
-.sideview-container.sv-narrow .sideview-pipeline-bar {
+/* the drawer is narrow at every width: the controls wrap, the count stays on the right */
+.sideview-container .sideview-pipeline-bar {
   flex-wrap: wrap;
+}
+
+/* ---- the Data model view ---- */
+.sideview-container .sideview-pipeline-bar .sideview-dm-toggle {
+  height: auto;
+  min-height: 26px;
+  padding: 2px 8px;
+  font-size: 11px;
+}
+
+.sideview-container .sideview-pipeline-bar .sideview-dm-toggle[aria-expanded="true"] {
+  border-color: var(--sv-primary);
+  color: var(--sv-primary-text);
+}
+
+.sideview-container .sideview-dm-view {
+  margin-bottom: 10px;
+}
+
+.sideview-container .sideview-dm-status {
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: var(--sv-text-muted);
+}
+
+.sideview-container .sideview-dm-notes {
+  margin: 0 0 8px;
+  padding-left: 18px;
+  font-size: 12px;
+  color: var(--sv-text);
+  overflow-wrap: anywhere;
+}
+
+.sideview-container .sideview-dm-pre {
+  margin: 0 0 6px;
+  overflow-wrap: anywhere;
+}
+
+.sideview-container .sideview-dm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* the list view has a section of its own: the Pipeline pane's button and panel are not repeated */
+.sideview-container .sideview-listview .sideview-dm-toggle,
+.sideview-container .sideview-listview .sideview-dm-panel {
+  display: none;
 }
 
 .sideview-container .sideview-step-count {
@@ -2481,6 +2534,16 @@ html.sv-standalone body {
 .sideview-toast.visible {
   opacity: 1;
   transform: translateY(0);
+}
+
+/* a toast lets the pointer through; its button takes it while the toast is showing */
+.sideview-container .sideview-toast-action {
+  margin-left: 10px;
+  white-space: nowrap;
+}
+
+.sideview-container .sideview-toast.visible .sideview-toast-action {
+  pointer-events: auto;
 }
 
 .sideview-toast-success {

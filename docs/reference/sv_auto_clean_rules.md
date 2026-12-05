@@ -77,9 +77,9 @@ sv_code_auto_clean(
 - df_is_code:
 
   Logical; TRUE when `df_name` is R code (such as
-  `dplyr::tbl(con, "visits")`) to use as written. FALSE (the default)
-  treats it as a table name and backtick-quotes it when it is not
-  syntactic, as in `visits (2020)`. Only used when `lazy` is TRUE.
+  `dplyr::tbl(con, "visits")` or `dm::pull_tbl(my_dm, ae)`) to use as
+  written. FALSE (the default) treats it as a table name and
+  backtick-quotes it when it is not syntactic, as in `visits (2020)`.
 
 ## Value
 

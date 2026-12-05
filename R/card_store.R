@@ -8,9 +8,25 @@ sv_preview_rows <- 500L
 #'
 #' A single object becomes a one-element list; unnamed elements are called
 #' `Table_<i>`; elements that cannot be normalised are dropped
-#' (`on_drop(name)` is called for each).
+#' (`on_drop(name)` is called for each). A `dm` becomes one card per table; in a
+#' list it must be the only element. Each card made here has its `data_source`.
 #' @noRd
 sv_normalize_cards <- function(cards, on_drop = NULL) {
+  # a dm is a list under the hood: it is recognised before anything asks whether `cards` is one
+  dm <- if (sv_is_dm(cards)) {
+    cards
+  } else if (is.list(cards) && any(vapply(cards, sv_is_dm, NA))) {
+    if (length(cards) > 1L) {
+      stop("Pass a dm to `cards` on its own; add other tables with sv_add_card().", call. = FALSE)
+    }
+    cards[[1L]]
+  }
+  if (!is.null(dm)) {
+    out <- sv_dm_cards(dm, NULL)
+    sv_dm_check_names(list(dm), out)
+    return(out)
+  }
+
   card_list <- if (is.null(cards)) {
     list()
   } else if (inherits(cards, "sideview_card") || is.data.frame(cards) ||
@@ -25,15 +41,26 @@ sv_normalize_cards <- function(cards, on_drop = NULL) {
   out <- list()
   for (i in seq_along(card_list)) {
     item <- card_list[[i]]
-    if (!inherits(item, "sideview_card")) {
+    if (inherits(item, "sideview_card")) {
+      item <- sv_ready_card(item)
+    } else {
       nm <- names(card_list)[i]
       if (is.null(nm) || is.na(nm) || !nzchar(nm)) nm <- paste0("Table_", i)
-      item <- tryCatch(sv_normalize(item, name = nm), error = function(e) NULL)
+      item <- tryCatch(sv_normalize_arg(item, nm), error = function(e) NULL)
       if (is.null(item) && is.function(on_drop)) on_drop(nm)
     }
     if (!is.null(item)) out[[length(out) + 1L]] <- item
   }
   out
+}
+
+# A ready-made card did not go through sv_normalize_arg(): its data source is read from the
+# object it kept. Without one there is nothing to tell where its rows are, so it gets none.
+sv_ready_card <- function(card) {
+  if (is.null(card[["data_source"]]) && !is.null(card[["source"]])) {
+    card$data_source <- sv_data_source(card[["source"]])
+  }
+  card
 }
 
 #' A mutable store of cards, keyed by name (insertion order kept)
@@ -119,8 +146,8 @@ sv_derived_wire <- function(d) {
 
 #' The card as the browser receives it
 #'
-#' Drops the R `source` (never serialised), adds labels, `lazy`, `codeRef` and the
-#' true row count. With `preview_rows` the data is cut to that many rows and
+#' Drops the R `source` (never serialised), adds labels, `lazy`, `codeRef`, `dmKeys`,
+#' `dataSource` and the true row count. With `preview_rows` the data is cut to that many rows and
 #' `remote = TRUE` is added.
 #' @noRd
 sv_card_payload <- function(card, preview_rows = NULL) {
@@ -138,6 +165,15 @@ sv_card_payload <- function(card, preview_rows = NULL) {
   if (!is.null(card$derived)) card$derived <- sv_derived_wire(card$derived)
   card$lazy <- if (isTRUE(card$is_lazy)) card$lazy_source else NULL
   card$codeRef <- card$code_ref
+  # a dm table's keys and the data source go under their wire names only (`dm` keeps its name)
+  if (!is.null(card$dm_keys)) {
+    card$dmKeys <- sv_dm_keys_wire(card$dm_keys)
+    card$dm_keys <- NULL
+  }
+  if (!is.null(card$data_source)) {
+    card$dataSource <- card$data_source
+    card$data_source <- NULL
+  }
   total <- card$dims[1]
   if (length(total) == 1L && !is.na(total)) {
     card$totalRows <- if (total == round(total) && abs(total) < .Machine$integer.max) as.integer(total) else total
