@@ -489,7 +489,14 @@ Each sub-project gets its own spec, plan and build, in this order:
   FAIL 0, WARN 0, SKIP 0, PASS 22665. `node --check` on sv-pipeline.js. Real headless Chrome: both comment lines
   show in the drawer's and the list view's Data model code (screenshots looked at). Site rebuilt, `check_pkgdown()`
   clean, dev-note pages scrubbed.
-- **Not run:** full `devtools::test()` / `check()`, CI, RStudio by hand.
+- **After the fix commits (2026-12-05, 8109526):** full `devtools::test()` (`NOT_CRAN=true`): 0 failed expectations,
+  0 skips, 37423 passed, **2 errors**, both `Page.loadEventFired` timeouts in `test-access-browser.R` (:37, :1067); that
+  file run alone: FAIL 0, PASS 394, 1 warning. `devtools::check()`: **1 error** (the localStorage test,
+  `test-a11y-browser.R:580`), 0 warnings, 1 note (a `NULL` file in the check directory); that file run alone: FAIL 0,
+  PASS 1212. So neither run was green in one pass.
+- **Correction from the re-review:** the orphan line can be written wrongly after all: date-time keys in different time
+  zones, and (R check only, contrived) double keys with very different decimals, because the join check compares keys
+  as text. A character child key against an integer parent key gets no line. Left as is. CI and RStudio by hand: not run.
 
 ### 2026-12-01 - E3: `dm` import and export, version 0.13.0 (branch `e/dm`, not pushed)
 - **Change:** a `dm` object opens as one card per table; its foreign keys are dashed suggested lines (Hide suggestions / Esc,
