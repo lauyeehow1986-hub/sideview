@@ -28,7 +28,8 @@ Other pending tasks:
 - [ ] Manual-script gaps for B: checks 2 and 14-19 not walked one by one; High Contrast Night sky not confirmed.
 - [ ] Backlog for B: visible hint/toast when `C` starts a connect. (The "dismiss suggestions" control is built in E3 on
       `e/dm`: Hide suggestions button and Esc; not on `main` yet.)
-- [ ] E3: RStudio checks by the user (dialog and Viewer pane passed 2026-12-06; external browser still to do); then push and PR
+- [x] E3: RStudio checks by the user (dialog, Viewer pane and external browser passed 2026-12-06)
+- [ ] E3: push and PR (waiting for the user's choice)
       when asked.
 - [ ] Cleanup (only when the user asks): local branches already merged into `main` (`d/d2-stack`, `d2/plan`,
       `docs/d2-rstudio-checks`, `docs/d2-stack-spec`, `docs/e1-notes`, `docs/news-rstudio-done`, `docs/roadmap-d2-done`,
@@ -473,12 +474,13 @@ Each sub-project gets its own spec, plan and build, in this order:
 
 ## Log
 
-### 2026-12-06 - E3 RStudio checks: dialog passed, one bug found and fixed (branch `e/dm`, not pushed)
+### 2026-12-06 - E3 RStudio checks: all three viewers passed, one bug found and fixed (branch `e/dm`, not pushed)
 - **Verified (reported by the user, dialog viewer):** open a `dm` (cards, dashed keys, notice), Hide suggestions / Esc /
   Show keys, accept a key, Data model view with Copy, Insert into the editor (the inserted code reproduced the declared
   keys: primary and foreign keys `identical`), a join drawn from `lb` to `dm_` (unique key on `dm_`, foreign key with
   `ref_columns`, orphan comment; `dm_examine_constraints()` reported only U9), and the list view (suggested keys with
-  Add, Data model section). **Viewer pane:** steps 0 to 9 all passed (reported by the user). Not yet done: external browser.
+  Add, Data model section). **Viewer pane:** steps 0 to 9 all passed (reported by the user). **External browser:** steps 2 to 9 all passed (reported by the user).
+  All three viewers are done.
 - **Bug found (step 4):** accepting a dashed dm key and pressing Ctrl+Z left no line on the canvas (the join went, the
   dashed key did not come back). Fixed in a4c130d: undo and redo redraw the dm's unjoined keys unless the user hid the
   suggestions (`redrawDmKeysAfterUndo()`, `_dmHiddenByUser`); real-Chrome test added in test-dm-browser.R (395 pass).
