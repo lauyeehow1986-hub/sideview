@@ -1917,15 +1917,27 @@
    * many child rows with a missing part have a partner: then every one is taken to have none, so that
    * a true result is always right, but an orphan can go unseen.
    */
-  function dmOrphans(chk, toRight, width) {
+  function dmOrphanCount(chk, toRight, width) {
     var side = toRight ? 'x' : 'y';
     var alone = chk['n_' + side] - chk['matched_' + side];  // child rows with no partner
     var missing = chk['na_' + side];
     var dropped = chk['rule_dropped_' + side];
-    if (dropped !== undefined) return alone - dropped - missing > 0;
+    if (dropped !== undefined) return { n: Math.max(0, alone - dropped - missing), exact: true };
     // one key column: a missing key in the parent is the partner of every missing key in the child
     if (width === 1 && chk[toRight ? 'na_y' : 'na_x'] > 0) missing = 0;
-    return alone - missing > 0;
+    // several key columns with missing parts on both sides: the counts cannot say how many are orphans
+    var exact = !(width > 1 && chk.na_x > 0 && chk.na_y > 0);
+    return { n: Math.max(0, alone - missing), exact: exact };
+  }
+
+  /** True when dmOrphanCount() finds a child row with a key and no parent row. */
+  function dmOrphans(chk, toRight, width) { return dmOrphanCount(chk, toRight, width).n > 0; }
+
+  /** True when two cards are on one source; every Arrow card is a source of its own. */
+  function dmSameSource(a, b) {
+    var x = dmSource(a), y = dmSource(b);
+    if (x.id === 'arrow' || y.id === 'arrow') return false;
+    return x.id === y.id;
   }
 
   /** A foreign key's or a join's column pairs as one comparable string, in any order. */
@@ -1943,34 +1955,23 @@
   }
 
   /**
-   * The canvas's data model as dm code: `{code, notes}`. `cards` (in canvas order) are
-   * `{name, code_ref, is_lazy, lazy_source, derived, tabular, partial, source: {id, label}, dm_keys,
-   * columns}`; `checks` holds joinDiagnostics() replies by joinSig() (absent: not checked); `opts` is
-   * `{steps, pipe}`. Keys a card carries from a dm are written as they are; each join between two
-   * tables that no such foreign key connects adds one, from the side that repeats to the side with one
-   * row per key. `notes` are also the comment lines above `code`, which is '' when nothing can be
-   * written. They say why no code can be written; which declared keys are left out; why a join adds no
-   * foreign key; that a join on other pairs than a declared key between its tables is left out; and
-   * that dm::dm_examine_constraints() will report a key a join added (missing values in the parent's
-   * key, or child keys with no parent row). Without a note: derived and non-table cards, joins to
-   * them, disabled steps, and a join on the pairs of a declared key.
+   * The canvas's data model as a structure, `{tables, notes}`, which dmCode() and pointblankCode() write
+   * from. Same inputs as dmCode(), but it does not refuse mixed sources. `tables` are in card order:
+   * `{name, card, pk, uks, fks}`, each with the foreign keys where it is the child, `{child, cols,
+   * parent, refs, declared, orphans, exact}` (`orphans`: child rows with a key and no parent row, null
+   * when it is not known). A foreign key between tables on different sources is left out, with a note.
+   * `notes` are `{text, dm}`; `dm` marks the notes that only make sense for dm code.
    */
-  function dmCode(cards, checks, opts) {
+  function dmModel(cards, checks, opts) {
     opts = opts || {};
     checks = checks || {};
-    var pipe = opts.pipe === '|>' ? '|>' : '%>%';
     var notes = [];
-    function note(text) {
+    function note(text, dmOnly) {
       var line = text.replace(/\r\n|[\r\n]/g, ' ');
-      if (notes.indexOf(line) < 0) notes.push(line);
+      if (!notes.some(function (n) { return n.text === line; })) notes.push({ text: line, dm: !!dmOnly });
     }
     var tables = (cards || []).filter(isDmTable);
-    if (!tables.length) return { code: '', notes: notes };
-    var problem = dmSourceProblem(tables);
-    if (problem) {
-      note(problem);
-      return { code: '', notes: notes };
-    }
+    if (!tables.length) return { tables: [], notes: notes };
 
     var byName = new Map();
     tables.forEach(function (card, i) {
@@ -1983,6 +1984,20 @@
     var written = new Map();
     function fkSlot(child, cols, parent) { return JSON.stringify([child, cols, parent]); }
     function pairKey(a, b) { return JSON.stringify([a, b].sort()); }
+    function noSource(child, parent) {
+      note(child + ': the key to ' + parent + ' is left out because the two tables are on different sources');
+    }
+    // the orphan count of a key from the check stored under `sig`: null when it is not known
+    function fkOrphans(sig, toRight, width, child, parent) {
+      var chk = Object.prototype.hasOwnProperty.call(checks, sig) ? checks[sig] : null;
+      var fromPreview = (chk && chk.preview_tables) || [];
+      var unknown = !chk || chk.error || [child, parent].some(function (n) {
+        return byName.get(n).card.partial || fromPreview.indexOf(n) >= 0;
+      });
+      if (unknown) return { orphans: null, exact: true };
+      var c = dmOrphanCount(chk, toRight, width);
+      return { orphans: c.n, exact: c.exact };
+    }
     function hasColumn(name, col) { return (byName.get(name).card.columns || []).indexOf(col) >= 0; }
     // true when the table still has every column of a declared key
     function stillThere(name, cols) {
@@ -2011,9 +2026,14 @@
         }
         var childThere = stillThere(card.name, fk.cols);
         if (stillThere(parent, fk.ref_cols) && childThere) {
+          if (!dmSameSource(card, byName.get(parent).card)) return noSource(card.name, parent);
           decl.written = true;
           written.set(fkSlot(card.name, fk.cols, parent), JSON.stringify(fk.ref_cols));
-          fks.push({ child: card.name, cols: fk.cols.slice(), parent: parent, refs: fk.ref_cols.slice() });
+          var sig = Pipeline.prototype.joinSig({ table: card.name, right: parent,
+            by: fk.cols.map(function (c, i) { return { left: c, right: fk.ref_cols[i] }; }) });
+          var o = fkOrphans(sig, true, fk.cols.length, card.name, parent);
+          fks.push({ child: card.name, cols: fk.cols.slice(), parent: parent, refs: fk.ref_cols.slice(),
+            declared: true, orphans: o.orphans, exact: o.exact });
         }
       });
     });
@@ -2081,24 +2101,66 @@
       // asked before the parent gets a key, so that a key only this foreign key needs is not left behind
       if (taken !== undefined && taken !== JSON.stringify(refs)) {
         return note(a + ' ~ ' + b + ': ' + child + '(' + cols.join(', ') + ') already has a foreign key to ' +
-          parent + ', so this one is left out');
+          parent + ', so this one is left out', true);
       }
       if (!same) {
         if (!table.pk) table.pk = refs;
         else table.uks.push(refs);
       }
+      if (!dmSameSource(byName.get(child).card, table.card)) return noSource(child, parent);
       if ((toRight ? chk.na_y : chk.na_x) > 0) {
         note(parent + ': the key ' + refs.join(', ') + ' has missing values; ' +
-          'dm::dm_examine_constraints() will report it');
+          'dm::dm_examine_constraints() will report it', true);
       }
-      if (dmOrphans(chk, toRight, by.length)) {
-        note(child + ': some keys have no row in ' + parent + '; dm::dm_examine_constraints() will report it');
+      var count = dmOrphanCount(chk, toRight, by.length);
+      if (count.n > 0) {
+        note(child + ': some keys have no row in ' + parent + '; dm::dm_examine_constraints() will report it',
+          true);
       }
       if (taken === undefined) {
         written.set(slot, JSON.stringify(refs));
-        fks.push({ child: child, cols: cols, parent: parent, refs: refs });
+        fks.push({ child: child, cols: cols, parent: parent, refs: refs, declared: false,
+          orphans: count.n, exact: count.exact });
       }
     });
+
+    var models = Array.from(byName.values());
+    fks.sort(function (x, y) {
+      return byName.get(x.child).at - byName.get(y.child).at || byName.get(x.parent).at - byName.get(y.parent).at;
+    });
+    var out = models.map(function (t) {
+      return { name: t.card.name, card: t.card, pk: t.pk, uks: t.uks,
+        fks: fks.filter(function (fk) { return fk.child === t.card.name; }) };
+    });
+    return { tables: out, notes: notes };
+  }
+
+  /**
+   * The canvas's data model as dm code: `{code, notes}`. `cards` (in canvas order) are
+   * `{name, code_ref, is_lazy, lazy_source, derived, tabular, partial, source: {id, label}, dm_keys,
+   * columns}`; `checks` holds joinDiagnostics() replies by joinSig() (absent: not checked); `opts` is
+   * `{steps, pipe}`. Keys a card carries from a dm are written as they are; each join between two
+   * tables that no such foreign key connects adds one, from the side that repeats to the side with one
+   * row per key. `notes` are also the comment lines above `code`, which is '' when nothing can be
+   * written. They say why no code can be written; which declared keys are left out; why a join adds no
+   * foreign key; that a join on other pairs than a declared key between its tables is left out; and
+   * that dm::dm_examine_constraints() will report a key a join added (missing values in the parent's
+   * key, or child keys with no parent row). Without a note: derived and non-table cards, joins to
+   * them, disabled steps, and a join on the pairs of a declared key.
+   */
+  function dmCode(cards, checks, opts) {
+    opts = opts || {};
+    var pipe = opts.pipe === '|>' ? '|>' : '%>%';
+    var tables = (cards || []).filter(isDmTable);
+    if (!tables.length) return { code: '', notes: [] };
+    var problem = dmSourceProblem(tables);
+    if (problem) return { code: '', notes: [problem.replace(/\r\n|[\r\n]/g, ' ')] };
+    var model = dmModel(cards, checks, opts);
+    var notes = model.notes.map(function (n) { return n.text; });
+    var byName = new Map();
+    model.tables.forEach(function (t) { byName.set(t.name, t); });
+    var fks = [];
+    model.tables.forEach(function (t) { fks = fks.concat(t.fks); });
 
     var head = 'dm::dm(' + tables.map(function (card) {
       var name = ident(card.name);
@@ -2106,25 +2168,22 @@
       return ref === name ? name : name + ' = ' + ref;
     }).join(', ') + ')';
     var calls = [head];
-    var models = Array.from(byName.values());
+    var models = model.tables;
     // dm refuses a unique key on the very columns that already are the primary key, so a unique key
     // on the primary key's columns (in any order) is written before the primary keys
     function addUks(onPk) {
       models.forEach(function (t) {
         t.uks.forEach(function (uk) {
           if (Boolean(t.pk && keySet(uk) === keySet(t.pk)) !== onPk) return;
-          calls.push('dm::dm_add_uk(' + ident(t.card.name) + ', ' + dmColumns(uk) + ')');
+          calls.push('dm::dm_add_uk(' + ident(t.name) + ', ' + dmColumns(uk) + ')');
         });
       });
     }
     addUks(true);
     models.forEach(function (t) {
-      if (t.pk) calls.push('dm::dm_add_pk(' + ident(t.card.name) + ', ' + dmColumns(t.pk) + ')');
+      if (t.pk) calls.push('dm::dm_add_pk(' + ident(t.name) + ', ' + dmColumns(t.pk) + ')');
     });
     addUks(false);
-    fks.sort(function (x, y) {
-      return byName.get(x.child).at - byName.get(y.child).at || byName.get(x.parent).at - byName.get(y.parent).at;
-    });
     fks.forEach(function (fk) {
       var pk = byName.get(fk.parent).pk;
       // ref_columns is left out only when it is the primary key, column for column
@@ -2143,7 +2202,7 @@
       return {
         name: name, code_ref: self.refFor(name), is_lazy: !!m.lazy, lazy_source: m.lazy,
         derived: m.derived, tabular: m.tabular, partial: m.partial, source: m.source,
-        dm_keys: m.dmKeys, columns: m.colNames
+        dm_keys: m.dmKeys, columns: m.colNames, kinds: m.kinds
       };
     });
   };
@@ -2158,6 +2217,11 @@
   /** The data model as dm code, from this pipeline's tables, steps and pipe: `{code, notes}`. */
   Pipeline.prototype.dmCode = function (checks) {
     return dmCode(this.dmCards(), checks, { steps: this.steps, pipe: this.pipe });
+  };
+
+  /** The data model as a structure, from this pipeline's tables and steps: `{tables, notes}`. */
+  Pipeline.prototype.dmModel = function (checks) {
+    return dmModel(this.dmCards(), checks, { steps: this.steps, pipe: this.pipe });
   };
 
   Pipeline.prototype.toJSON = function () {
@@ -4523,6 +4587,8 @@
   var api = {
     Pipeline: Pipeline,
     dmCode: dmCode,
+    dmModel: dmModel,
+    dmOrphanCount: dmOrphanCount,
     sayPct: sayPct,
     sayList: sayList,
     saySamples: saySamples,
