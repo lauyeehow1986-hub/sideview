@@ -6,7 +6,7 @@
 - **Branch:** `e/pointblank`, cut from `e/dm` because it reuses E3's data model logic; rebased onto `main` once
   PR #43 is merged.
 - **Status:** approach chosen in chat; builder check done (2026-12-06), its one open question answered by the
-  user (decision 6); awaiting the user's approval.
+  user (decision 6); approved by the user (2026-12-06).
 - **Reads with:** `plans/2026-11-30-e3-dm-design.md` (the data model: which side is the parent, declared and
   join-derived keys, the orphan count). This spec describes only what E4 adds.
 
