@@ -1807,6 +1807,131 @@ sv_lazy_column_profile <- function(tbl, column, top_n = 10L, bins = 20L, con_env
   sv_profile_classify(out, column)
 }
 
+#' Count the rows that fail a rule, run by duckdb
+#'
+#' The twin of `sv_rule_check()`: the same list for the same data. Only counts
+#' and, when `seen` is asked for, at most 51 distinct values come back, so the
+#' table is never collected. Missing is SQL `NULL`; for a plain double `NaN` is
+#' missing too, as in R.
+#' @param tbl A duckdb tbl, or an Arrow table / dataset (handed to duckdb on the
+#'   private connection of `con_env`, and removed again).
+#' @inheritParams sv_rule_check
+#' @param con_env An environment from `sv_lazy_env()`. When omitted, a private
+#'   connection is opened for this call and closed again.
+#' @return `list(n, n_fail, seen)`.
+#' @noRd
+sv_lazy_rule_check <- function(tbl, columns, rule, seen = FALSE, con_env = sv_lazy_env()) {
+  own_env <- missing(con_env)
+  force(con_env)
+  if (own_env) on.exit(sv_lazy_close(con_env), add = TRUE)
+  kind <- rule$kind
+  if (!is.character(kind) || length(kind) != 1L ||
+      !kind %in% c("range", "in_set", "not_null", "distinct")) {
+    stop("Unknown rule kind: ", paste(format(kind), collapse = ", "), call. = FALSE)
+  }
+  columns <- as.character(columns)
+  gone <- setdiff(columns, sv_lazy_names(tbl))
+  if (length(columns) == 0L || length(gone) > 0L) {
+    stop("Column not in the table: ", paste(gone, collapse = ", "), call. = FALSE)
+  }
+  if (inherits(tbl, "tbl_lazy") && !inherits(tbl, "tbl_duckdb_connection")) {
+    rlang::abort("The rule check needs a duckdb table; this table is on another database.",
+                 class = "sv_lazy_not_duckdb")
+  }
+  if (!inherits(tbl, "tbl_lazy")) {
+    # an Arrow object: only these columns go to duckdb, and they are unregistered after
+    tbl <- sv_lazy_tbl(dplyr::select(tbl, dplyr::all_of(unique(columns))), con_env, levels = FALSE)
+    name <- dbplyr::remote_name(tbl)
+    on.exit(sv_lazy_detach_arrow(sv_lazy_con(con_env), name), add = TRUE, after = FALSE)
+  }
+
+  zero <- dplyr::collect(utils::head(dplyr::select(tbl, dplyr::all_of(unique(columns))), 0L))
+  is_dbl <- function(cn) identical(sv_lazy_kind(zero[[cn]]), "double")
+  cnt <- function(q) sv_lazy_num0(dplyr::collect(dplyr::summarise(q, n = n()))$n)
+  # rows meeting `cond`, as a sum, not a filter: an Arrow scan cannot push down every
+  # filter (an OR of Date comparisons is refused), and NULL counts as not meeting it
+  cnt_if <- function(cond) {
+    sv_lazy_num0(dplyr::collect(dplyr::summarise(
+      tbl, n = sum(if_else(!!cond, 1, 0), na.rm = TRUE)))$n)
+  }
+  or_all <- function(parts) Reduce(function(a, b) rlang::expr(!!a | !!b), parts)
+  col <- columns[1]
+  v <- rlang::sym(col)
+  n_all <- cnt(tbl)
+
+  n_fail <- switch(
+    kind,
+    range = {
+      x <- zero[[col]]
+      is_date <- inherits(x, "Date")
+      if (!(is.numeric(x) || is_date)) {
+        stop("A range needs a numeric or Date column: ", col, call. = FALSE)
+      }
+      bound <- function(b) {
+        if (is.null(b)) return(NULL)
+        if (is_date) dplyr::sql(sprintf("DATE '%s'", format(as.Date(b)))) else sv_lazy_lit(as.numeric(b))
+      }
+      lo <- bound(rule$left)
+      hi <- bound(rule$right)
+      parts <- list()
+      if (!is.null(lo)) parts <- c(parts, list(rlang::expr(!!v < !!lo)))
+      if (!is.null(hi)) parts <- c(parts, list(rlang::expr(!!v > !!hi)))
+      if (length(parts) == 0L) {
+        0
+      } else {
+        out <- or_all(parts)
+        # NULL fails no comparison; NaN is missing in R, but is a number to duckdb
+        if (is_dbl(col)) out <- rlang::expr(!isnan(!!v) & (!!out))
+        cnt_if(out)
+      }
+    },
+    in_set = {
+      x <- zero[[col]]
+      set <- rule$set
+      if (is.numeric(x)) {
+        set <- as.numeric(set)
+        set <- set[!is.na(set)]
+        ok <- if (length(set) == 0L) 0 else cnt_if(rlang::expr(!!v %in% !!set))
+      } else {
+        set <- as.character(set)
+        set <- set[!is.na(set)]
+        txt <- sv_lazy_text_expr(v, sv_lazy_kind(x))
+        ok <- if (length(set) == 0L) 0 else cnt_if(rlang::expr(!!txt %in% !!set))
+      }
+      n_all - ok
+    },
+    not_null = {
+      parts <- lapply(columns, function(cn) {
+        s <- rlang::sym(cn)
+        if (is_dbl(cn)) rlang::expr(is.na(!!s) | isnan(!!s)) else rlang::expr(is.na(!!s))
+      })
+      cnt_if(or_all(parts))
+    },
+    distinct = {
+      keys <- rlang::syms(unique(columns))
+      # GROUP BY treats NULLs as equal, so a missing key part is an ordinary value
+      groups <- dplyr::summarise(dplyr::group_by(tbl, !!!keys), .sv_n = n(), .groups = "drop")
+      rep <- dplyr::filter(groups, .sv_n > 1)
+      sv_lazy_num0(dplyr::collect(dplyr::summarise(rep, n = sum(.sv_n, na.rm = TRUE)))$n)
+    }
+  )
+
+  vals <- NULL
+  if (isTRUE(seen)) {
+    present <- if (is_dbl(col)) {
+      dplyr::filter(tbl, !is.na(!!v) & !isnan(!!v))
+    } else {
+      dplyr::filter(tbl, !is.na(!!v))
+    }
+    # one more than the 50 that are kept, so "more than 50" is known
+    u <- dplyr::collect(utils::head(dplyr::distinct(dplyr::select(present, !!v)), 51L))[[1]]
+    if (length(u) <= 50L) {
+      vals <- if (is.numeric(u)) sort(u) else sort(as.character(u), method = "radix")
+    }
+  }
+  list(n = sv_lazy_count(n_all), n_fail = sv_lazy_count(n_fail), seen = vals)
+}
+
 #' The time zone of an Arrow timestamp type, or `NULL` when it has none
 #' @noRd
 sv_lazy_arrow_tz <- function(type) {

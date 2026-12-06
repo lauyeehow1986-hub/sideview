@@ -50,6 +50,7 @@ sv_text_pairs <- list(
   c("--sv-primary-text", "--sv-primary-subtle"),
   c("--sv-primary-text", "--sv-surface-secondary"),
   c("--sv-danger-text", "--sv-surface"),
+  c("--sv-danger-text", "--sv-surface-secondary"),
   c("--sv-success-btn-text", "--sv-success-btn-bg"),
   c("--sv-success-btn-text", "--sv-success-btn-hover"),
   c("--sv-badge-type-text", "--sv-badge-type-bg"),

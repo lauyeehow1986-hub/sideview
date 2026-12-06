@@ -1917,15 +1917,27 @@
    * many child rows with a missing part have a partner: then every one is taken to have none, so that
    * a true result is always right, but an orphan can go unseen.
    */
-  function dmOrphans(chk, toRight, width) {
+  function dmOrphanCount(chk, toRight, width) {
     var side = toRight ? 'x' : 'y';
     var alone = chk['n_' + side] - chk['matched_' + side];  // child rows with no partner
     var missing = chk['na_' + side];
     var dropped = chk['rule_dropped_' + side];
-    if (dropped !== undefined) return alone - dropped - missing > 0;
+    if (dropped !== undefined) return { n: Math.max(0, alone - dropped - missing), exact: true };
     // one key column: a missing key in the parent is the partner of every missing key in the child
     if (width === 1 && chk[toRight ? 'na_y' : 'na_x'] > 0) missing = 0;
-    return alone - missing > 0;
+    // several key columns with missing parts on both sides: the counts cannot say how many are orphans
+    var exact = !(width > 1 && chk.na_x > 0 && chk.na_y > 0);
+    return { n: Math.max(0, alone - missing), exact: exact };
+  }
+
+  /** True when dmOrphanCount() finds a child row with a key and no parent row. */
+  function dmOrphans(chk, toRight, width) { return dmOrphanCount(chk, toRight, width).n > 0; }
+
+  /** True when two cards are on one source; every Arrow card is a source of its own. */
+  function dmSameSource(a, b) {
+    var x = dmSource(a), y = dmSource(b);
+    if (x.id === 'arrow' || y.id === 'arrow') return false;
+    return x.id === y.id;
   }
 
   /** A foreign key's or a join's column pairs as one comparable string, in any order. */
@@ -1943,34 +1955,23 @@
   }
 
   /**
-   * The canvas's data model as dm code: `{code, notes}`. `cards` (in canvas order) are
-   * `{name, code_ref, is_lazy, lazy_source, derived, tabular, partial, source: {id, label}, dm_keys,
-   * columns}`; `checks` holds joinDiagnostics() replies by joinSig() (absent: not checked); `opts` is
-   * `{steps, pipe}`. Keys a card carries from a dm are written as they are; each join between two
-   * tables that no such foreign key connects adds one, from the side that repeats to the side with one
-   * row per key. `notes` are also the comment lines above `code`, which is '' when nothing can be
-   * written. They say why no code can be written; which declared keys are left out; why a join adds no
-   * foreign key; that a join on other pairs than a declared key between its tables is left out; and
-   * that dm::dm_examine_constraints() will report a key a join added (missing values in the parent's
-   * key, or child keys with no parent row). Without a note: derived and non-table cards, joins to
-   * them, disabled steps, and a join on the pairs of a declared key.
+   * The canvas's data model as a structure, `{tables, notes}`, which dmCode() and pointblankCode() write
+   * from. Same inputs as dmCode(), but it does not refuse mixed sources. `tables` are in card order:
+   * `{name, card, pk, uks, fks}`, each with the foreign keys where it is the child, `{child, cols,
+   * parent, refs, declared, orphans, exact}` (`orphans`: child rows with a key and no parent row, null
+   * when it is not known). A foreign key between tables on different sources is left out, with a note.
+   * `notes` are `{text, dm}`; `dm` marks the notes that only make sense for dm code.
    */
-  function dmCode(cards, checks, opts) {
+  function dmModel(cards, checks, opts) {
     opts = opts || {};
     checks = checks || {};
-    var pipe = opts.pipe === '|>' ? '|>' : '%>%';
     var notes = [];
-    function note(text) {
+    function note(text, dmOnly) {
       var line = text.replace(/\r\n|[\r\n]/g, ' ');
-      if (notes.indexOf(line) < 0) notes.push(line);
+      if (!notes.some(function (n) { return n.text === line; })) notes.push({ text: line, dm: !!dmOnly });
     }
     var tables = (cards || []).filter(isDmTable);
-    if (!tables.length) return { code: '', notes: notes };
-    var problem = dmSourceProblem(tables);
-    if (problem) {
-      note(problem);
-      return { code: '', notes: notes };
-    }
+    if (!tables.length) return { tables: [], notes: notes };
 
     var byName = new Map();
     tables.forEach(function (card, i) {
@@ -1983,6 +1984,20 @@
     var written = new Map();
     function fkSlot(child, cols, parent) { return JSON.stringify([child, cols, parent]); }
     function pairKey(a, b) { return JSON.stringify([a, b].sort()); }
+    function noSource(child, parent) {
+      note(child + ': the key to ' + parent + ' is left out because the two tables are on different sources');
+    }
+    // the orphan count of a key from the check stored under `sig`: null when it is not known
+    function fkOrphans(sig, toRight, width, child, parent) {
+      var chk = Object.prototype.hasOwnProperty.call(checks, sig) ? checks[sig] : null;
+      var fromPreview = (chk && chk.preview_tables) || [];
+      var unknown = !chk || chk.error || [child, parent].some(function (n) {
+        return byName.get(n).card.partial || fromPreview.indexOf(n) >= 0;
+      });
+      if (unknown) return { orphans: null, exact: true };
+      var c = dmOrphanCount(chk, toRight, width);
+      return { orphans: c.n, exact: c.exact };
+    }
     function hasColumn(name, col) { return (byName.get(name).card.columns || []).indexOf(col) >= 0; }
     // true when the table still has every column of a declared key
     function stillThere(name, cols) {
@@ -2011,9 +2026,14 @@
         }
         var childThere = stillThere(card.name, fk.cols);
         if (stillThere(parent, fk.ref_cols) && childThere) {
+          if (!dmSameSource(card, byName.get(parent).card)) return noSource(card.name, parent);
           decl.written = true;
           written.set(fkSlot(card.name, fk.cols, parent), JSON.stringify(fk.ref_cols));
-          fks.push({ child: card.name, cols: fk.cols.slice(), parent: parent, refs: fk.ref_cols.slice() });
+          var sig = Pipeline.prototype.joinSig({ table: card.name, right: parent,
+            by: fk.cols.map(function (c, i) { return { left: c, right: fk.ref_cols[i] }; }) });
+          var o = fkOrphans(sig, true, fk.cols.length, card.name, parent);
+          fks.push({ child: card.name, cols: fk.cols.slice(), parent: parent, refs: fk.ref_cols.slice(),
+            declared: true, orphans: o.orphans, exact: o.exact });
         }
       });
     });
@@ -2087,18 +2107,60 @@
         if (!table.pk) table.pk = refs;
         else table.uks.push(refs);
       }
+      if (!dmSameSource(byName.get(child).card, table.card)) return noSource(child, parent);
       if ((toRight ? chk.na_y : chk.na_x) > 0) {
         note(parent + ': the key ' + refs.join(', ') + ' has missing values; ' +
-          'dm::dm_examine_constraints() will report it');
+          'dm::dm_examine_constraints() will report it', true);
       }
-      if (dmOrphans(chk, toRight, by.length)) {
-        note(child + ': some keys have no row in ' + parent + '; dm::dm_examine_constraints() will report it');
+      var count = dmOrphanCount(chk, toRight, by.length);
+      if (count.n > 0) {
+        note(child + ': some keys have no row in ' + parent + '; dm::dm_examine_constraints() will report it',
+          true);
       }
       if (taken === undefined) {
         written.set(slot, JSON.stringify(refs));
-        fks.push({ child: child, cols: cols, parent: parent, refs: refs });
+        fks.push({ child: child, cols: cols, parent: parent, refs: refs, declared: false,
+          orphans: count.n, exact: count.exact });
       }
     });
+
+    var models = Array.from(byName.values());
+    fks.sort(function (x, y) {
+      return byName.get(x.child).at - byName.get(y.child).at || byName.get(x.parent).at - byName.get(y.parent).at;
+    });
+    var out = models.map(function (t) {
+      return { name: t.card.name, card: t.card, pk: t.pk, uks: t.uks,
+        fks: fks.filter(function (fk) { return fk.child === t.card.name; }) };
+    });
+    return { tables: out, notes: notes };
+  }
+
+  /**
+   * The canvas's data model as dm code: `{code, notes}`. `cards` (in canvas order) are
+   * `{name, code_ref, is_lazy, lazy_source, derived, tabular, partial, source: {id, label}, dm_keys,
+   * columns}`; `checks` holds joinDiagnostics() replies by joinSig() (absent: not checked); `opts` is
+   * `{steps, pipe}`. Keys a card carries from a dm are written as they are; each join between two
+   * tables that no such foreign key connects adds one, from the side that repeats to the side with one
+   * row per key. `notes` are also the comment lines above `code`, which is '' when nothing can be
+   * written. They say why no code can be written; which declared keys are left out; why a join adds no
+   * foreign key; that a join on other pairs than a declared key between its tables is left out; and
+   * that dm::dm_examine_constraints() will report a key a join added (missing values in the parent's
+   * key, or child keys with no parent row). Without a note: derived and non-table cards, joins to
+   * them, disabled steps, and a join on the pairs of a declared key.
+   */
+  function dmCode(cards, checks, opts) {
+    opts = opts || {};
+    var pipe = opts.pipe === '|>' ? '|>' : '%>%';
+    var tables = (cards || []).filter(isDmTable);
+    if (!tables.length) return { code: '', notes: [] };
+    var problem = dmSourceProblem(tables);
+    if (problem) return { code: '', notes: [problem.replace(/\r\n|[\r\n]/g, ' ')] };
+    var model = dmModel(cards, checks, opts);
+    var notes = model.notes.map(function (n) { return n.text; });
+    var byName = new Map();
+    model.tables.forEach(function (t) { byName.set(t.name, t); });
+    var fks = [];
+    model.tables.forEach(function (t) { fks = fks.concat(t.fks); });
 
     var head = 'dm::dm(' + tables.map(function (card) {
       var name = ident(card.name);
@@ -2106,25 +2168,22 @@
       return ref === name ? name : name + ' = ' + ref;
     }).join(', ') + ')';
     var calls = [head];
-    var models = Array.from(byName.values());
+    var models = model.tables;
     // dm refuses a unique key on the very columns that already are the primary key, so a unique key
     // on the primary key's columns (in any order) is written before the primary keys
     function addUks(onPk) {
       models.forEach(function (t) {
         t.uks.forEach(function (uk) {
           if (Boolean(t.pk && keySet(uk) === keySet(t.pk)) !== onPk) return;
-          calls.push('dm::dm_add_uk(' + ident(t.card.name) + ', ' + dmColumns(uk) + ')');
+          calls.push('dm::dm_add_uk(' + ident(t.name) + ', ' + dmColumns(uk) + ')');
         });
       });
     }
     addUks(true);
     models.forEach(function (t) {
-      if (t.pk) calls.push('dm::dm_add_pk(' + ident(t.card.name) + ', ' + dmColumns(t.pk) + ')');
+      if (t.pk) calls.push('dm::dm_add_pk(' + ident(t.name) + ', ' + dmColumns(t.pk) + ')');
     });
     addUks(false);
-    fks.sort(function (x, y) {
-      return byName.get(x.child).at - byName.get(y.child).at || byName.get(x.parent).at - byName.get(y.parent).at;
-    });
     fks.forEach(function (fk) {
       var pk = byName.get(fk.parent).pk;
       // ref_columns is left out only when it is the primary key, column for column
@@ -2135,6 +2194,229 @@
     return { code: comments + calls.join(' ' + pipe + '\n  '), notes: notes };
   }
 
+  /**
+   * The id a rule's check is stored under, a signature of the table, columns and rule (never of
+   * `seen`), so a changed rule gets a new id. `columns` is an array.
+   */
+  function ruleId(table, columns, rule) {
+    rule = rule || {};
+    function nul(v) { return v === undefined || v === null ? null : v; }
+    return JSON.stringify([table, columns, rule.kind, nul(rule.left), nul(rule.right), nul(rule.set)]);
+  }
+
+  /**
+   * The validation rules of the canvas as one pointblank script: `{code, notes}`. `cards` are as dmCode()
+   * takes them (with `kinds`); `checks` is `{joins: {<joinSig>: reply}, rules: {<ruleId>: {n, n_fail} |
+   * {error}}}`; `rules` are the inspector rules `{table, column | columns, kind, left?, right?, set?}`;
+   * `opts` is `{steps, pipe}`. Every table with a rule gets one agent: its keys from dmModel() (primary
+   * key, unique keys, foreign keys where it is the child), then its inspector rules. A rule that names a
+   * table or column that is not on the canvas is left out, with a note. A count above 0 is marked with a
+   * comment; an unknown count (pending, failed, from a preview) is not. `code` is '' with no rule.
+   */
+  function pointblankCode(cards, checks, rules, opts) {
+    opts = opts || {};
+    checks = checks || {};
+    var joinChecks = checks.joins || {};
+    var ruleChecks = checks.rules || {};
+    var pipe = opts.pipe === '|>' ? '|>' : '%>%';
+    var model = dmModel(cards, joinChecks, opts);
+    var notes = [];
+    function flat(text) { return String(text).replace(/\r\n|[\r\n]/g, ' '); }
+    function note(text) {
+      var line = flat(text);
+      if (notes.indexOf(line) < 0) notes.push(line);
+    }
+    model.notes.forEach(function (n) { if (!n.dm) note(n.text); });
+
+    var byName = new Map();
+    model.tables.forEach(function (t) { byName.set(t.name, t); });
+    var own = new Map(); // table name -> its usable inspector rules, in order
+    (rules || []).forEach(function (rule) {
+      if (!rule || typeof rule !== 'object') return;
+      var cols = Array.isArray(rule.columns) ? rule.columns
+        : (rule.column === undefined || rule.column === null ? [] : [rule.column]);
+      cols = cols.map(String);
+      var t = byName.get(rule.table);
+      if (!t) return note(rule.table + ': the table is not on the canvas, so its rules are left out');
+      var there = t.card.columns || [];
+      var gone = cols.filter(function (c) { return there.indexOf(c) < 0; });
+      if (gone.length) {
+        gone.forEach(function (c) {
+          note(rule.table + '.' + c + ': the column is not on the canvas, so its rule is left out');
+        });
+        return;
+      }
+      if (!cols.length) return;
+      if (!own.has(rule.table)) own.set(rule.table, []);
+      own.get(rule.table).push({ rule: rule, cols: cols });
+    });
+
+    function refOf(card) { return card.code_ref || ident(card.name); }
+    function pb(fn, args, label) {
+      return 'pointblank::' + fn + '(' + args.concat('label = ' + str(label)).join(', ') + ')';
+    }
+    function mark(text) { return '# fails on this cut: ' + text; }
+    // the failing rows of a rule from its check: null when not known (no check, failed, or a preview)
+    function failing(t, cols, rule) {
+      if (t.card.partial) return null;
+      var id = ruleId(t.name, cols, rule);
+      var chk = Object.prototype.hasOwnProperty.call(ruleChecks, id) ? ruleChecks[id] : null;
+      if (!chk || chk.error || typeof chk.n_fail !== 'number') return null;
+      return chk.n_fail;
+    }
+    function rowMark(n) { return n > 0 ? mark(nOf(n, 'row', 'rows')) : null; }
+    function listOf(cols) { return cols.join(', '); }
+
+    // the value of a bound or allowed value, written in the column's kind
+    function dateText(v) {
+      var d = String(v).slice(0, 10);
+      return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null;
+    }
+    // a numeric bound as the browser's ruleBound() takes it: plain decimal text (or a number) that is finite
+    function finiteBound(v) {
+      if (typeof v === 'number') return isFinite(v);
+      return /^[-+]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][-+]?[0-9]+)?$/.test(String(v).trim()) && isFinite(Number(v));
+    }
+    function valueCode(v, kind) {
+      if (kind === 'numeric') return isNumberText(v) ? String(Number(v)) : str(v);
+      if (kind === 'Date') {
+        var d = dateText(v);
+        return d === null ? str(v) : 'as.Date(' + str(d) + ')';
+      }
+      if (!kind && typeof v === 'number') return String(v);
+      if (kind === 'logical' && (v === true || v === false || v === 'TRUE' || v === 'FALSE')) return String(v);
+      return str(v);
+    }
+
+    // one inspector rule as {call, mark} or null (with a note)
+    function inspectorStep(t, cols, rule) {
+      var kinds = t.card.kinds || {};
+      var kind = kinds[cols[0]];
+      var where = t.name + '.' + cols[0] + ': ';
+      var n = failing(t, cols, rule);
+      var m = n === null ? null : rowMark(n);
+      var present = function (v) { return v !== null && v !== undefined && v !== ''; };
+      if (rule.kind === 'distinct') {
+        return { mark: m, call: pb('rows_distinct', ['columns = ' + dmColumns(cols)], listOf(cols) + ' is unique') };
+      }
+      if (rule.kind === 'not_null') {
+        return { mark: m, call: pb('col_vals_not_null', ['columns = ' + dmColumns(cols)],
+          listOf(cols) + ' has no missing values') };
+      }
+      if (rule.kind === 'in_set') {
+        var set = Array.isArray(rule.set) ? rule.set : [];
+        if (!set.length) { note(where + 'the rule has no allowed values, so it is left out'); return null; }
+        return { mark: m, call: pb('col_vals_in_set', ['columns = ' + dmColumns(cols),
+          'set = c(' + set.map(function (v) { return valueCode(v, kind); }).join(', ') + ')'],
+        listOf(cols) + ' is one of the allowed values') };
+      }
+      if (rule.kind === 'range') {
+        if (kind !== undefined && kind !== 'numeric' && kind !== 'Date') {
+          note(where + 'a range needs a numeric or Date column, so the rule is left out');
+          return null;
+        }
+        var lo = present(rule.left), hi = present(rule.right);
+        if (!lo && !hi) { note(where + 'the range has no bounds, so the rule is left out'); return null; }
+        var bad = [rule.left, rule.right].filter(function (v, i) {
+          if (!present(v)) return false;
+          return kind === 'Date' ? dateText(v) === null : !finiteBound(v);
+        });
+        if (bad.length) {
+          note(where + 'the bound ' + bad[0] + ' does not fit the column, so the rule is left out');
+          return null;
+        }
+        var col = 'columns = ' + dmColumns(cols);
+        var l = lo ? valueCode(rule.left, kind || 'numeric') : '';
+        var r = hi ? valueCode(rule.right, kind || 'numeric') : '';
+        var name = listOf(cols);
+        if (lo && hi) {
+          return { mark: m, call: pb('col_vals_between', [col, 'left = ' + l, 'right = ' + r, 'na_pass = TRUE'],
+            name + ' between ' + String(rule.left) + ' and ' + String(rule.right)) };
+        }
+        return lo
+          ? { mark: m, call: pb('col_vals_gte', [col, 'value = ' + l, 'na_pass = TRUE'],
+            name + ' is at least ' + String(rule.left)) }
+          : { mark: m, call: pb('col_vals_lte', [col, 'value = ' + r, 'na_pass = TRUE'],
+            name + ' is at most ' + String(rule.right)) };
+      }
+      note(where + 'the rule kind ' + String(rule.kind) + ' is not known, so it is left out');
+      return null;
+    }
+
+    function fkStep(t, fk) {
+      var parent = byName.get(fk.parent);
+      var cond = fk.cols.map(function (c) { return '!is.na(' + ident(c) + ')'; }).join(', ');
+      var by = fk.cols.map(function (c, i) {
+        return c === fk.refs[i] ? str(c) : str(c) + ' = ' + str(fk.refs[i]);
+      });
+      var call = 'pointblank::row_count_match(count = 0, preconditions = function(x) dplyr::anti_join(\n' +
+        '      dplyr::filter(x, ' + cond + '), ' + refOf(parent.card) + ',\n' +
+        '      by = c(' + by.join(', ') + ')), label = ' + str('Every key has a row in ' + fk.parent) + ')';
+      var m = null;
+      if (!t.card.partial && typeof fk.orphans === 'number' && fk.orphans > 0) {
+        m = mark((fk.exact ? '' : 'at least ') + fk.orphans + (fk.orphans === 1
+          ? ' row of ' + flat(fk.child) + ' has no row in ' + flat(fk.parent)
+          : ' rows of ' + flat(fk.child) + ' have no row in ' + flat(fk.parent)));
+      }
+      return { mark: m, call: call };
+    }
+
+    var agents = [];
+    model.tables.forEach(function (t) {
+      var steps = [];
+      function keyStep(fn, cols, kind, label) {
+        var n = failing(t, cols, { kind: kind });
+        steps.push({ mark: n === null ? null : rowMark(n),
+          call: pb(fn, ['columns = ' + dmColumns(cols)], label) });
+      }
+      var distinct = new Set();
+      if (t.pk) {
+        distinct.add(keySet(t.pk));
+        keyStep('rows_distinct', t.pk, 'distinct', 'Primary key is unique');
+        keyStep('rows_complete', t.pk, 'not_null', 'Primary key has no missing values');
+      }
+      t.uks.forEach(function (uk) {
+        if (distinct.has(keySet(uk))) return;
+        distinct.add(keySet(uk));
+        keyStep('rows_distinct', uk, 'distinct', 'Unique key ' + listOf(uk) + ' is unique');
+      });
+      t.fks.forEach(function (fk) { steps.push(fkStep(t, fk)); });
+      (own.get(t.name) || []).forEach(function (e) {
+        // a rule that a key already writes is not written twice
+        if (e.rule.kind === 'distinct' && distinct.has(keySet(e.cols))) return;
+        if (e.rule.kind === 'not_null' && e.cols.length === 1 && t.pk && t.pk.length === 1 &&
+          t.pk[0] === e.cols[0]) return;
+        var step = inspectorStep(t, e.cols, e.rule);
+        if (step) steps.push(step);
+      });
+      if (!steps.length) return;
+      var arrow = dmSource(t.card).id === 'arrow';
+      var ref = arrow ? 'arrow::to_duckdb(' + refOf(t.card) + ')' : refOf(t.card);
+      if (arrow) note(t.name + ' is an Arrow table: the script needs the duckdb package');
+      if (t.card.partial) note(t.name + ' is a preview here, so its rules were not checked on this cut');
+      var text = '  ' + ident(t.name) + ' = pointblank::create_agent(tbl = ~ ' + ref + ', tbl_name = ' + str(t.name) +
+        ', label = ' + str(t.name) + ')';
+      steps.forEach(function (s) {
+        text += ' ' + pipe + '\n' + (s.mark ? '    ' + s.mark + '\n' : '') + '    ' + s.call;
+      });
+      agents.push(text + ' ' + pipe + '\n    pointblank::interrogate()');
+    });
+
+    var comments = notes.map(function (n) { return '# ' + n + '\n'; }).join('');
+    if (!agents.length) return { code: '', notes: notes };
+    var body = agents.join(',\n');
+    // a fresh Rscript has no %>% (dplyr and pointblank do not attach it), so the script binds magrittr's
+    var bind = pipe === '%>%' && body.indexOf(' %>%\n') >= 0 ? '`%>%` <- magrittr::`%>%`\n' : '';
+    var code = comments +
+      '# Validation rules from sideview. Run on each new data cut: it checks every rule, prints the report,\n' +
+      '# and stops if any rule failed.\n' + bind +
+      'agents <- list(\n' + body + '\n)\n' +
+      'for (agent in agents) print(agent)\n' +
+      'failed <- names(agents)[!vapply(agents, pointblank::all_passed, logical(1))]\n' +
+      'if (length(failed)) stop("Validation failed in: ", paste(failed, collapse = ", "), call. = FALSE)';
+    return { code: code, notes: notes };
+  }
+
   /** The tables as dmCode() takes them, in canvas order (from setTables()). */
   Pipeline.prototype.dmCards = function () {
     var self = this;
@@ -2143,7 +2425,7 @@
       return {
         name: name, code_ref: self.refFor(name), is_lazy: !!m.lazy, lazy_source: m.lazy,
         derived: m.derived, tabular: m.tabular, partial: m.partial, source: m.source,
-        dm_keys: m.dmKeys, columns: m.colNames
+        dm_keys: m.dmKeys, columns: m.colNames, kinds: m.kinds
       };
     });
   };
@@ -2158,6 +2440,19 @@
   /** The data model as dm code, from this pipeline's tables, steps and pipe: `{code, notes}`. */
   Pipeline.prototype.dmCode = function (checks) {
     return dmCode(this.dmCards(), checks, { steps: this.steps, pipe: this.pipe });
+  };
+
+  /** The data model as a structure, from this pipeline's tables and steps: `{tables, notes}`. */
+  Pipeline.prototype.dmModel = function (checks) {
+    return dmModel(this.dmCards(), checks, { steps: this.steps, pipe: this.pipe });
+  };
+
+  /**
+   * The validation rules as pointblank code from this pipeline's tables, steps and pipe: `{code, notes}`.
+   * `checks` is `{joins, rules}` (see pointblankCode()); `rules` are the inspector rules.
+   */
+  Pipeline.prototype.pointblankCode = function (checks, rules) {
+    return pointblankCode(this.dmCards(), checks, rules, { steps: this.steps, pipe: this.pipe });
   };
 
   Pipeline.prototype.toJSON = function () {
@@ -2589,6 +2884,85 @@
     for (var j = 0; j < v.length; j++) counts[Math.min(Math.floor((v[j] - lo) / width), bins - 1)]++;
     for (var k = 0; k <= bins; k++) breaks.push(lo + width * k);
     return { breaks: breaks, counts: counts };
+  }
+
+  /**
+   * Count the rows that fail a rule; the twin of sv_rule_check() in R/rules.R.
+   * Change both together.
+   * @param columnsValues array of value arrays, one per column (null for NA)
+   * @param rule { kind: range|in_set|not_null|distinct, left, right, set }
+   * @param opts { type: the first column's type (as columnProfile takes it), seen: bool }
+   * @returns { n, n_fail, seen } seen is null unless asked, or over 50 values
+   */
+  // a logical value as R's as.character() writes it
+  function logicalText(b) {
+    return b === true ? 'TRUE' : (b === false ? 'FALSE' : String(b));
+  }
+
+  function ruleCheck(columnsValues, rule, opts) {
+    opts = opts || {};
+    rule = rule || {};
+    var kind = rule.kind;
+    if (['range', 'in_set', 'not_null', 'distinct'].indexOf(kind) < 0) {
+      throw new Error('Unknown rule kind: ' + String(kind));
+    }
+    var cols = columnsValues || [];
+    if (!cols.length) throw new Error('Column not in the table: (none)');
+    var col = cols[0] || [];
+    var n = col.length;
+    var pk = profileKind(opts.type, col);
+    var present = function (b) { return b !== null && b !== undefined && b !== ''; };
+    var nFail = 0, i, j;
+
+    if (kind === 'range') {
+      if (pk !== 'numeric' && pk !== 'date') throw new Error('A range needs a numeric or Date column');
+      var isDate = pk === 'date';
+      var conv = function (b) { return isDate ? String(b) : Number(b); };
+      var lo = present(rule.left) ? conv(rule.left) : null;
+      var hi = present(rule.right) ? conv(rule.right) : null;
+      for (i = 0; i < n; i++) {
+        if (isMissing(col[i])) continue;
+        var v = conv(col[i]);
+        if ((lo !== null && v < lo) || (hi !== null && v > hi)) nFail++;
+      }
+    } else if (kind === 'in_set') {
+      var numeric = pk === 'numeric';
+      var textOf = function (b) { return pk === 'logical' ? logicalText(b) : String(b); };
+      var set = new Set((rule.set || []).map(function (s) { return numeric ? Number(s) : textOf(s); }));
+      for (i = 0; i < n; i++) {
+        if (isMissing(col[i]) || !set.has(numeric ? Number(col[i]) : textOf(col[i]))) nFail++;
+      }
+    } else if (kind === 'not_null') {
+      for (i = 0; i < n; i++) {
+        for (j = 0; j < cols.length; j++) {
+          if (isMissing(cols[j][i])) { nFail++; break; }
+        }
+      }
+    } else {
+      // distinct: a missing part is an ordinary value; every row of a repeated key fails
+      var keys = [], tally = new Map();
+      for (i = 0; i < n; i++) {
+        var parts = [];
+        for (j = 0; j < cols.length; j++) parts.push(isMissing(cols[j][i]) ? null : cols[j][i]);
+        var k = JSON.stringify(parts);
+        keys.push(k);
+        tally.set(k, (tally.get(k) || 0) + 1);
+      }
+      for (i = 0; i < n; i++) if (tally.get(keys[i]) > 1) nFail++;
+    }
+
+    var seen = null;
+    if (opts.seen) {
+      var u = new Set();
+      for (i = 0; i < n; i++) {
+        if (!isMissing(col[i])) u.add(pk === 'numeric' ? Number(col[i]) : (pk === 'logical' ? logicalText(col[i]) : String(col[i])));
+      }
+      if (u.size <= 50) {
+        seen = Array.from(u);
+        seen = pk === 'numeric' ? seen.sort(function (a, b) { return a - b; }) : seen.sort();
+      }
+    }
+    return { n: n, n_fail: nFail, seen: seen };
   }
 
   /**
@@ -4523,6 +4897,10 @@
   var api = {
     Pipeline: Pipeline,
     dmCode: dmCode,
+    dmModel: dmModel,
+    pointblankCode: pointblankCode,
+    ruleId: ruleId,
+    dmOrphanCount: dmOrphanCount,
     sayPct: sayPct,
     sayList: sayList,
     saySamples: saySamples,
@@ -4541,6 +4919,7 @@
     describeDiagnostics: describeDiagnostics,
     fmtN: fmtN,
     columnProfile: columnProfile,
+    ruleCheck: ruleCheck,
     suppKeyType: suppKeyType,
     suppCheck: suppCheck,
     combineSuppStopReason: combineSuppStopReason,

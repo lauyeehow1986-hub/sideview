@@ -49,10 +49,12 @@
 #' @return `sideviewUI()` returns a `shiny.tag.list`. `sideviewServer()` returns a
 #'   `sideview_proxy`: a list with the reactives `code()` (the composed code, `""`
 #'   for none), `pipeline()` (the typed steps as a list), `state()` (a state object,
-#'   or `NULL` before the first change), `cards()` (the card names) and `dm_code()`
-#'   (the R code of the Data model view, `""` before the first change), plus `id`,
-#'   `ns` and `session`. The values update after the user's changes settle (300 ms).
-#'   Like `code()`, `dm_code()` is text from the browser: never `eval()` it unattended.
+#'   or `NULL` before the first change), `cards()` (the card names), `dm_code()`
+#'   (the R code of the Data model view, `""` before the first change) and
+#'   `pointblank_code()` (the R code of the Validation rules view, `""` before the
+#'   first change), plus `id`, `ns` and `session`. The values update after the user's
+#'   changes settle (300 ms). Like `code()`, `dm_code()` and `pointblank_code()` are
+#'   text from the browser: show, save or review them, never `eval()` them unattended.
 #' @examples
 #' if (interactive()) {
 #'   library(shiny)
@@ -112,7 +114,8 @@ sideviewServer <- function(id, cards = list(), state = NULL, llm_fn = NULL, cdis
       list(
         id = id, ns = ns, session = session, ctl = ctl,
         code = ctl$code_rv, pipeline = ctl$pipeline_rv,
-        state = ctl$state_rv, cards = ctl$cards_rv, dm_code = ctl$dm_code_rv
+        state = ctl$state_rv, cards = ctl$cards_rv, dm_code = ctl$dm_code_rv,
+        pointblank_code = ctl$pointblank_code_rv
       ),
       class = "sideview_proxy"
     )
@@ -524,6 +527,7 @@ sv_module_wire <- function(input, session, store, send) {
   ctl$state_rv <- shiny::reactiveVal(NULL)
   ctl$cards_rv <- shiny::reactiveVal(store$names())
   ctl$dm_code_rv <- shiny::reactiveVal("")
+  ctl$pointblank_code_rv <- shiny::reactiveVal("")
   ctl$warned_reads <- NULL
   # TRUE once the canvas that is on the page has had a table of a dm
   ctl$dm_opened <- FALSE
@@ -589,6 +593,7 @@ sv_module_wire <- function(input, session, store, send) {
     ctl$pipeline_rv(snap$pipeline)
     ctl$state_rv(snap$state)
     ctl$dm_code_rv(snap$dm_code)
+    ctl$pointblank_code_rv(snap$pointblank_code)
   }, ignoreInit = FALSE)
 
   ctl
@@ -596,9 +601,10 @@ sv_module_wire <- function(input, session, store, send) {
 
 #' Parse and validate the snapshot the canvas sends
 #'
-#' Returns `list(code, pipeline, state, dm_code)` or `NULL` (with a warning) when the
-#' snapshot is over 1e6 bytes or its JSON does not parse. A `code` or `dm_code` that is
-#' not one string becomes `""`. Both are the browser's text: R never parses or runs them.
+#' Returns `list(code, pipeline, state, dm_code, pointblank_code)` or `NULL` (with a warning)
+#' when the snapshot is over 1e6 bytes or its JSON does not parse. A `code`, `dm_code` or
+#' `pointblank_code` that is not one string becomes `""`. All three are the browser's text: R
+#' never parses or runs them.
 #' @noRd
 sv_parse_snapshot <- function(x) {
   drop <- function(why) {
@@ -607,7 +613,7 @@ sv_parse_snapshot <- function(x) {
   }
   if (!is.list(x)) return(drop("not an object"))
   bytes <- 0
-  for (f in c("code", "pipeline", "state", "dm_code")) {
+  for (f in c("code", "pipeline", "state", "dm_code", "pointblank_code")) {
     v <- x[[f]]
     if (is.character(v)) bytes <- bytes + sum(nchar(v, type = "bytes"), na.rm = TRUE)
   }
@@ -633,5 +639,6 @@ sv_parse_snapshot <- function(x) {
     state <- tryCatch(sv_state_from_json(x$state), error = function(e) NULL)
     if (is.null(state)) return(drop("the state is not valid JSON"))
   }
-  list(code = code, pipeline = pipeline, state = state, dm_code = text(x[["dm_code"]]))
+  list(code = code, pipeline = pipeline, state = state, dm_code = text(x[["dm_code"]]),
+       pointblank_code = text(x[["pointblank_code"]]))
 }

@@ -202,6 +202,40 @@ test_that("bad snapshots are dropped", {
   })
 })
 
+test_that("module: the snapshot's pointblank_code is read back by proxy$pointblank_code(), as text only", {
+  shiny::testServer(sideviewServer, args = start_module(), {
+    px <- session$getReturned()
+    expect_identical(px$pointblank_code(), "")
+    session$setInputs(sideview_ready = list(nonce = 1))
+    n0 <- length(session$userData$custom_messages)
+    session$setInputs(sideview_snapshot = list(code = "", pipeline = "[]",
+                                               pointblank_code = "agents <- list()"))
+    expect_identical(px$pointblank_code(), "agents <- list()")
+    # nothing is sent back for a snapshot
+    expect_length(session$userData$custom_messages, n0)
+    # a non-text value is dropped, as dm_code's is
+    session$setInputs(sideview_snapshot = list(code = "x", pipeline = "[]", pointblank_code = list(1, 2)))
+    expect_identical(px$pointblank_code(), "")
+    session$setInputs(sideview_snapshot = list(code = "x", pipeline = "[]", pointblank_code = "pb"))
+    # over 1 MB with pointblank_code counted: the whole snapshot is dropped
+    expect_warning(
+      session$setInputs(sideview_snapshot = list(code = strrep("a", 5e5), pipeline = "[]",
+                                                 pointblank_code = strrep("b", 6e5))),
+      "dropped (over 1 MB)", fixed = TRUE
+    )
+    expect_identical(px$pointblank_code(), "pb")
+    expect_identical(px$code(), "x")
+  })
+})
+
+test_that("sv_parse_snapshot() takes pointblank_code as text only", {
+  expect_identical(sv_parse_snapshot(list(code = "a", pointblank_code = "stop('never run')"))$pointblank_code,
+                   "stop('never run')")
+  for (bad in list(NULL, 1, c("a", "b"), NA_character_, list("a"))) {
+    expect_identical(sv_parse_snapshot(list(code = "a", pointblank_code = bad))$pointblank_code, "")
+  }
+})
+
 test_that("sv_parse_snapshot", {
   expect_null(suppressWarnings(sv_parse_snapshot(list(code = "a", pipeline = "{"))))
   expect_warning(sv_parse_snapshot(list(code = "a", state = "[")), "dropped")
@@ -1298,5 +1332,33 @@ test_that("a default module says dplyr before any state", {
     types <- vapply(session$userData$custom_messages, function(m) m$type, "")
     expect_true(match("sideview_code_style", types) < match("sideview_state_set", types))
     expect_identical(msgs(session, "sideview_code_style")[[1]]$message$style, "dplyr")
+  })
+})
+
+test_that("a module answers a rule check from its store, with ns", {
+  shiny::testServer(sideviewServer, args = start_module(), {
+    session$setInputs(sideview_ready = list(nonce = 1))
+    session$setInputs(rule_check_request = list(
+      id = "r1", table = "labs", columns = list("value"), rule = list(kind = "range", left = 2, right = 7)))
+    m <- msgs(session, "sideview_rule_check")
+    expect_length(m, 1L)
+    expect_identical(m[[1]]$message$ns, session$ns(""))
+    expect_identical(m[[1]]$message$id, "r1")
+    expect_equal(m[[1]]$message$n, 8)
+    expect_equal(m[[1]]$message$n_fail, 2)
+    session$setInputs(rule_check_request = list(
+      id = "r2", table = "elsewhere", columns = list("value"), rule = list(kind = "not_null")))
+    m <- msgs(session, "sideview_rule_check")
+    expect_length(m, 2L)
+    expect_match(m[[2]]$message$error, "elsewhere")
+    expect_identical(m[[2]]$message$ns, session$ns(""))
+    # a long id (a 50-value set) is answered with its id and ns
+    long <- strrep("q", 5000L)
+    session$setInputs(rule_check_request = list(
+      id = long, table = "labs", columns = list("value"), rule = list(kind = "not_null")))
+    m <- msgs(session, "sideview_rule_check")
+    expect_identical(m[[3]]$message$id, long)
+    expect_equal(m[[3]]$message$n_fail, 0)
+    expect_identical(m[[3]]$message$ns, session$ns(""))
   })
 })

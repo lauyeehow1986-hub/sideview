@@ -3181,3 +3181,99 @@ test_that("compare: lazy cards refuse clashing names and list what is not compar
     expect_equal(r$lazy$compared, "v", info = info)
   }
 })
+
+# The lazy twin of sv_rule_check(): every case of test-rules.R, plus the `seen`
+# corners (Date, all missing, no rows), over duckdb and arrow.
+rule_cases <- function() {
+  d <- data.frame(
+    USUBJID = c("1", "1", "2", NA, NA),
+    AGE = c(30, 999, NA, 40, 40),
+    SEX = c("M", "Mlae", "F", NA, "M"),
+    D = as.Date(c("2024-01-01", "2025-06-01", NA, "2023-12-31", "2024-03-03")),
+    stringsAsFactors = FALSE
+  )
+  both <- data.frame(a = c(NA, 1, NA), b = c(NA, NA, 2))
+  big <- data.frame(v = as.character(seq_len(51)))
+  big50 <- data.frame(v = as.character(seq_len(50)))
+  num <- data.frame(v = c(10, 9, 100, NA))
+  int <- data.frame(v = c(3L, 1L, NA, 3L))
+  all_na_chr <- data.frame(v = c(NA_character_, NA))
+  all_na_num <- data.frame(v = c(NA_real_, NA))
+  all_na_lgl <- data.frame(v = c(NA, NA))
+  no_rows <- data.frame(v = numeric(0))
+  r <- function(...) list(...)
+  list(
+    list(d, "AGE", r(kind = "range", left = 0, right = 150)),
+    list(d, "AGE", r(kind = "range", left = 35, right = NULL)),
+    list(d, "AGE", r(kind = "range", left = NULL, right = 100)),
+    list(d, "AGE", r(kind = "range", left = NULL, right = NULL)),
+    list(d, "D", r(kind = "range", left = "2024-01-01", right = "2024-12-31")),
+    list(d, "SEX", r(kind = "in_set", set = c("M", "F"))),
+    list(d, "AGE", r(kind = "in_set", set = c(30, 40))),
+    list(d, "AGE", r(kind = "in_set", set = numeric(0))),
+    list(d, "D", r(kind = "in_set", set = c("2024-01-01", "2023-12-31"))),
+    list(d, c("AGE", "SEX"), r(kind = "not_null")),
+    list(both, c("a", "b"), r(kind = "not_null")),
+    list(d, "USUBJID", r(kind = "distinct")),
+    list(d, c("USUBJID", "SEX"), r(kind = "distinct")),
+    list(d, "SEX", r(kind = "not_null"), TRUE),
+    list(d, "SEX", r(kind = "not_null"), FALSE),
+    list(d, "D", r(kind = "not_null"), TRUE),
+    list(d, "AGE", r(kind = "not_null"), TRUE),
+    list(big, "v", r(kind = "not_null"), TRUE),
+    list(big50, "v", r(kind = "not_null"), TRUE),
+    list(num, "v", r(kind = "not_null"), TRUE),
+    list(int, "v", r(kind = "not_null"), TRUE),
+    list(all_na_chr, "v", r(kind = "not_null"), TRUE),
+    list(all_na_num, "v", r(kind = "not_null"), TRUE),
+    list(all_na_lgl, "v", r(kind = "not_null"), TRUE),
+    list(no_rows, "v", r(kind = "not_null"), TRUE),
+    list(no_rows, "v", r(kind = "distinct"), TRUE),
+    list(no_rows, "v", r(kind = "range", left = 0, right = 1), TRUE)
+  )
+}
+
+test_that("lazy rule checks equal the in-memory ones (duckdb and arrow)", {
+  skip_on_cran()
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("dbplyr")
+  skip_if_not_installed("arrow")
+  con <- DBI::dbConnect(duckdb::duckdb())
+  withr::defer(DBI::dbDisconnect(con, shutdown = TRUE))
+  e <- sv_lazy_env()
+  withr::defer(sv_lazy_close(e))
+  for (i in seq_along(rule_cases())) {
+    cs <- rule_cases()[[i]]
+    df <- cs[[1]]
+    seen <- length(cs) > 3L && isTRUE(cs[[4]])
+    want <- sv_rule_check(df, cs[[2]], cs[[3]], seen = seen)
+    nm <- paste0("rc", i)
+    DBI::dbWriteTable(con, nm, df)
+    expect_equal(sv_lazy_rule_check(dplyr::tbl(con, nm), cs[[2]], cs[[3]], seen = seen, con_env = e),
+                 want, tolerance = 1e-12, label = paste("duckdb case", i))
+    expect_equal(sv_lazy_rule_check(arrow::arrow_table(df), cs[[2]], cs[[3]], seen = seen, con_env = e),
+                 want, tolerance = 1e-12, label = paste("arrow case", i))
+  }
+  # a shared connection is left empty of Arrow views; the user's tables stay
+  expect_length(setdiff(DBI::dbListTables(e$con), character(0)), 0L)
+  # no connection given: a private one is opened and closed
+  d <- rule_cases()[[1]][[1]]
+  expect_equal(sv_lazy_rule_check(arrow::arrow_table(d), "AGE", list(kind = "range", left = 0, right = 150)),
+               sv_rule_check(d, "AGE", list(kind = "range", left = 0, right = 150)))
+})
+
+test_that("lazy rule checks fail like the in-memory ones", {
+  skip_on_cran()
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("dbplyr")
+  skip_if_not_installed("arrow")
+  d <- rule_cases()[[1]][[1]]
+  e <- sv_lazy_env()
+  withr::defer(sv_lazy_close(e))
+  for (src in list(arrow::arrow_table(d))) {
+    expect_error(sv_lazy_rule_check(src, "AGE", list(kind = "bogus"), con_env = e), "Unknown rule kind")
+    expect_error(sv_lazy_rule_check(src, "NOPE", list(kind = "not_null"), con_env = e), "NOPE")
+    expect_error(sv_lazy_rule_check(src, "SEX", list(kind = "range", left = 0, right = 1), con_env = e),
+                 "numeric or Date")
+  }
+})
