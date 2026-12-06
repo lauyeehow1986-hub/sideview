@@ -217,6 +217,8 @@ sv_state_scrub <- function(state) {
     if (!is.list(card)) return(card)
     card$source <- NULL
     card$cdisc <- NULL # the tag is re-derived on load, never saved
+    # so are a dm table's keys and the data source (R and wire names)
+    card[c("dm", "dm_keys", "dmKeys", "data_source", "dataSource")] <- NULL
     if (inherits(card, "sideview_card")) card <- unclass(card)
     card
   })

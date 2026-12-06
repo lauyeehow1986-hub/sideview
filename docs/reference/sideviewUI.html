@@ -17,7 +17,7 @@ read back with the reactives of the returned proxy."><meta property="og:image" c
 
     <a class="navbar-brand me-2" href="../index.html">sideview</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.12.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.13.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -113,7 +113,11 @@ the browser and wins.</p></dd>
 <dd><p>Tables for the canvas: a (named) list as <code><a href="sideview.html">sideview()</a></code> takes, or a
 <strong>reactive</strong> returning one. A reactive is compared with the canvas by name each
 time it fires: new names are added, names that are gone are removed, and names
-still there are replaced unless the table is <code><a href="https://rdrr.io/r/base/identical.html" class="external-link">identical()</a></code> to the one on the canvas.</p></dd>
+still there are replaced unless the table is <code><a href="https://rdrr.io/r/base/identical.html" class="external-link">identical()</a></code> to the one on the canvas.
+A <code>dm</code> object (package <code>dm</code>), given on its own or returned by the reactive,
+makes one card per table, and its foreign keys are drawn as suggested joins; to
+add other tables use <code><a href="sv_add_card.html">sv_add_card()</a></code>. When a reactive gives a value that cannot
+be read as a whole, the canvas keeps its cards and warns once.</p></dd>
 
 
 <dt id="arg-state">state<a class="anchor" aria-label="anchor" href="#arg-state"></a></dt>
@@ -145,8 +149,10 @@ It changes the code the browser composes, nothing R evaluates.</p></dd>
     <p><code>sideviewUI()</code> returns a <code>shiny.tag.list</code>. <code>sideviewServer()</code> returns a
 <code>sideview_proxy</code>: a list with the reactives <code><a href="https://rstudio.github.io/htmltools/reference/builder.html" class="external-link">code()</a></code> (the composed code, <code>""</code>
 for none), <code>pipeline()</code> (the typed steps as a list), <code>state()</code> (a state object,
-or <code>NULL</code> before the first change) and <code>cards()</code> (the card names), plus <code>id</code>,
-<code>ns</code> and <code>session</code>. The values update after the user's changes settle (300 ms).</p>
+or <code>NULL</code> before the first change), <code>cards()</code> (the card names) and <code>dm_code()</code>
+(the R code of the Data model view, <code>""</code> before the first change), plus <code>id</code>,
+<code>ns</code> and <code>session</code>. The values update after the user's changes settle (300 ms).
+Like <code><a href="https://rstudio.github.io/htmltools/reference/builder.html" class="external-link">code()</a></code>, <code>dm_code()</code> is text from the browser: never <code><a href="https://rdrr.io/r/base/eval.html" class="external-link">eval()</a></code> it unattended.</p>
     </div>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>

@@ -29,6 +29,10 @@
 #'   **reactive** returning one. A reactive is compared with the canvas by name each
 #'   time it fires: new names are added, names that are gone are removed, and names
 #'   still there are replaced unless the table is `identical()` to the one on the canvas.
+#'   A `dm` object (package `dm`), given on its own or returned by the reactive,
+#'   makes one card per table, and its foreign keys are drawn as suggested joins; to
+#'   add other tables use [sv_add_card()]. When a reactive gives a value that cannot
+#'   be read as a whole, the canvas keeps its cards and warns once.
 #' @param state A saved workspace applied once after the first cards arrive: a state
 #'   object, or its JSON text (a string whose first non-blank character is an opening curly brace).
 #' @param llm_fn Function used for the AI bar and the copilot (as for [sideview()]).
@@ -45,8 +49,10 @@
 #' @return `sideviewUI()` returns a `shiny.tag.list`. `sideviewServer()` returns a
 #'   `sideview_proxy`: a list with the reactives `code()` (the composed code, `""`
 #'   for none), `pipeline()` (the typed steps as a list), `state()` (a state object,
-#'   or `NULL` before the first change) and `cards()` (the card names), plus `id`,
+#'   or `NULL` before the first change), `cards()` (the card names) and `dm_code()`
+#'   (the R code of the Data model view, `""` before the first change), plus `id`,
 #'   `ns` and `session`. The values update after the user's changes settle (300 ms).
+#'   Like `code()`, `dm_code()` is text from the browser: never `eval()` it unattended.
 #' @examples
 #' if (interactive()) {
 #'   library(shiny)
@@ -82,9 +88,11 @@ sideviewServer <- function(id, cards = list(), state = NULL, llm_fn = NULL, cdis
   force(state)
   force(llm_fn)
   shiny::moduleServer(id, function(input, output, session) {
-    initial <- if (is.function(cards)) sv_initial_cards(cards, id) else cards
+    initial <- if (is.function(cards)) sv_initial_cards(cards, id) else sv_module_cards(cards)
     llm <- llm_fn %||% function(...) stop("No llm_fn was given to sideviewServer().", call. = FALSE)
-    initial <- sv_module_cards(initial)
+    # why a reactive `cards` could not be read at start: the observer does not warn about it again
+    start_error <- attr(initial, "sv_error")
+    attr(initial, "sv_error") <- NULL
     # an override may name a card that arrives later: warn only when the cards are all here
     initial <- if (is.function(cards) || !length(initial)) {
       suppressWarnings(sv_cdisc_finalize(initial, cdisc))
@@ -97,13 +105,14 @@ sideviewServer <- function(id, cards = list(), state = NULL, llm_fn = NULL, cdis
     ctl$forget <- impl$forget
     ctl$cdisc <- cdisc
     ctl$derive_build <- impl$derive_build
+    ctl$warned_reads <- start_error
 
     ns <- session$ns("")
     proxy <- structure(
       list(
         id = id, ns = ns, session = session, ctl = ctl,
         code = ctl$code_rv, pipeline = ctl$pipeline_rv,
-        state = ctl$state_rv, cards = ctl$cards_rv
+        state = ctl$state_rv, cards = ctl$cards_rv, dm_code = ctl$dm_code_rv
       ),
       class = "sideview_proxy"
     )
@@ -122,8 +131,21 @@ sideviewServer <- function(id, cards = list(), state = NULL, llm_fn = NULL, cdis
       shiny::observe({
         raw <- cards()
         failed <- character()
-        new_cards <- sv_module_cards(raw, on_drop = function(nm) failed <<- c(failed, nm))
+        new_cards <- tryCatch(
+          sv_module_cards(raw, on_drop = function(nm) failed <<- c(failed, nm)),
+          error = function(e) e
+        )
         shiny::isolate({
+          # a value that cannot be read as a whole changes nothing: one warning for each reason
+          if (inherits(new_cards, "error")) {
+            why <- conditionMessage(new_cards)
+            if (!why %in% ctl$warned_reads) {
+              ctl$warned_reads <- c(ctl$warned_reads, why)
+              warning(sprintf("sideviewServer(\"%s\"): could not read `cards` (%s); keeping the cards it had",
+                              id, why), call. = FALSE)
+            }
+            return()
+          }
           # an element that no longer normalises keeps its old card, with one warning
           kept <- intersect(failed, proxy$ctl$store$names())
           fresh <- setdiff(kept, ctl$warned_cards)
@@ -181,7 +203,8 @@ sideviewProxy <- function(id, session = shiny::getDefaultReactiveDomain()) {
 #' * `sv_highlight()` highlights columns of a card, as a header click would.
 #'
 #' @param proxy A `sideview_proxy` from [sideviewServer()] or [sideviewProxy()].
-#' @param x A table: anything [sideview()] accepts.
+#' @param x A table: anything [sideview()] accepts, except a `dm` object (add its
+#'   tables one at a time, or pass it to [sideviewServer()]).
 #' @param name Card name (a single string).
 #' @param state A state object or its JSON text (e.g. `proxy$state()`); text is recognised
 #'   by its leading curly brace.
@@ -200,7 +223,8 @@ sv_add_card <- function(proxy, x, name) {
   if (proxy$ctl$store$has(name)) {
     stop(sprintf("Card '%s' already exists; use sv_replace_card()", name), call. = FALSE)
   }
-  sv_proxy_add(proxy, sv_make_card(x, name))
+  card <- sv_make_card(x, name)
+  sv_follow_dm_keys(proxy$ctl, sv_proxy_add(proxy, card))
   invisible(proxy)
 }
 
@@ -210,7 +234,8 @@ sv_replace_card <- function(proxy, name, x) {
   sv_check_proxy(proxy)
   sv_check_name(name)
   sv_check_known(proxy, name)
-  sv_proxy_replace(proxy, sv_make_card(x, name, id = proxy$ctl$store$get(name)$id))
+  card <- sv_make_card(x, name, id = proxy$ctl$store$get(name)$id)
+  sv_follow_dm_keys(proxy$ctl, sv_proxy_replace(proxy, card))
   invisible(proxy)
 }
 
@@ -220,7 +245,7 @@ sv_remove_card <- function(proxy, name) {
   sv_check_proxy(proxy)
   sv_check_name(name)
   sv_check_known(proxy, name)
-  sv_proxy_remove(proxy, name)
+  sv_follow_dm_keys(proxy$ctl, sv_proxy_remove(proxy, name))
   invisible(proxy)
 }
 
@@ -295,7 +320,8 @@ sv_register_proxy <- function(session, ns, proxy) {
 # A card from whatever the user passed; `id` keeps the id of the card it replaces,
 # because the browser asks R about a card by the id it first received.
 sv_make_card <- function(x, name, id = NULL) {
-  card <- if (inherits(x, "sideview_card")) x else sv_normalize_arg(x, name)
+  if (sv_is_dm(x)) stop("Add the tables one at a time, or pass the dm to sideviewServer().", call. = FALSE)
+  card <- if (inherits(x, "sideview_card")) sv_ready_card(x) else sv_normalize_arg(x, name)
   card$name <- name
   if (is.null(card$code_ref) || !nzchar(card$code_ref)) card$code_ref <- name
   if (!is.null(id)) card$id <- id
@@ -317,15 +343,16 @@ sv_module_cards <- function(cards, on_drop = NULL) {
 
 # The cards a reactive `cards =` gives when the module starts. `req()` (a silent error)
 # means "no cards yet"; the observer fills the store when the reactive becomes valid.
-# Any other error is reported as a warning and the module starts empty.
+# Any other error, in the reactive or in reading its value, is reported as a warning and the
+# module starts empty (the message is kept in the `sv_error` attribute).
 sv_initial_cards <- function(cards, id) {
   tryCatch(
-    shiny::isolate(cards()),
+    sv_module_cards(shiny::isolate(cards())),
     shiny.silent.error = function(e) list(),
     error = function(e) {
       warning(sprintf("sideviewServer(\"%s\"): `cards` failed at start (%s); starting without cards",
                       id, conditionMessage(e)), call. = FALSE)
-      list()
+      structure(list(), sv_error = conditionMessage(e))
     }
   )
 }
@@ -454,20 +481,31 @@ sv_without_cdisc <- function(card) {
 sv_sync_cards <- function(proxy, new_cards, keep = character()) {
   store <- proxy$ctl$store
   new_names <- vapply(new_cards, function(cd) cd$name, "")
-  for (card in new_cards) {
-    if (!store$has(card$name)) next
-    old <- store$get(card$name)
-    card$id <- old$id
-    if (!identical(sv_without_cdisc(card), sv_without_cdisc(old))) sv_proxy_replace(proxy, card)
-  }
-  for (card in new_cards) {
-    if (!store$has(card$name)) sv_proxy_add(proxy, card)
-  }
-  for (nm in setdiff(store$names(), c(new_names, keep))) {
-    # a derived card follows its inputs (removed with them), so `cards` does not name it
-    if (store$has(nm) && is.null(store$get(nm)$derived)) sv_proxy_remove(proxy, nm)
-  }
+  # the keys are compared once, when the whole canvas has followed `cards`
+  sv_follow_dm_keys(proxy$ctl, {
+    for (card in new_cards) {
+      if (!store$has(card$name)) next
+      old <- store$get(card$name)
+      card$id <- old$id
+      if (!identical(sv_without_cdisc(card), sv_without_cdisc(old))) sv_proxy_replace(proxy, card)
+    }
+    for (card in new_cards) {
+      if (!store$has(card$name)) sv_proxy_add(proxy, card)
+    }
+    for (nm in setdiff(store$names(), c(new_names, keep))) {
+      # a derived card follows its inputs (removed with them), so `cards` does not name it
+      if (store$has(nm) && is.null(store$get(nm)$derived)) sv_proxy_remove(proxy, nm)
+    }
+  })
   invisible(proxy)
+}
+
+# Evaluate `change`, which adds, replaces or removes cards, then tell the canvas if the keys
+# of its dm tables are no longer the same.
+sv_follow_dm_keys <- function(ctl, change) {
+  before <- sv_dm_mapping_rows(ctl$store$all())
+  force(change)
+  ctl$dm_changed(before)
 }
 
 # The control environment of one canvas: queue, ready flag, read-back reactives, and the
@@ -485,6 +523,29 @@ sv_module_wire <- function(input, session, store, send) {
   ctl$pipeline_rv <- shiny::reactiveVal(list())
   ctl$state_rv <- shiny::reactiveVal(NULL)
   ctl$cards_rv <- shiny::reactiveVal(store$names())
+  ctl$dm_code_rv <- shiny::reactiveVal("")
+  ctl$warned_reads <- NULL
+  # TRUE once the canvas that is on the page has had a table of a dm
+  ctl$dm_opened <- FALSE
+
+  # The foreign keys of the dm tables, drawn by the browser as suggested joins. `open = TRUE`
+  # draws them and says so; `open = FALSE` replaces the browser's list, which it redraws only
+  # if keys are drawn. Nothing is queued: a canvas gets the keys of that moment when it is ready.
+  ctl$send_dm_keys <- function(rows = sv_dm_mapping_rows(store$all())) {
+    if (!isTRUE(ctl$ready)) return(invisible(NULL))
+    candidates <- sv_dm_wire_rows(rows)
+    send("sideview_suggested_mappings",
+         list(candidates = candidates, count = length(candidates), open = !ctl$dm_opened))
+    invisible(NULL)
+  }
+  # after the cards changed: `before` is what sv_dm_mapping_rows() gave until then
+  ctl$dm_changed <- function(before) {
+    if (!isTRUE(ctl$ready)) return(invisible(NULL))
+    rows <- sv_dm_mapping_rows(store$all())
+    if (!identical(before, rows)) ctl$send_dm_keys(rows)
+    if (any(vapply(store$all(), function(cd) !is.null(cd[["dm_keys"]]), NA))) ctl$dm_opened <- TRUE
+    invisible(NULL)
+  }
 
   # Messages that do not carry a card wait for the canvas to say it is there.
   ctl$emit <- function(type, message) {
@@ -508,6 +569,9 @@ sv_module_wire <- function(input, session, store, send) {
     queued <- Filter(function(q) !identical(q$type, "sideview_cdisc_update"), queued)
     ctl$ready <- TRUE
     for (q in queued) send(q$type, q$message)
+    # last, so every table a key names is on the canvas
+    ctl$dm_opened <- FALSE
+    ctl$dm_changed(NULL)
   }, ignoreInit = FALSE)
 
   # Snapshots only set the reactives: nothing is sent back, so there is no echo.
@@ -524,6 +588,7 @@ sv_module_wire <- function(input, session, store, send) {
     ctl$code_rv(snap$code)
     ctl$pipeline_rv(snap$pipeline)
     ctl$state_rv(snap$state)
+    ctl$dm_code_rv(snap$dm_code)
   }, ignoreInit = FALSE)
 
   ctl
@@ -531,9 +596,9 @@ sv_module_wire <- function(input, session, store, send) {
 
 #' Parse and validate the snapshot the canvas sends
 #'
-#' Returns `list(code, pipeline, state)` or `NULL` (with a warning) when the snapshot
-#' is over 1e6 bytes or its JSON does not parse. A `code` that is not one string
-#' becomes `""`.
+#' Returns `list(code, pipeline, state, dm_code)` or `NULL` (with a warning) when the
+#' snapshot is over 1e6 bytes or its JSON does not parse. A `code` or `dm_code` that is
+#' not one string becomes `""`. Both are the browser's text: R never parses or runs them.
 #' @noRd
 sv_parse_snapshot <- function(x) {
   drop <- function(why) {
@@ -542,14 +607,15 @@ sv_parse_snapshot <- function(x) {
   }
   if (!is.list(x)) return(drop("not an object"))
   bytes <- 0
-  for (f in c("code", "pipeline", "state")) {
+  for (f in c("code", "pipeline", "state", "dm_code")) {
     v <- x[[f]]
     if (is.character(v)) bytes <- bytes + sum(nchar(v, type = "bytes"), na.rm = TRUE)
   }
   if (bytes > 1e6) return(drop("over 1 MB"))
 
-  code <- x$code
-  code <- if (is.character(code) && length(code) == 1L && !is.na(code) && !sv_is_no_code(code)) code else ""
+  text <- function(v) if (is.character(v) && length(v) == 1L && !is.na(v)) v else ""
+  code <- text(x[["code"]])
+  if (sv_is_no_code(code)) code <- ""
 
   pipeline <- list()
   if (!is.null(x$pipeline)) {
@@ -567,5 +633,5 @@ sv_parse_snapshot <- function(x) {
     state <- tryCatch(sv_state_from_json(x$state), error = function(e) NULL)
     if (is.null(state)) return(drop("the state is not valid JSON"))
   }
-  list(code = code, pipeline = pipeline, state = state)
+  list(code = code, pipeline = pipeline, state = state, dm_code = text(x[["dm_code"]]))
 }

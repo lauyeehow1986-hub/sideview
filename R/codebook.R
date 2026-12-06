@@ -276,6 +276,7 @@ sv_codebook <- function(..., top_n = 5L, file = NULL, progress = NULL, cdisc = "
     tables <- tables[[1]]
     exprs <- list()
   }
+  sv_refuse_dm(tables)
   if (!length(tables)) stop("Give at least one data frame.", call. = FALSE)
   nms <- names(tables) %||% rep("", length(tables))
   for (i in seq_along(tables)) {

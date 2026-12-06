@@ -15,8 +15,19 @@ sv_suggest_mappings(cards, ..., min_confidence = 0.6, cdisc = "auto")
 
 - cards:
 
-  A list of `sideview_card` objects or tabular data frames.
-  Alternatively, individual cards or tables can be passed via `...`.
+  A list of `sideview_card` objects or tabular data frames, or a `dm`
+  object (the dm package). Alternatively, individual cards, tables or
+  `dm` objects can be passed via `...`. A `dm` is read as one table per
+  table it holds, and its foreign keys are suggested: one row per key
+  column pair, with the child table on the left, confidence 1. These
+  rows come first, are never filtered by `min_confidence` or turned off
+  by `cdisc`, and are kept when a table has no rows. Two tables with
+  such a key get no CDISC or heuristic row. A foreign key from a table
+  to itself, to a table that was not passed, or with a column its tables
+  do not have, gives no row and leaves the other suggestions for those
+  tables. When a `dm` is passed, table names must be unique across all
+  the tables. The reason names a `dm` passed as `cards` by the
+  expression given (such as its name); otherwise it says "in the dm".
 
 - ...:
 
@@ -69,12 +80,14 @@ A `data.frame` with columns:
 - `group`:
 
   `NA` for heuristic rows; `"cdisc:<from>~<to>"` for the rows of one
-  CDISC key (the columns of one join).
+  CDISC key (the columns of one join); `"dm:<child>~<parent>#<k>"` for
+  the rows of one foreign key of a `dm`, where `k` numbers the foreign
+  keys between the same two tables, in either direction.
 
 - `kind`:
 
   `NA` for heuristic rows; `"trace"`, `"subject"` or `"visit"`; `"supp"`
-  for a SUPP– merge.
+  for a SUPP– merge; `"dm"` for a foreign key of a `dm`.
 
 ## Examples
 

@@ -228,7 +228,7 @@ sv_say_discrepancies <- function(d) {
 }
 
 # The result of sv_suggest_mappings() as plain sentences (R only): a count, then one line per
-# suggested join; the rows of a CDISC group name the group.
+# suggested join; the rows of a CDISC key or of a dm's foreign key name their group.
 sv_say_mappings <- function(m) {
   m <- as.data.frame(m)
   n <- nrow(m)

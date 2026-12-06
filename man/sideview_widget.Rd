@@ -20,7 +20,10 @@ sideview_widget(
 }
 \arguments{
 \item{...}{Arbitrary table objects (\code{data.frame}, \code{tibble}, \code{table}, \code{gt},
-\code{flextable}, \code{htmlwidgets}), named or unnamed, or a single list of tables.}
+\code{flextable}, \code{htmlwidgets}), named or unnamed, or a single list of tables.
+A \code{dm} object (the dm package) becomes one card per table it holds (its
+argument name is not used); its foreign keys are drawn as suggested joins,
+and table names must then be unique across all the tables.}
 
 \item{width}{Optional widget width (e.g. \code{"100\%"}).}
 

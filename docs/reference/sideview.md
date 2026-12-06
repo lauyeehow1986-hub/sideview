@@ -28,7 +28,10 @@ sideview(
 - ...:
 
   Arbitrary table objects (`data.frame`, `tibble`, `matrix`, `table`,
-  `gt`, `flextable`, `htmlwidgets`), named or unnamed.
+  `gt`, `flextable`, `htmlwidgets`), named or unnamed. A `dm` object
+  (the dm package) becomes one card per table it holds (its argument
+  name is not used); its foreign keys are drawn as suggested joins, and
+  table names must then be unique across all the tables.
 
 - title:
 

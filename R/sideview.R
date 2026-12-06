@@ -37,7 +37,10 @@ sv_find_tables <- function(env = parent.frame()) {
 #' discrepancy recoding, and LLM-assisted tidyverse code generation.
 #'
 #' @param ... Arbitrary table objects (`data.frame`, `tibble`, `matrix`,
-#'   `table`, `gt`, `flextable`, `htmlwidgets`), named or unnamed.
+#'   `table`, `gt`, `flextable`, `htmlwidgets`), named or unnamed. A `dm`
+#'   object (the dm package) becomes one card per table it holds (its argument
+#'   name is not used); its foreign keys are drawn as suggested joins, and table
+#'   names must then be unique across all the tables.
 #' @param title Title for the gadget viewer.
 #' @param viewer Shiny viewer gadget display mode (e.g. `shiny::paneViewer()`,
 #'   `shiny::dialogViewer()`, `shiny::browserViewer()`), or a character shorthand
@@ -207,6 +210,12 @@ sideview <- function(...,
   for (i in seq_along(dots_vals)) {
     val <- dots_vals[[i]]
     if (is.null(val)) next
+    # a dm is one card per table, named as the dm names them; its argument name is not used
+    if (sv_is_dm(val)) {
+      expr <- if (i <= length(dots_exprs)) sv_dm_expr(dots_exprs[[i]])
+      card_list <- c(card_list, sv_dm_cards(val, expr))
+      next
+    }
     
     # Determine table name
     nm <- names(dots_vals)[i]
@@ -233,6 +242,7 @@ sideview <- function(...,
       card_list[[length(card_list) + 1]] <- card
     }
   }
+  sv_dm_check_names(dots_vals, card_list)
   
   card_list <- sv_cdisc_finalize(card_list, cdisc)
   # the derived tables of a restored state: built from the cards above, tagged like any other

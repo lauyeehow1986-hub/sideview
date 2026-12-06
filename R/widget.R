@@ -41,6 +41,9 @@ sideview_widget_dependencies <- function() {
 #'
 #' @param ... Arbitrary table objects (`data.frame`, `tibble`, `table`, `gt`,
 #'   `flextable`, `htmlwidgets`), named or unnamed, or a single list of tables.
+#'   A `dm` object (the dm package) becomes one card per table it holds (its
+#'   argument name is not used); its foreign keys are drawn as suggested joins,
+#'   and table names must then be unique across all the tables.
 #' @param width Optional widget width (e.g. \code{"100\%"}).
 #' @param height Optional widget height (e.g. \code{"600px"}).
 #' @param elementId Optional HTML element identifier.
@@ -107,6 +110,12 @@ sideview_widget <- function(...,
   for (i in seq_along(dots_vals)) {
     val <- dots_vals[[i]]
     if (is.null(val)) next
+    # a dm is one card per table, named as the dm names them; its argument name is not used
+    if (sv_is_dm(val)) {
+      expr <- if (i <= length(dots_exprs)) sv_dm_expr(dots_exprs[[i]])
+      card_list <- c(card_list, sv_dm_cards(val, expr))
+      next
+    }
     
     nm <- names(dots_vals)[i]
     if (is.null(nm) || !nzchar(nm)) {
@@ -134,7 +143,10 @@ sideview_widget <- function(...,
       card_list[[length(card_list) + 1]] <- card
     }
   }
+  sv_dm_check_names(dots_vals, card_list)
   card_list <- sv_cdisc_finalize(card_list, cdisc)
+  # a dm's keys, read before the payload drops dm_keys; the canvas draws them when it opens
+  dm_rows <- sv_dm_mapping_rows(card_list)
   card_list <- lapply(card_list, function(card) {
     card <- sv_card_payload(card)
     card <- sv_cap_card_rows(card, max_rows)
@@ -159,6 +171,10 @@ sideview_widget <- function(...,
     sv_check_access(options$access)
   }
   options$codeStyle <- code_style
+  # a list of row lists, so one key is still a JSON array
+  if (!is.null(dm_rows)) {
+    options$suggestions <- sv_dm_wire_rows(dm_rows)
+  }
   if (is.null(options$shortcuts)) options$shortcuts <- getOption("sideview.shortcuts", TRUE)
   if (length(theme$vars)) {
     options$themeVars <- stats::setNames(theme$vars, paste0("--sv-", names(theme$vars)))
@@ -273,6 +289,8 @@ save_sideview <- function(widget,
   view <- sv_check_view(view)
   if (!is.null(code_style)) code_style <- match.arg(code_style, c("dplyr", "pharmaverse"))
   if (!inherits(widget, "htmlwidget")) {
+    # sideview_widget() would see only the name `widget`, so a dm becomes its cards here
+    if (sv_is_dm(widget)) widget <- sv_dm_cards(widget, sv_dm_expr(substitute(widget)))
     widget <- sideview_widget(widget, max_rows = max_rows, cdisc = cdisc, view = view,
                               code_style = code_style %||% "dplyr")
   } else if (!is.null(code_style)) {

@@ -35,11 +35,12 @@ sv_card_is_lazy <- function(card) {
 #' Is `x` a list of tables (to be flattened) rather than one table object?
 #'
 #' A dbplyr tbl and the list mocks of lazy tables are lists too, but each is one table.
+#' A `dm` is a list as well: `sv_dm_cards()` expands it, it is never read as a list.
 #' @noRd
 sv_is_table_list <- function(x) {
   is.list(x) && !is.data.frame(x) &&
     !inherits(x, c("sideview_card", "tbl_lazy", "tbl_duckdb_connection", "duckdb_connection",
-                  "sv_preview_table"))
+                  "sv_preview_table", "dm"))
 }
 
 #' Deparse the expression a caller passed for a table
@@ -53,14 +54,18 @@ sv_expr_string <- function(e) {
 #' Normalise one `...` argument of sideview()/sideview_widget()
 #'
 #' A whole duckdb connection also gets the argument expression, which becomes
-#' the `dplyr::tbl(<expr>, "<table>")` code reference.
+#' the `dplyr::tbl(<expr>, "<table>")` code reference. The card gets its
+#' `data_source` (see `sv_data_source()`).
 #' @noRd
 sv_normalize_arg <- function(val, nm, expr = NULL) {
-  if (inherits(val, "duckdb_connection") && !is.null(expr)) {
+  data_source <- sv_data_source(val)
+  card <- if (inherits(val, "duckdb_connection") && !is.null(expr)) {
     sv_normalize(val, name = nm, expr = expr)
   } else {
     sv_normalize(val, name = nm)
   }
+  card$data_source <- data_source
+  card
 }
 
 #' A fresh holder for the per-session private duckdb connection

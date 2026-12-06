@@ -4,7 +4,7 @@
  * A normal-flow, scrolling column that stands in for the canvas for keyboard and screen-reader use.
  * The engine (sideview.js) creates it the first time the list view is shown (engine.setView('list'))
  * and calls its result hooks from the reply handlers. This file builds the shell: the Summary and the
- * h2 sections in order (Summary, Tables, Join, Merge SUPP, Transform, Pipeline, Code, Copilot).
+ * h2 sections in order (Summary, Tables, Join, Merge SUPP, Transform, Pipeline, Code, Data model, Copilot).
  * The section bodies are filled through the same render()/renderTable() entry points (Tables, Join, Merge SUPP,
  * Transform, Pipeline and Code each have their own render and result hooks below).
  *
@@ -23,6 +23,7 @@
     { key: 'transform', title: 'Transform' },
     { key: 'pipeline', title: 'Pipeline' },
     { key: 'code', title: 'Code' },
+    { key: 'datamodel', title: 'Data model' },
     { key: 'copilot', title: 'Copilot', needsLlm: true }
   ];
 
@@ -181,6 +182,7 @@
     if (sw) sw.setAttribute('aria-checked', this.engine.shortcutsOn() ? 'true' : 'false');
     var self = this;
     this.tables.forEach(function (st) { self.refreshTable(st); });
+    this.engine.renderDataModel();
   };
 
   ListView.prototype.buildSummary = function (body) {
@@ -1193,6 +1195,59 @@
     var self = this;
     var cands = Array.isArray(data) ? data : data && Array.isArray(data.candidates) ? data.candidates :
       data && Array.isArray(data.data) ? data.data : [];
+    var items = this.suggestionItems(cands);
+    while (j.suggestList.firstChild) j.suggestList.removeChild(j.suggestList.firstChild);
+    items.forEach(function (it) { j.suggestList.appendChild(self.suggestionRow(it)); });
+    this.countSuggestions();
+    if (this.engine.view === 'list') this.engine.announce(j.suggestStatus.textContent);
+  };
+
+  /** A dm's keys changed: only the list's dm items are replaced. A list that holds none gets none. */
+  ListView.prototype.replaceDm = function (rows) {
+    var j = this.join;
+    if (this._destroyed || !j) return;
+    var self = this;
+    var old = Array.prototype.filter.call(j.suggestList.children, function (li) {
+      return li.hasAttribute('data-sv-dm');
+    });
+    if (!old.length) return;
+    var text = function (li) { return li.firstChild.textContent; };
+    var held = old.filter(function (li) { return li.contains(document.activeElement); })[0];
+    var added = this.suggestionItems(rows || []).map(function (it) { return self.suggestionRow(it); });
+    added.forEach(function (li) { j.suggestList.insertBefore(li, old[0]); });
+    old.forEach(function (li) { j.suggestList.removeChild(li); });
+    this.countSuggestions();
+    // focus stays on the same key, else goes to the nearest thing left
+    if (held) {
+      var next = added.filter(function (li) { return text(li) === text(held); })[0] || added[0] ||
+        j.suggestList.firstElementChild;
+      (next ? next.querySelector('button') : j.suggestBtn).focus();
+    }
+    if (this.engine.view === 'list' && added.map(text).join('|') !== old.map(text).join('|')) {
+      this.engine.announce(j.suggestStatus.textContent);
+    }
+  };
+
+  ListView.prototype.countSuggestions = function () {
+    var j = this.join;
+    var n = j.suggestList.children.length;
+    j.suggestStatus.textContent = n ? plural(n, 'suggested join.', 'suggested joins.') : 'No suggested joins found.';
+  };
+
+  ListView.prototype.suggestionRow = function (it) {
+    var self = this;
+    var li = el('li', 'sideview-lv-suggestion');
+    if (it.isDm) li.setAttribute('data-sv-dm', '');
+    li.appendChild(el('span', 'sideview-lv-suggestion-text', it.label));
+    var b = button('Add', 'add-suggestion');
+    b.setAttribute('aria-label', 'Add ' + it.label);
+    b.addEventListener('click', function () { self.acceptSuggestion(li, it); });
+    li.appendChild(b);
+    return li;
+  };
+
+  ListView.prototype.suggestionItems = function (cands) {
+    var self = this;
     var groups = {}, order = [], items = [];
     cands.forEach(function (c) {
       if (!c) return;
@@ -1216,19 +1271,7 @@
       var it = self.groupItem(g, groups[g]);
       if (it) items.push(it);
     });
-    while (j.suggestList.firstChild) j.suggestList.removeChild(j.suggestList.firstChild);
-    items.forEach(function (it) {
-      var li = el('li', 'sideview-lv-suggestion');
-      li.appendChild(el('span', 'sideview-lv-suggestion-text', it.label));
-      var b = button('Add', 'add-suggestion');
-      b.setAttribute('aria-label', 'Add ' + it.label);
-      b.addEventListener('click', function () { self.acceptSuggestion(li, it); });
-      li.appendChild(b);
-      j.suggestList.appendChild(li);
-    });
-    j.suggestStatus.textContent = items.length ?
-      plural(items.length, 'suggested join.', 'suggested joins.') : 'No suggested joins found.';
-    if (this.engine.view === 'list') this.engine.announce(j.suggestStatus.textContent);
+    return items;
   };
 
   /** A CDISC key set (or a SUPP merge) as one list item. */
@@ -1244,18 +1287,24 @@
     pairs = pairs.filter(function (p) { return p.ft === from && p.tt === to; });
     var kind = rows[0].kind || null;
     var isSupp = kind === 'supp';
-    if (!isSupp) {
+    // a dm group is one foreign key: listed or left out whole
+    var isDm = kind === 'dm';
+    if (isDm && this.engine.dmKeyJoined(from, to, pairs.map(function (p) { return { left: p.fc, right: p.tc }; }))) {
+      return null;
+    }
+    if (!isSupp && !isDm) {
       pairs = pairs.filter(function (p) { return !self.alreadyConnected(p.ft, p.fc, p.tt, p.tc); });
       if (!pairs.length) return null;
     }
     var cols = pairs.map(function (p) { return p.fc === p.tc ? p.fc : p.fc + ' = ' + p.tc; }).join(', ');
     var label = isSupp ? 'merge ' + from + ' into ' + to + ', one column per QNAM' :
-      from + ' to ' + to + ' by ' + cols + (kind && CDISC_KINDS[kind] ? ', ' + CDISC_KINDS[kind] : '') +
-      ', confidence 100%';
+      from + ' to ' + to + ' by ' + cols + (isDm ? ', from the dm' :
+        kind && CDISC_KINDS[kind] ? ', ' + CDISC_KINDS[kind] : '') + ', confidence 100%';
     return {
       label: label,
-      add: function () { return self.addSuggestedGroup(from, to, pairs, isSupp); },
+      add: function () { return self.addSuggestedGroup(from, to, pairs, isSupp, isDm); },
       isSupp: isSupp,
+      isDm: isDm,
       suppKey: isSupp ? JSON.stringify(['supp', to, from]) : null,
       match: function (s) { return s.group === groupId; }
     };
@@ -1266,16 +1315,22 @@
     return 'Added join ' + p.ft + '.' + p.fc + ' to ' + p.tt + '.' + p.tc + '.';
   };
 
-  ListView.prototype.addSuggestedGroup = function (from, to, pairs, isSupp) {
+  /** The sentence to announce, or null when the join is refused and the item stays. */
+  ListView.prototype.addSuggestedGroup = function (from, to, pairs, isSupp, isDm) {
     var eng = this.engine;
     if (isSupp) {
       eng.requestSuppCheck(to, from, null, { mode: 'add', rdomain: eng.suppRdomain(from, to), list: true });
       return 'Checking the merge of ' + from + ' into ' + to + '.';
     }
     var by = pairs.map(function (p) { return { left: p.fc, right: p.tc }; });
+    if (isDm) {
+      // the canvas's rule: one key for each pair of tables (the refusal is a toast, which is announced)
+      if (eng.dmKeyRefused(from, to, by)) { eng.refuseDmKey(); return null; }
+      if (eng.dmKeyJoined(from, to, by)) return 'That join is already added.';
+    }
     // an existing join in the opposite direction decides: the new keys follow it
-    var opposite = (eng.connections || []).some(function (c) { return c.fromTable === to && c.toTable === from; }) ||
-      eng.pipeline.steps.some(function (s) { return s.kind === 'join' && s.table === to && s.right === from; });
+    var opposite = !isDm && ((eng.connections || []).some(function (c) { return c.fromTable === to && c.toTable === from; }) ||
+      eng.pipeline.steps.some(function (s) { return s.kind === 'join' && s.table === to && s.right === from; }));
     if (opposite) {
       var t = from; from = to; to = t;
       by = by.map(function (p) { return { left: p.right, right: p.left }; });
@@ -1289,6 +1344,7 @@
   ListView.prototype.acceptSuggestion = function (li, it) {
     var eng = this.engine;
     var sentence = it.add();
+    if (sentence === null) return;
     // a SUPP merge is only checked now: keep the item until the merge step exists, so a failed check
     // (clash, no parent row) does not make the suggestion vanish
     if (it.isSupp) {
@@ -1309,6 +1365,7 @@
       if (it.match(s)) { if (s.path && s.path.parentNode) s.path.parentNode.removeChild(s.path); } else keep.push(s);
     });
     eng.suggestedConnections = keep;
+    eng.suggestionsChanged();
     eng.updateConnectors();
     var next = li.nextElementSibling || li.previousElementSibling;
     var held = li.contains(document.activeElement);
