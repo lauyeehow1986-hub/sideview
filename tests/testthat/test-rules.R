@@ -175,3 +175,138 @@ test_that("ruleCheck errors like sv_rule_check", {
   expect_match(js_err('[["a"]]', '{"kind":"range","left":0,"right":1}', "character"), "numeric or Date")
   expect_match(js_err('[]', '{"kind":"not_null"}', "numeric"), "Column not in the table")
 })
+
+# ---- the server's rule check ----------------------------------------------------------
+
+rule_server_cards <- function() {
+  list(sv_normalize(data.frame(id = c(1, 2, 2, 4), age = c(10, 20, NA, 99),
+                               sex = c("M", "F", "F", "X"), stringsAsFactors = FALSE),
+                    name = "pts"))
+}
+last_rule_msg <- function(session) {
+  m <- Filter(function(x) identical(x$type, "sideview_rule_check"), session$userData$custom_messages)
+  m[[length(m)]]$message
+}
+
+test_that("the server counts the rows a rule fails, and refuses what it cannot check", {
+  shiny::testServer(sideview_server(rule_server_cards()), {
+    session$setInputs(rule_check_request = list(
+      id = "r1", table = "pts", columns = list("age"), rule = list(kind = "range", left = 0, right = 50)))
+    m <- last_rule_msg(session)
+    expect_identical(m$id, "r1")
+    expect_equal(m$n, 4)
+    expect_equal(m$n_fail, 1)
+    expect_null(m$error)
+
+    session$setInputs(rule_check_request = list(
+      id = "r2", table = "pts", columns = list("sex"), rule = list(kind = "in_set", set = list("M", "F")),
+      seen = TRUE))
+    m <- last_rule_msg(session)
+    expect_equal(m$n_fail, 1)
+    expect_identical(unlist(m$seen), c("F", "M", "X"))
+
+    session$setInputs(rule_check_request = list(
+      id = "r3", table = "pts", columns = list("id"), rule = list(kind = "distinct")))
+    expect_equal(last_rule_msg(session)$n_fail, 2)
+
+    session$setInputs(rule_check_request = list(
+      id = "r4", table = "nope", columns = list("id"), rule = list(kind = "not_null")))
+    expect_match(last_rule_msg(session)$error, "nope")
+    session$setInputs(rule_check_request = list(
+      id = "r5", table = "pts", columns = list("zzz"), rule = list(kind = "not_null")))
+    expect_match(last_rule_msg(session)$error, "zzz")
+    session$setInputs(rule_check_request = list(
+      id = "r6", table = "pts", columns = list("age"), rule = list(kind = "bogus")))
+    expect_match(last_rule_msg(session)$error, "kind")
+    session$setInputs(rule_check_request = list(
+      id = "r7", table = "pts", columns = list("age"), rule = list(kind = "range", left = list(1, 2))))
+    expect_match(last_rule_msg(session)$error, "left")
+    session$setInputs(rule_check_request = list(
+      id = "r8", table = "pts", columns = list("sex"), rule = list(kind = "in_set", set = list(list("a")))))
+    expect_match(last_rule_msg(session)$error, "set")
+    expect_identical(last_rule_msg(session)$id, "r8")
+  })
+})
+
+test_that("a lazy card that is only a preview replies 'not checked: preview only'", {
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("dbplyr")
+  skip_if_not_installed("DBI")
+  con <- DBI::dbConnect(duckdb::duckdb())
+  withr::defer(suppressWarnings(try(DBI::dbDisconnect(con, shutdown = TRUE), silent = TRUE)))
+  DBI::dbWriteTable(con, "v", data.frame(id = 1:1000, x = rep(c(1, NA), 500)))
+  card <- sv_normalize(dplyr::tbl(con, "v"), name = "v")
+  shiny::testServer(sideview_server(list(card)), {
+    session$setInputs(rule_check_request = list(
+      id = "l1", table = "v", columns = list("x"), rule = list(kind = "not_null")))
+    m <- last_rule_msg(session)
+    expect_equal(m$n, 1000)       # the whole table, not the 50-row preview
+    expect_equal(m$n_fail, 500)
+  })
+  withr::local_options(sideview.use_duckdb = FALSE)
+  shiny::testServer(sideview_server(list(card)), {
+    session$setInputs(rule_check_request = list(
+      id = "l2", table = "v", columns = list("x"), rule = list(kind = "not_null")))
+    m <- last_rule_msg(session)
+    expect_identical(m$error, "not checked: preview only")
+    expect_null(m$n_fail)
+  })
+})
+
+# ---- the engine's rules store (real browser, gadget: R answers the counts) -------------
+
+test_that("the engine keeps rules, counts them in R, and saves and restores them", {
+  skip_if_no_browser()
+  app <- sv_start_app("sideview(patients, visits, run = FALSE)")
+  b <- sv_open_page(app$url)
+  withr::defer({
+    try(b$close(), silent = TRUE)
+    try(app$proc$kill(), silent = TRUE)
+  })
+  expect_true(attr(b, "sv_ready"))
+  r <- sv_js(b, "(async () => {
+    const sv = window._sideviewInstance;
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    const until = async (f, ms) => { for (let t = 0; t < ms; t += 50) { if (f()) return true; await sleep(50); } return false; };
+    const out = {};
+    out.empty_state = 'rules' in sv.getState();
+    sv.addRule({ table: 'patients', column: 'age', kind: 'range', left: 0, right: 120 });
+    sv.addRule({ table: 'patients', column: 'sex', kind: 'in_set', set: ['Male'] });
+    sv.addRule({ table: 'patients', columns: ['patient_id'], kind: 'distinct' });
+    sv.addRule({ table: 'patients', column: 'age', kind: 'range', left: 30, right: null });
+    out.n_rules = sv.rules.length;
+    out.age_rules = sv.rulesFor('patients', 'age').length;
+    out.age_left = sv.rulesFor('patients', 'age')[0].left;
+    out.pending = sv.ruleCheckFor('patients', ['age'], sv.rulesFor('patients', 'age')[0]);
+    await until(() => sv.ruleCheckFor('patients', ['age'], sv.rulesFor('patients', 'age')[0]), 8000);
+    out.check = sv.ruleCheckFor('patients', ['age'], sv.rulesFor('patients', 'age')[0]);
+    const setRule = sv.rulesFor('patients', 'sex')[0];
+    sv.ruleCheckFor('patients', ['sex'], setRule);
+    await until(() => sv.ruleCheckFor('patients', ['sex'], setRule), 8000);
+    sv.ruleCheckFor('patients', ['sex'], setRule, { seen: true });
+    await until(() => sv.ruleCheckFor('patients', ['sex'], setRule, { seen: true }).seen, 8000);
+    out.seen = sv.ruleCheckFor('patients', ['sex'], setRule, { seen: true }).seen;
+    const st = JSON.parse(JSON.stringify(sv.getState()));
+    out.state_rules = st.rules;
+    sv.removeRule('patients', 'sex', 'in_set');
+    out.after_remove = sv.rules.length;
+    sv.rules = [];
+    sv.applyState(Object.assign({}, st, { rules: st.rules.concat([{ table: 'nowhere', column: 'x', kind: 'not_null' }]) }));
+    out.restored = sv.rules.length;
+    out.kept_missing = sv.rulesFor('nowhere').length;
+    return out;
+  })()")
+  expect_false(r$empty_state)
+  expect_equal(r$n_rules, 3)                  # the second age range replaced the first
+  expect_equal(r$age_rules, 1)
+  expect_equal(r$age_left, 30)
+  expect_null(r$pending)
+  expect_equal(r$check$n, 200)
+  expect_true(is.numeric(r$check$n_fail))
+  expect_true("Male" %in% unlist(r$seen))
+  expect_length(r$state_rules, 3)
+  expect_equal(r$after_remove, 2)
+  expect_equal(r$restored, 4)
+  expect_equal(r$kept_missing, 1)
+  expect_length(attr(b, "sv_errors")(), 0)
+})

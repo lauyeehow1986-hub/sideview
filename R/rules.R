@@ -78,3 +78,52 @@ sv_rule_check <- function(x, columns, rule, seen = FALSE) {
   }
   list(n = n, n_fail = as.integer(n_fail), seen = vals)
 }
+
+# What a client may ask of the rule check. The rule comes from the browser, so nothing is trusted:
+# the kind is one of four, `left`/`right` are null, a finite number or a YYYY-MM-DD date string, `set` is a
+# flat list (or vector) of strings and numbers, and every column is a string naming a column of `data`.
+# Returns `list(columns, rule)` with plain R values, or stops with the reason.
+sv_rule_request_clean <- function(rule, columns, data) {
+  if (!is.list(rule)) stop("The rule is missing.", call. = FALSE)
+  kind <- rule$kind
+  if (!is.character(kind) || length(kind) != 1L || is.na(kind) ||
+      !kind %in% c("range", "in_set", "not_null", "distinct")) {
+    stop("Unknown rule kind.", call. = FALSE)
+  }
+  cols <- if (is.list(columns)) columns else as.list(columns)
+  ok <- length(cols) >= 1L && length(cols) <= 50L && all(vapply(cols, function(v) {
+    is.character(v) && length(v) == 1L && !is.na(v) && nzchar(v)
+  }, TRUE))
+  if (!ok) stop("The rule needs column names.", call. = FALSE)
+  cols <- unlist(cols, use.names = FALSE)
+  gone <- setdiff(cols, names(data))
+  if (length(gone)) stop(sprintf("No column %s in the table.", gone[1L]), call. = FALSE)
+  one <- function(v) is.atomic(v) && length(v) == 1L
+  bound <- function(b, what) {
+    if (is.null(b)) return(NULL)
+    if (one(b) && is.numeric(b) && is.finite(b)) return(as.numeric(b))
+    if (one(b) && is.character(b) && grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", b) &&
+        !is.na(as.Date(b, optional = TRUE))) return(b)
+    stop(sprintf("The rule's `%s` must be a number, a YYYY-MM-DD date or null.", what), call. = FALSE)
+  }
+  out <- list(kind = kind)
+  if (kind == "range") {
+    out$left <- bound(rule$left, "left")
+    out$right <- bound(rule$right, "right")
+    is_date <- inherits(data[[cols[1L]]], "Date")
+    for (b in list(out$left, out$right)) {
+      if (!is.null(b) && is_date != is.character(b)) {
+        stop("The range's bounds do not fit the column's type.", call. = FALSE)
+      }
+    }
+  } else if (kind == "in_set") {
+    set <- rule$set
+    if (is.atomic(set) && !is.null(set)) set <- as.list(set)
+    flat <- is.list(set) && length(set) <= 10000L && all(vapply(set, function(v) {
+      one(v) && (is.character(v) || is.numeric(v)) && !is.na(v) && (!is.numeric(v) || is.finite(v))
+    }, TRUE))
+    if (!flat) stop("The rule's `set` must be a flat list of strings and numbers.", call. = FALSE)
+    out$set <- unlist(set, use.names = FALSE)
+  }
+  list(columns = cols, rule = out)
+}

@@ -553,6 +553,41 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
     dispatch_message("sideview_column_profile", result)
   }, ignoreInit = FALSE)
 
+  # Validation rule check: how many rows of one card fail a rule. The client only names a card of the R
+  # store and sends the rule's shape; everything is validated here (the rule is untrusted input), so a bad
+  # request is answered `{id, error}`. A lazy card is counted on the whole table; one that is only a preview
+  # is not counted at all (a preview's count would read as the table's).
+  shiny::observeEvent(input$rule_check_request, {
+    req <- input$rule_check_request
+    if (!is.list(req)) return()
+    rid <- sv_derive_scalar(sv_field(req, "id"), 200L)
+    if (is.null(rid)) return()
+    result <- tryCatch({
+      card <- if (is.character(req$table) && length(req$table) == 1L) card_store$get(req$table) else NULL
+      if (is.null(card) || !is.data.frame(card$data)) {
+        stop(sprintf("No table %s on the canvas.", paste(format(req$table), collapse = " ")), call. = FALSE)
+      }
+      v <- sv_rule_request_clean(req$rule, req$columns, card$data)
+      want_seen <- isTRUE(req$seen)
+      got <- lazy_or_preview(
+        card,
+        function() {
+          sv_lazy_rule_check(sv_lazy_tbl(card$source, con_env, card$id), v$columns, v$rule,
+                             seen = want_seen, con_env = con_env)
+        },
+        function() {
+          if (isTRUE(card$is_lazy) || !is.null(card$source)) stop("not checked: preview only", call. = FALSE)
+          sv_rule_check(card$data, v$columns, v$rule, seen = want_seen)
+        }
+      )
+      out <- list(n = got$n, n_fail = got$n_fail)
+      if (want_seen && !is.null(got$seen)) out$seen <- as.list(got$seen)
+      out
+    }, error = function(e) list(error = conditionMessage(e)))
+    result$id <- rid
+    dispatch_message("sideview_rule_check", result)
+  }, ignoreInit = FALSE)
+
   # Export codebook: one row per column of every data-frame card. A lazy card is
   # profiled in full; one that has lost its source is profiled from its preview
   # rows and reports the table's true size.

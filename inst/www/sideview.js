@@ -750,6 +750,10 @@ function sendToShiny(name, value) {
     // Join diagnostics by join signature (tables + keys); see joinDiagFor().
     this.joinDiag = {};
     this.joinDiagPending = {};
+    // Validation rules (the inspector's, exported as a pointblank script) and their row counts by ruleId()
+    this.rules = [];
+    this.ruleChecks = {};
+    this.rulePending = {};
     // SUPP-- merge checks by step key, the latest request id per key, and what each id asked for
     this.suppChecks = {};
     this.suppReq = {};
@@ -4955,10 +4959,13 @@ function sendToShiny(name, value) {
     this.joinDiagPending = {};
     this.colProfiles = {};
     this.colProfilePending = {};
+    this.ruleChecks = {};
+    this.rulePending = {};
     this.joinCheckStepId = null;
     this.renderPipeline();
     this.renderJoinCheck();
     this.renderInspector();
+    this.renderRules();
   };
 
   function stepsPhrase(n) { return n + ' step' + (n === 1 ? '' : 's') + ' disabled'; }
@@ -7272,6 +7279,149 @@ function sendToShiny(name, value) {
     this.listHook('onColumnProfile', data);
   };
 
+  // ---- validation rules -------------------------------------------------------
+  // A rule is {table, column | columns, kind, left?, right?, set?}: range, in_set, not_null or distinct.
+  // The engine keeps them, saves them in the workspace state (`rules`) and counts the rows each fails:
+  // the gadget and a module ask R (input `rule_check_request` -> message `sideview_rule_check`), the
+  // widget computes it with SideviewPipeline.ruleCheck().
+
+  function ruleColumnsOf(rule) {
+    if (Array.isArray(rule.columns)) return rule.columns.map(String);
+    return rule.column === undefined || rule.column === null ? [] : [String(rule.column)];
+  }
+
+  // The stored form: only the fields the kind uses; a missing range bound is null, a set is an array.
+  function normalizeRule(rule) {
+    if (!rule || typeof rule !== 'object' || typeof rule.table !== 'string') return null;
+    if (['range', 'in_set', 'not_null', 'distinct'].indexOf(rule.kind) < 0) return null;
+    var cols = ruleColumnsOf(rule);
+    if (!cols.length) return null;
+    var out = { table: rule.table };
+    if (Array.isArray(rule.columns) && rule.columns.length !== 1) out.columns = cols; else out.column = cols[0];
+    out.kind = rule.kind;
+    if (rule.kind === 'range') {
+      out.left = rule.left === undefined ? null : rule.left;
+      out.right = rule.right === undefined ? null : rule.right;
+    } else if (rule.kind === 'in_set') {
+      out.set = asArray(rule.set).slice();
+    }
+    return out;
+  }
+
+  function ruleKey(rule) {
+    return JSON.stringify([rule.table, ruleColumnsOf(rule), rule.kind]);
+  }
+
+  // Every add, remove or new count redraws the places that show rules. The Validation rules view
+  // (a later step) names itself in `renderRulesView`; until it exists only the others redraw.
+  SideviewEngine.prototype.renderRules = function () {
+    this.renderInspector();
+    this.listHook('onRulesChanged', this.rules);
+    if (typeof this.renderRulesView === 'function') this.renderRulesView();
+  };
+
+  /** Keep a rule; one with the same table, column(s) and kind is replaced. Returns the stored rule or null. */
+  SideviewEngine.prototype.addRule = function (rule) {
+    var r = normalizeRule(rule);
+    if (!r) return null;
+    var key = ruleKey(r);
+    var at = -1;
+    this.rules.forEach(function (x, i) { if (ruleKey(x) === key) at = i; });
+    if (at >= 0) this.rules[at] = r; else this.rules.push(r);
+    this.renderRules();
+    this.scheduleSnapshot();
+    return r;
+  };
+
+  /** Drop the rule of this table, column and kind (a one-column rule; `column` may be an array for a key). */
+  SideviewEngine.prototype.removeRule = function (table, column, kind) {
+    var key = JSON.stringify([table, Array.isArray(column) ? column.map(String) : [String(column)], kind]);
+    var n = this.rules.length;
+    this.rules = this.rules.filter(function (x) { return ruleKey(x) !== key; });
+    if (this.rules.length === n) return false;
+    this.renderRules();
+    this.scheduleSnapshot();
+    return true;
+  };
+
+  /** The rules of a table; with a column, those that name it. */
+  SideviewEngine.prototype.rulesFor = function (table, column) {
+    return this.rules.filter(function (r) {
+      if (r.table !== table) return false;
+      return column === undefined || column === null || ruleColumnsOf(r).indexOf(String(column)) >= 0;
+    });
+  };
+
+  /**
+   * The count for one rule: {n, n_fail, seen?} or {error}; null while R has not answered. Cached by
+   * ruleId(). opts.seen also asks for the values seen (up to 50) and asks again if the cached reply
+   * was made without it.
+   */
+  SideviewEngine.prototype.ruleCheckFor = function (table, columns, rule, opts) {
+    opts = opts || {};
+    columns = asArray(columns).map(String);
+    var id = global.SideviewPipeline.ruleId(table, columns, rule);
+    var hit = this.ruleChecks[id];
+    if (hit && (!opts.seen || hit.error || hit._seenAsked)) return hit;
+    // a request is on its way (a plain one does not answer a request for the values seen: ask again after it)
+    if (this.rulePending[id] && (this.rulePending[id] === 'seen' || !opts.seen)) return hit || null;
+    var spec = { kind: rule.kind, left: rule.left === undefined ? null : rule.left,
+      right: rule.right === undefined ? null : rule.right, set: asArray(rule.set) };
+    if (this.hasR()) {
+      this.rulePending[id] = opts.seen ? 'seen' : true;
+      var req = { id: id, table: table, columns: columns, rule: spec };
+      if (opts.seen) req.seen = true;
+      this.requestRuleCheck(req, 0);
+      return hit || null;
+    }
+    var out;
+    if (rowsBasis(this.cardElByName(table)) === 'preview') {
+      out = { error: 'not checked: preview only' };
+    } else {
+      var x = this.cardColumns(table, columns);
+      if (x.error) {
+        out = { error: x.error };
+      } else {
+        try {
+          var r = global.SideviewPipeline.ruleCheck(columns.map(function (c) { return x.cols[c]; }), spec,
+            { type: x.types[columns[0]], seen: !!opts.seen });
+          out = { n: r.n, n_fail: r.n_fail };
+          if (r.seen) out.seen = r.seen;
+          out._seenAsked = !!opts.seen;
+        } catch (e) {
+          out = { error: String(e && e.message || e) };
+        }
+      }
+    }
+    this.ruleChecks[id] = out;
+    return out;
+  };
+
+  SideviewEngine.prototype.requestRuleCheck = function (req, attempt) {
+    var self = this;
+    if (self.send('rule_check_request', req)) return;
+    if (attempt >= 40 || !this.container.isConnected) {
+      delete this.rulePending[req.id];
+      this.ruleChecks[req.id] = { error: 'The R session did not answer.' };
+      this.renderRules();
+      return;
+    }
+    setTimeout(function () { self.requestRuleCheck(req, attempt + 1); }, 250);
+  };
+
+  SideviewEngine.prototype.onRuleCheck = function (data) {
+    if (!data || !data.id) return;
+    var asked = this.rulePending[data.id];
+    delete this.rulePending[data.id];
+    var out = data.error ? { error: String(data.error) } : { n: data.n, n_fail: data.n_fail };
+    if (!data.error && data.seen !== undefined && data.seen !== null) out.seen = asArray(data.seen);
+    // a reply to a request that asked for the values: asking again would not change the answer
+    if (asked === 'seen' && !out.error) out._seenAsked = true;
+    this.ruleChecks[data.id] = out;
+    this.renderRules();
+    this.scheduleSnapshot();
+  };
+
   // Variable label from R (haven/labelled `label` attribute), sent with widget cards.
   SideviewEngine.prototype.columnLabel = function (table, column) {
     var labels = null;
@@ -7618,7 +7768,7 @@ function sendToShiny(name, value) {
       if (userSized) entry.user_sized = true;
       cards.push(entry);
     });
-    return {
+    var state = {
       version: STATE_VERSION,
       canvas: { zoom: pz ? pz.getScale() : 1, pan_x: pan.x || 0, pan_y: pan.y || 0 },
       cards: cards,
@@ -7635,6 +7785,9 @@ function sendToShiny(name, value) {
       },
       view: { labels_row: !!this.labelsRow, mode: this.view }
     };
+    // optional (no schema bump): the validation rules, left out when there are none
+    if (this.rules.length) state.rules = JSON.parse(JSON.stringify(this.rules));
+    return state;
   };
 
   // Show a saved sort / filter in a card's preview (the pipeline steps are
@@ -7774,6 +7927,15 @@ function sendToShiny(name, value) {
     this.renderPipeline();
     if (p.active_tab && this.container.querySelector('.sideview-drawer-tab[data-tab="' + cssEscape(p.active_tab) + '"]')) {
       this.activateDrawerTab(p.active_tab);
+    }
+
+    // validation rules: a state that has them replaces them; a workspace without any clears them. A rule
+    // for a table or column that is not on this canvas is kept (it is checked, or left out, when used).
+    if (Array.isArray(state.rules) || state.pipeline) {
+      this.rules = asArray(state.rules).map(normalizeRule).filter(Boolean);
+      this.ruleChecks = {};
+      this.rulePending = {};
+      this.renderRules();
     }
 
     var cv = state.canvas || {};
@@ -9830,6 +9992,11 @@ function sendToShiny(name, value) {
     // Column profile computed in R on the full data (reply to column_profile_request)
     self.onMessage('sideview_column_profile', function (data) {
       self.onColumnProfile(data);
+    });
+
+    // Rule row count from R (reply to rule_check_request)
+    self.onMessage('sideview_rule_check', function (data) {
+      self.onRuleCheck(data);
     });
 
     // Workspace written by R (reply to state_save)

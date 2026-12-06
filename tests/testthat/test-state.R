@@ -582,3 +582,21 @@ test_that("chosen columns of a join round-trip through the state JSON and the pi
   expect_match(res$code, "dplyr::select(adsl, USUBJID, TRT01A)", fixed = TRUE)
   expect_false(grepl("select(adlb", res$code, fixed = TRUE))
 })
+
+test_that("rules survive a JSON round trip: one-element set, null left", {
+  txt <- paste0('{"version":"0.3.0","rules":[',
+                '{"table":"a","column":"x","kind":"in_set","set":["M"]},',
+                '{"table":"a","column":"age","kind":"range","left":null,"right":120},',
+                '{"table":"a","columns":["id","visit"],"kind":"distinct"}]}')
+  st <- sv_state_from_json(txt)
+  expect_length(st$rules, 3L)
+  js <- sv_state_json(st)
+  expect_match(js, '"set":["M"]', fixed = TRUE)
+  expect_match(js, '"left":null', fixed = TRUE)
+  expect_match(js, '"columns":["id","visit"]', fixed = TRUE)
+  tf <- tempfile(fileext = ".json")
+  on.exit(unlink(tf), add = TRUE)
+  sv_save_state(st, tf)
+  expect_identical(sv_state_json(sv_load_state(tf)), js)
+  expect_null(sv_state_from_json('{"version":"0.3.0"}')$rules)
+})

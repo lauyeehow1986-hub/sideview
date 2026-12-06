@@ -1300,3 +1300,23 @@ test_that("a default module says dplyr before any state", {
     expect_identical(msgs(session, "sideview_code_style")[[1]]$message$style, "dplyr")
   })
 })
+
+test_that("a module answers a rule check from its store, with ns", {
+  shiny::testServer(sideviewServer, args = start_module(), {
+    session$setInputs(sideview_ready = list(nonce = 1))
+    session$setInputs(rule_check_request = list(
+      id = "r1", table = "labs", columns = list("value"), rule = list(kind = "range", left = 2, right = 7)))
+    m <- msgs(session, "sideview_rule_check")
+    expect_length(m, 1L)
+    expect_identical(m[[1]]$message$ns, session$ns(""))
+    expect_identical(m[[1]]$message$id, "r1")
+    expect_equal(m[[1]]$message$n, 8)
+    expect_equal(m[[1]]$message$n_fail, 2)
+    session$setInputs(rule_check_request = list(
+      id = "r2", table = "elsewhere", columns = list("value"), rule = list(kind = "not_null")))
+    m <- msgs(session, "sideview_rule_check")
+    expect_length(m, 2L)
+    expect_match(m[[2]]$message$error, "elsewhere")
+    expect_identical(m[[2]]$message$ns, session$ns(""))
+  })
+})
