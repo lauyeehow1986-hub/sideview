@@ -1,3 +1,30 @@
+# sideview 0.14.0
+
+Validation rules (E4): rules you add in the column inspector are written as a `pointblank` script in a Validation
+rules view. `pointblank` stays optional (Suggests); it is needed only to run the script.
+
+## Rules in the inspector
+
+* The Inspect tab and the list view show a **Rules** block for each original table column. A rule is a range (a
+  number or a date, one end or both), a set of allowed values, no missing values, or unique values. Each rule shows
+  how many rows fail now, counted by R on the whole table (a preview-only or derived card says so instead).
+* Rules are saved with the workspace state (`rules`), come back when it is opened, and are kept for a table or column
+  that is not on the canvas yet.
+
+## Validation rules view
+
+* **Validation rules (pointblank)** in the drawer, and a section in the list view, write the canvas as a `pointblank`
+  script, with **Copy** everywhere and **Insert Script** in the gadget only. The module proxy has
+  `pointblank_code()`, and `sideview_snapshot` carries it as `pointblank_code`. Like `code()`, it is text from the
+  browser: never `eval()` it unattended.
+* The script checks the keys the canvas knows (primary and unique keys), every foreign key (a row-count check that no
+  child key lacks a row in its parent), and your inspector rules. A rule that repeats a key check is not written twice.
+* The script prints every report, then stops once at the end if any check fails. A rule or key that fails on the
+  data now is still written, with a comment line: `# fails on this cut: n row(s)`. A strict join adds no check of its
+  own.
+* The script needs `pointblank` to run; sideview does not run it. A comment line says what was left out and why (for
+  example a table or column that is not on the canvas, or a join whose check failed).
+
 # sideview 0.13.0
 
 `dm` support (E3): a `dm` object from the `dm` package opens as one card per table, its keys can be accepted as joins,

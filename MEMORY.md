@@ -14,7 +14,7 @@ list view and the console, not only on the canvas.
 | C | Accessibility testing (axe-core, AX-tree tests, NVDA script, CI a11y job) | done, 0.8.0 (PR #12, NVDA fixes #19) |
 | B | Keyboard and low vision (access switch) | done, 0.9.0 (PR #20, version bump #22) |
 | D | Unmatched / dropped rows as cards; stack two tables and compare columns; compare data cuts by key | **D1 done, on `main` (42256d2; docs PR #23, a11y test fix PR #24)**; **D2 (stack) done, on `main` (PR #31; all RStudio checks confirmed by the user: gadget, duckdb, Arrow, widget, list view)**; build notes `plans/2026-11-17-d2-stack-design.md`, plan `plans/2026-11-17-d2-stack-implementation.md`; **D3 (compare data cuts) done, on `main` (PR #34; docs PR #35; all RStudio checks confirmed by the user; version 0.10.0 in DESCRIPTION)**; spec `plans/2026-11-16-derived-cards-design.md`, D1 plan `plans/2026-11-16-derived-cards-d1-implementation.md`; version bumped to 0.10.0 with D3 |
-| E | Order agreed 2026-11-22: **E1** `metatools::combine_supp()` code style for SUPP merges; **E2** ADSL merges written with `admiral::derive_vars_merged()`; then `dm` import and export; `pointblank` export; `metacore` spec check (labelled "spec check") | **E1 design approved 2026-11-22**: `plans/2026-11-22-e1-combine-supp-design.md`; plan `plans/2026-11-22-e1-combine-supp-implementation.md` (7 tasks); **E1 done (0.11.0): PR #37 merged 2026-11-29 (b805d63, head 1667433, CI green); RStudio check steps 1-7 passed (user, 2026-11-29)**; **E2 done (0.12.0): PR #39 merged 2026-11-29 (c56e4db); RStudio check steps 1-8 passed (user, 2026-11-29; dialog, and step 8 also pane and browser)**; Copy button fix: PR #40 merged 2026-11-29 (d0eb152), all RStudio checks passed (user). **E3 (`dm` import and export, 0.13.0) built on branch `e/dm`, not pushed; final-review fixes done 2026-12-05; the user's RStudio checks pending**; spec `plans/2026-11-30-e3-dm-design.md`, plan `plans/2026-11-30-e3-dm-implementation.md`. **Still to design:** E4 `pointblank` export, E5 `metacore` spec check |
+| E | Order agreed 2026-11-22: **E1** `metatools::combine_supp()` code style for SUPP merges; **E2** ADSL merges written with `admiral::derive_vars_merged()`; then `dm` import and export; `pointblank` export; `metacore` spec check (labelled "spec check") | **E1 design approved 2026-11-22**: `plans/2026-11-22-e1-combine-supp-design.md`; plan `plans/2026-11-22-e1-combine-supp-implementation.md` (7 tasks); **E1 done (0.11.0): PR #37 merged 2026-11-29 (b805d63, head 1667433, CI green); RStudio check steps 1-7 passed (user, 2026-11-29)**; **E2 done (0.12.0): PR #39 merged 2026-11-29 (c56e4db); RStudio check steps 1-8 passed (user, 2026-11-29; dialog, and step 8 also pane and browser)**; Copy button fix: PR #40 merged 2026-11-29 (d0eb152), all RStudio checks passed (user). **E3 (`dm` import and export, 0.13.0) built on branch `e/dm`, not pushed; final-review fixes done 2026-12-05; the user's RStudio checks pending**; spec `plans/2026-11-30-e3-dm-design.md`, plan `plans/2026-11-30-e3-dm-implementation.md`. **E4 (`pointblank` export, 0.14.0) built on branch `e/pointblank`, not pushed; the user's RStudio checks pending**; spec `plans/2026-12-06-e4-pointblank-design.md`. **Still to design:** E5 `metacore` spec check |
 
 Other pending tasks:
 - [x] CI workflow was invalid since the a11y job (steps context in job env): fixed in PR #21 (2026-11-16).
@@ -35,7 +35,7 @@ Other pending tasks:
       `docs/d2-rstudio-checks`, `docs/d2-stack-spec`, `docs/e1-notes`, `docs/news-rstudio-done`, `docs/roadmap-d2-done`,
       `docs/roadmap-d3-done`, `e/derive-vars-merged`, `fix/copy-clipboard`). Keep `docs/readme-cran`: it is checked out
       in the user's folder.
-- [ ] Unscheduled backlog (see "Backlog" below): validation rules (pointblank) overlap E; PHI/PII column tagging; Quarto/R-script pipeline export; very wide tables (column virtualisation untested).
+- [ ] Unscheduled backlog (see "Backlog" below): validation rules (pointblank) built in E4 (0.14.0, `e/pointblank`); PHI/PII column tagging; Quarto/R-script pipeline export; very wide tables (column virtualisation untested).
 
 
 ### 2026-11-17 - D1 manual checks and the a11y CI fix
@@ -435,7 +435,7 @@ Each sub-project gets its own spec, plan and build, in this order:
   - F: spec / define.xml checks (conformance, which 0.5.0 deliberately does not do).
 - **Sub-project B (keyboard and low vision) backlog:**
 **CLOSED 2026-11-15 (B):** the switch-on canvas passes axe `target-size` (zoom floor 1.0, 24 px targets) with an empty accepted list; the default canvas keeps the acceptance by design. Original note:   - axe `target-size` (WCAG 2.5.8) is accepted in `SV_AXE_ACCEPTED` (test-a11y-browser.R): card and column-header icon buttons are 24 px in CSS (since 0.8.0) but the canvas fit-to-view zoom shrinks them on screen (about 17 px). Needs a minimum zoom, or zoom-independent chrome. Sub-project B item: once the zoom floor or zoom-independent chrome is in, remove `target-size` from `SV_AXE_ACCEPTED` and re-run the matrix (the Task 16 ruling keeps it for 0.8.0).
-- Validation rules (ranges, allowed values, ID uniqueness) exporting `pointblank`-style checks.
+- [x] Validation rules (ranges, allowed values, ID uniqueness) exporting `pointblank`-style checks: done by E4 (0.14.0, branch `e/pointblank`).
 - PHI/PII column tagging that excludes tagged columns from the LLM schema context.
 - Export the pipeline as a reproducible Quarto report.
 - Arrow Dataset factor levels: `sv_lazy_tbl()` reads every batch of each dictionary column once per card
@@ -473,6 +473,30 @@ Each sub-project gets its own spec, plan and build, in this order:
 
 
 ## Log
+
+### 2026-12-06 - E4: validation rules and `pointblank` export, version 0.14.0 (branch `e/pointblank`, not pushed)
+- **Change:** a Rules block in the Inspect tab and the list view (range, allowed values, no missing values, unique), each
+  with a live failing-row count from R (`sv_rule_check()`, twins `sv_lazy_rule_check()` and `ruleCheck()`; handler
+  `rule_check_request`, reply `sideview_rule_check`); rules are saved in the workspace state (`rules`); a Validation
+  rules (pointblank) view writes the script (`pointblankCode()` in sv-pipeline.js, built on `dmModel()`), with Copy and
+  Insert Script; snapshot field `pointblank_code`; proxy `$pointblank_code()`. `pointblank` is in Suggests (needed only to
+  run the script). Version 0.14.0; no new exports.
+- **What the script does:** key checks, a row count, foreign keys, your rules; prints every report, then stops once at the
+  end; a failing rule is still written, marked `# fails on this cut: n row(s)`; strict joins add none.
+- **Verification (2026-12-06, before the final review):** `NOT_CRAN=true devtools::test()`: 46 files, 35886 passed, 0 skips,
+  **1 failure**: `test-rules-browser.R:197` (after reopening, the "no missing values" row still read "checking..." when
+  read: a timing race in the test). The file alone afterwards: FAIL 0, PASS 93. `devtools::check(args = "--no-manual")`:
+  0 errors, 0 warnings, 1 NOTE (`''NULL''` in the check directory, known here). `devtools::document()`: no changes to
+  `man/`; `pkgdown::check_pkgdown()`: no problems (no new exports).
+- **E4 open items:**
+  - RStudio check pending (the user): in the dialog, the Viewer pane and the external browser: add rules in the
+    inspector (a range, allowed values, no missing values, unique); open **Validation rules (pointblank)**; **Insert**
+    the script; run the inserted script (it should stop on the bad rows after printing every report); fix the data;
+    re-run. **No RStudio result is recorded yet.**
+  - The generated script uses the pipe unattached (`%>%` needs magrittr or dplyr loaded); `dmCode()` has the same property.
+  - `print(agent)` under Rscript writes the HTML report to stdout (about 560 lines per agent).
+  - The minor items deferred during the task reviews are listed in `.superpowers/sdd/2026-12-06-e4-pointblank-implementation/progress.md`;
+    they are recorded here only as far as the final review decides.
 
 ### 2026-12-06 - E3 RStudio checks: all three viewers passed, one bug found and fixed (branch `e/dm`, not pushed)
 - **Verified (reported by the user, dialog viewer):** open a `dm` (cards, dashed keys, notice), Hide suggestions / Esc /
