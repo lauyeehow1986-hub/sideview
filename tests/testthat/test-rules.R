@@ -82,6 +82,24 @@ test_that("seen lists distinct values only on request and up to 50", {
   expect_null(sv_rule_check(big, "v", list(kind = "not_null"), seen = TRUE)$seen)
   num <- data.frame(v = c(10, 9, 100, NA))
   expect_equal(sv_rule_check(num, "v", list(kind = "not_null"), seen = TRUE)$seen, c(9, 10, 100))
+  # a Date is listed as text, in date order
+  expect_equal(
+    sv_rule_check(d, "D", list(kind = "not_null"), seen = TRUE)$seen,
+    c("2023-12-31", "2024-01-01", "2024-03-03", "2025-06-01")
+  )
+  # nothing but missing values, or no rows: an empty list, not NULL
+  expect_identical(
+    sv_rule_check(data.frame(v = c(NA_character_, NA)), "v", list(kind = "not_null"), seen = TRUE)$seen,
+    character(0)
+  )
+  expect_identical(
+    sv_rule_check(data.frame(v = c(NA_real_, NA)), "v", list(kind = "not_null"), seen = TRUE)$seen,
+    numeric(0)
+  )
+  expect_identical(
+    sv_rule_check(data.frame(v = numeric(0)), "v", list(kind = "not_null"), seen = TRUE)$seen,
+    numeric(0)
+  )
 })
 
 test_that("bad input errors clearly", {
