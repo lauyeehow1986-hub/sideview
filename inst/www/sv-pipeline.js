@@ -2194,6 +2194,220 @@
     return { code: comments + calls.join(' ' + pipe + '\n  '), notes: notes };
   }
 
+  /**
+   * The id a rule's check is stored under, a signature of the table, columns and rule (never of
+   * `seen`), so a changed rule gets a new id. `columns` is an array.
+   */
+  function ruleId(table, columns, rule) {
+    rule = rule || {};
+    function nul(v) { return v === undefined || v === null ? null : v; }
+    return JSON.stringify([table, columns, rule.kind, nul(rule.left), nul(rule.right), nul(rule.set)]);
+  }
+
+  /**
+   * The validation rules of the canvas as one pointblank script: `{code, notes}`. `cards` are as dmCode()
+   * takes them (with `kinds`); `checks` is `{joins: {<joinSig>: reply}, rules: {<ruleId>: {n, n_fail} |
+   * {error}}}`; `rules` are the inspector rules `{table, column | columns, kind, left?, right?, set?}`;
+   * `opts` is `{steps, pipe}`. Every table with a rule gets one agent: its keys from dmModel() (primary
+   * key, unique keys, foreign keys where it is the child), then its inspector rules. A rule that names a
+   * table or column that is not on the canvas is left out, with a note. A count above 0 is marked with a
+   * comment; an unknown count (pending, failed, from a preview) is not. `code` is '' with no rule.
+   */
+  function pointblankCode(cards, checks, rules, opts) {
+    opts = opts || {};
+    checks = checks || {};
+    var joinChecks = checks.joins || {};
+    var ruleChecks = checks.rules || {};
+    var pipe = opts.pipe === '|>' ? '|>' : '%>%';
+    var model = dmModel(cards, joinChecks, opts);
+    var notes = [];
+    function flat(text) { return String(text).replace(/\r\n|[\r\n]/g, ' '); }
+    function note(text) {
+      var line = flat(text);
+      if (notes.indexOf(line) < 0) notes.push(line);
+    }
+    model.notes.forEach(function (n) { if (!n.dm) note(n.text); });
+
+    var byName = new Map();
+    model.tables.forEach(function (t) { byName.set(t.name, t); });
+    var own = new Map(); // table name -> its usable inspector rules, in order
+    (rules || []).forEach(function (rule) {
+      if (!rule || typeof rule !== 'object') return;
+      var cols = Array.isArray(rule.columns) ? rule.columns
+        : (rule.column === undefined || rule.column === null ? [] : [rule.column]);
+      cols = cols.map(String);
+      var t = byName.get(rule.table);
+      if (!t) return note(rule.table + ': the table is not on the canvas, so its rules are left out');
+      var there = t.card.columns || [];
+      var gone = cols.filter(function (c) { return there.indexOf(c) < 0; });
+      if (gone.length) {
+        gone.forEach(function (c) {
+          note(rule.table + '.' + c + ': the column is not on the canvas, so its rule is left out');
+        });
+        return;
+      }
+      if (!cols.length) return;
+      if (!own.has(rule.table)) own.set(rule.table, []);
+      own.get(rule.table).push({ rule: rule, cols: cols });
+    });
+
+    function refOf(card) { return card.code_ref || ident(card.name); }
+    function pb(fn, args, label) {
+      return 'pointblank::' + fn + '(' + args.concat('label = ' + str(label)).join(', ') + ')';
+    }
+    function mark(text) { return '# fails on this cut: ' + text; }
+    // the failing rows of a rule from its check: null when not known (no check, failed, or a preview)
+    function failing(t, cols, rule) {
+      if (t.card.partial) return null;
+      var id = ruleId(t.name, cols, rule);
+      var chk = Object.prototype.hasOwnProperty.call(ruleChecks, id) ? ruleChecks[id] : null;
+      if (!chk || chk.error || typeof chk.n_fail !== 'number') return null;
+      return chk.n_fail;
+    }
+    function rowMark(n) { return n > 0 ? mark(nOf(n, 'row', 'rows')) : null; }
+    function listOf(cols) { return cols.join(', '); }
+
+    // the value of a bound or allowed value, written in the column's kind
+    function dateText(v) {
+      var d = String(v).slice(0, 10);
+      return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null;
+    }
+    function valueCode(v, kind) {
+      if (kind === 'numeric') return isNumberText(v) ? String(Number(v)) : str(v);
+      if (kind === 'Date') {
+        var d = dateText(v);
+        return d === null ? str(v) : 'as.Date(' + str(d) + ')';
+      }
+      if (!kind && typeof v === 'number') return String(v);
+      return str(v);
+    }
+
+    // one inspector rule as {call, mark} or null (with a note)
+    function inspectorStep(t, cols, rule) {
+      var kinds = t.card.kinds || {};
+      var kind = kinds[cols[0]];
+      var where = t.name + '.' + cols[0] + ': ';
+      var n = failing(t, cols, rule);
+      var m = n === null ? null : rowMark(n);
+      var present = function (v) { return v !== null && v !== undefined && v !== ''; };
+      if (rule.kind === 'distinct') {
+        return { mark: m, call: pb('rows_distinct', ['columns = ' + dmColumns(cols)], listOf(cols) + ' is unique') };
+      }
+      if (rule.kind === 'not_null') {
+        return { mark: m, call: pb('col_vals_not_null', ['columns = ' + dmColumns(cols)],
+          listOf(cols) + ' has no missing values') };
+      }
+      if (rule.kind === 'in_set') {
+        var set = Array.isArray(rule.set) ? rule.set : [];
+        if (!set.length) { note(where + 'the rule has no allowed values, so it is left out'); return null; }
+        return { mark: m, call: pb('col_vals_in_set', ['columns = ' + dmColumns(cols),
+          'set = c(' + set.map(function (v) { return valueCode(v, kind); }).join(', ') + ')'],
+        listOf(cols) + ' is one of the allowed values') };
+      }
+      if (rule.kind === 'range') {
+        if (kind !== undefined && kind !== 'numeric' && kind !== 'Date') {
+          note(where + 'a range needs a numeric or Date column, so the rule is left out');
+          return null;
+        }
+        var lo = present(rule.left), hi = present(rule.right);
+        if (!lo && !hi) { note(where + 'the range has no bounds, so the rule is left out'); return null; }
+        var bad = [rule.left, rule.right].filter(function (v, i) {
+          if (!present(v)) return false;
+          return kind === 'Date' ? dateText(v) === null : !isNumberText(v);
+        });
+        if (bad.length) {
+          note(where + 'the bound ' + bad[0] + ' does not fit the column, so the rule is left out');
+          return null;
+        }
+        var col = 'columns = ' + dmColumns(cols);
+        var l = lo ? valueCode(rule.left, kind || 'numeric') : '';
+        var r = hi ? valueCode(rule.right, kind || 'numeric') : '';
+        var name = listOf(cols);
+        if (lo && hi) {
+          return { mark: m, call: pb('col_vals_between', [col, 'left = ' + l, 'right = ' + r, 'na_pass = TRUE'],
+            name + ' between ' + String(rule.left) + ' and ' + String(rule.right)) };
+        }
+        return lo
+          ? { mark: m, call: pb('col_vals_gte', [col, 'value = ' + l, 'na_pass = TRUE'],
+            name + ' is at least ' + String(rule.left)) }
+          : { mark: m, call: pb('col_vals_lte', [col, 'value = ' + r, 'na_pass = TRUE'],
+            name + ' is at most ' + String(rule.right)) };
+      }
+      note(where + 'the rule kind ' + String(rule.kind) + ' is not known, so it is left out');
+      return null;
+    }
+
+    function fkStep(t, fk) {
+      var parent = byName.get(fk.parent);
+      var cond = fk.cols.map(function (c) { return '!is.na(' + ident(c) + ')'; }).join(', ');
+      var by = fk.cols.map(function (c, i) {
+        return c === fk.refs[i] ? str(c) : str(c) + ' = ' + str(fk.refs[i]);
+      });
+      var call = 'pointblank::row_count_match(count = 0, preconditions = function(x) dplyr::anti_join(\n' +
+        '      dplyr::filter(x, ' + cond + '), ' + refOf(parent.card) + ',\n' +
+        '      by = c(' + by.join(', ') + ')), label = ' + str('Every key has a row in ' + fk.parent) + ')';
+      var m = null;
+      if (!t.card.partial && typeof fk.orphans === 'number' && fk.orphans > 0) {
+        m = mark((fk.exact ? '' : 'at least ') + fk.orphans + (fk.orphans === 1
+          ? ' row of ' + fk.child + ' has no row in ' + fk.parent
+          : ' rows of ' + fk.child + ' have no row in ' + fk.parent));
+      }
+      return { mark: m, call: call };
+    }
+
+    var agents = [];
+    model.tables.forEach(function (t) {
+      var steps = [];
+      function keyStep(fn, cols, kind, label) {
+        var n = failing(t, cols, { kind: kind });
+        steps.push({ mark: n === null ? null : rowMark(n),
+          call: pb(fn, ['columns = ' + dmColumns(cols)], label) });
+      }
+      var distinct = new Set();
+      if (t.pk) {
+        distinct.add(keySet(t.pk));
+        keyStep('rows_distinct', t.pk, 'distinct', 'Primary key is unique');
+        keyStep('rows_complete', t.pk, 'not_null', 'Primary key has no missing values');
+      }
+      t.uks.forEach(function (uk) {
+        if (distinct.has(keySet(uk))) return;
+        distinct.add(keySet(uk));
+        keyStep('rows_distinct', uk, 'distinct', 'Unique key ' + listOf(uk) + ' is unique');
+      });
+      t.fks.forEach(function (fk) { steps.push(fkStep(t, fk)); });
+      (own.get(t.name) || []).forEach(function (e) {
+        // a rule that a key already writes is not written twice
+        if (e.rule.kind === 'distinct' && distinct.has(keySet(e.cols))) return;
+        if (e.rule.kind === 'not_null' && e.cols.length === 1 && t.pk && t.pk.length === 1 &&
+          t.pk[0] === e.cols[0]) return;
+        var step = inspectorStep(t, e.cols, e.rule);
+        if (step) steps.push(step);
+      });
+      if (!steps.length) return;
+      var arrow = dmSource(t.card).id === 'arrow';
+      var ref = arrow ? 'arrow::to_duckdb(' + refOf(t.card) + ')' : refOf(t.card);
+      if (arrow) note(t.name + ' is an Arrow table: the script needs the duckdb package');
+      if (t.card.partial) note(t.name + ' is a preview here, so its rules were not checked on this cut');
+      var text = '  ' + ident(t.name) + ' = pointblank::create_agent(tbl = ~ ' + ref + ', tbl_name = ' + str(t.name) +
+        ', label = ' + str(t.name) + ')';
+      steps.forEach(function (s) {
+        text += ' ' + pipe + '\n' + (s.mark ? '    ' + s.mark + '\n' : '') + '    ' + s.call;
+      });
+      agents.push(text + ' ' + pipe + '\n    pointblank::interrogate()');
+    });
+
+    var comments = notes.map(function (n) { return '# ' + n + '\n'; }).join('');
+    if (!agents.length) return { code: '', notes: notes };
+    var code = comments +
+      '# Validation rules from sideview. Run on each new data cut: it checks every rule, prints the report,\n' +
+      '# and stops if any rule failed.\n' +
+      'agents <- list(\n' + agents.join(',\n') + '\n)\n' +
+      'for (agent in agents) print(agent)\n' +
+      'failed <- names(agents)[!vapply(agents, pointblank::all_passed, logical(1))]\n' +
+      'if (length(failed)) stop("Validation failed in: ", paste(failed, collapse = ", "), call. = FALSE)';
+    return { code: code, notes: notes };
+  }
+
   /** The tables as dmCode() takes them, in canvas order (from setTables()). */
   Pipeline.prototype.dmCards = function () {
     var self = this;
@@ -2222,6 +2436,14 @@
   /** The data model as a structure, from this pipeline's tables and steps: `{tables, notes}`. */
   Pipeline.prototype.dmModel = function (checks) {
     return dmModel(this.dmCards(), checks, { steps: this.steps, pipe: this.pipe });
+  };
+
+  /**
+   * The validation rules as pointblank code from this pipeline's tables, steps and pipe: `{code, notes}`.
+   * `checks` is `{joins, rules}` (see pointblankCode()); `rules` are the inspector rules.
+   */
+  Pipeline.prototype.pointblankCode = function (checks, rules) {
+    return pointblankCode(this.dmCards(), checks, rules, { steps: this.steps, pipe: this.pipe });
   };
 
   Pipeline.prototype.toJSON = function () {
@@ -4659,6 +4881,8 @@
     Pipeline: Pipeline,
     dmCode: dmCode,
     dmModel: dmModel,
+    pointblankCode: pointblankCode,
+    ruleId: ruleId,
     dmOrphanCount: dmOrphanCount,
     sayPct: sayPct,
     sayList: sayList,
