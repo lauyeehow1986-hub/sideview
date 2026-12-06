@@ -741,7 +741,7 @@ test_that("Inspect writes the profile sentences", {
   sv_js(b, paste0(sv_eng, ".setView('list'); true"))
   sv_js(b, sprintf("%s.click(); true", sv_lv_btn("patients", "Inspect age")))
   expect_true(sv_wait_js(b, sprintf("%s.querySelectorAll('li p').length > 2", sv_lv_table("patients"))))
-  got <- sv_js(b, sprintf("[...%s.querySelectorAll('li p')].map(p => p.textContent)", sv_lv_table("patients")))
+  got <- sv_js(b, sprintf("[...%s.querySelectorAll('li .sideview-lv-profile > p')].map(p => p.textContent)", sv_lv_table("patients")))
   expect_identical(unlist(got), sv_say_profile(sv_column_profile(fx$patients$age), "age"))
   item <- sv_js(b, sprintf("%s.querySelector('ul li').textContent", sv_lv_table("patients")))
   expect_match(item, "^patient_id, text")

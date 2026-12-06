@@ -3571,6 +3571,171 @@ html.sv-standalone body {
   color: var(--sv-success-text);
 }
 
+/* The Rules block under a column's profile (Inspect tab and list view). */
+.sideview-container .sideview-rules {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+  color: var(--sv-text);
+}
+
+.sideview-container .sideview-rules .sideview-rules-head {
+  margin: 8px 0 0;
+}
+
+.sideview-container .sideview-rules-list,
+.sideview-container .sideview-rules-values {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.sideview-container .sideview-rules-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--sv-border-light);
+}
+
+.sideview-container .sideview-rules-words {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1 1 140px;
+}
+
+.sideview-container .sideview-rules-text {
+  font-family: var(--sv-font-mono);
+  overflow-wrap: anywhere;
+}
+
+.sideview-container .sideview-rules-count,
+.sideview-container .sideview-rules-note {
+  font-size: 11px;
+  color: var(--sv-text-muted);
+}
+
+.sideview-container .sideview-rules-count-fail {
+  color: var(--sv-warning-text);
+  font-weight: 600;
+}
+
+.sideview-container .sideview-rules-count-error,
+.sideview-container .sideview-rules-error {
+  color: var(--sv-danger-text);
+}
+
+.sideview-container .sideview-rules-actions,
+.sideview-container .sideview-rules-add,
+.sideview-container .sideview-rules-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.sideview-container .sideview-rules .sideview-btn {
+  min-height: 28px;
+  width: auto;
+  margin: 0;
+}
+
+.sideview-container .sideview-rules-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--sv-border);
+  border-radius: var(--sv-radius-sm);
+  background: var(--sv-surface-secondary);
+}
+
+.sideview-container .sideview-rules-form p {
+  margin: 0;
+}
+
+.sideview-container .sideview-rules-form-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.sideview-container .sideview-rules-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.sideview-container .sideview-rules-field {
+  flex: 1 1 100px;
+  min-width: 0;
+}
+
+.sideview-container .sideview-rules-field input {
+  font-family: var(--sv-font);
+  font-size: 12px;
+  font-weight: 400;
+  padding: 4px 6px;
+  border: 1px solid var(--sv-border);
+  border-radius: var(--sv-radius-sm);
+  background: var(--sv-surface);
+  color: var(--sv-text);
+  min-width: 0;
+}
+
+.sideview-container .sideview-rules-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.sideview-container .sideview-rules-values li {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  padding: 0 0 0 6px;
+  border: 1px solid var(--sv-border);
+  border-radius: var(--sv-radius-sm);
+  background: var(--sv-surface);
+}
+
+.sideview-container .sideview-rules-value {
+  overflow-wrap: anywhere;
+}
+
+.sideview-container .sideview-rules .sideview-rules-drop {
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0 4px;
+  border: none;
+  background: transparent;
+  color: var(--sv-text-muted);
+}
+
+.sideview-container .sideview-rules .sideview-rules-drop:hover {
+  color: var(--sv-danger-text);
+}
+
+.sideview-container .sideview-rules button:focus-visible,
+.sideview-container .sideview-rules input:focus-visible {
+  outline: 2px solid var(--sv-focus-ring);
+  outline-offset: 1px;
+}
+
+.sideview-container.sv-narrow .sideview-rules-row {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.sideview-container.sv-narrow .sideview-rules-field {
+  flex-basis: 100%;
+}
+
 /* A saved or embedded widget has no R session: hide the buttons that need one (#44). */
 .sideview-container.sv-embedded .sideview-drawer-actions [data-r-only] {
   display: none;

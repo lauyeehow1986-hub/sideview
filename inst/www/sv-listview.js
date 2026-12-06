@@ -70,6 +70,7 @@
     this._destroyed = false;
     this.tables = new Map();      // card id -> per-table state (section, rows page, unsubscribe)
     this._inspectBoxes = {};      // profile id -> the box waiting for the reply
+    this._rulesHosts = {};        // profile id -> {host, table, column, profile}: a column's Rules block
     // The list sits inside the container, after the canvas, so it shares the toolbar and the drawer.
     engine.container.appendChild(this.el);
     this.render();
@@ -264,6 +265,7 @@
     this.tables.forEach(function (st) { if (st.unsub) st.unsub(); });
     this.tables.clear();
     this._inspectBoxes = {};
+    this._rulesHosts = {};
   };
 
   /** One section per card, in card order; a card that came, went or was replaced is the only change. */
@@ -606,7 +608,7 @@
       if (eng.openBuilder) eng.openBuilder('filter', { table: st.name, column: colName });
     } else if (action === 'inspect') {
       var sig = JSON.stringify([st.name, colName]);
-      this._inspectBoxes[sig] = { box: st.profileBoxes[c], column: colName };
+      this._inspectBoxes[sig] = { box: st.profileBoxes[c], column: colName, table: st.name };
       var prof = eng.columnProfileFor(st.name, colName);
       if (prof) this.writeProfile(sig, prof);
     }
@@ -621,6 +623,24 @@
     var sentences = data.error ? [String(data.error)] : global.SideviewPipeline.sayProfile(data, target.column);
     sentences.forEach(function (t) { box.appendChild(el('p', null, t)); });
     if (sentences.length) this.engine.announce(sentences[0]);
+    // the same Rules block as the Inspect tab, from the same engine data
+    delete this._rulesHosts[sig];
+    if (data.error || !this.engine.fillRulesHost || target.table === undefined) return;
+    var host = el('div', 'sideview-lv-rules');
+    box.appendChild(host);
+    this._rulesHosts[sig] = { host: host, table: target.table, column: target.column, profile: data };
+    this.engine.fillRulesHost(host, target.table, target.column, data, 'list');
+  };
+
+  // Hook: a rule was added, changed or removed, or a count arrived. A block no longer on the page is forgotten.
+  ListView.prototype.onRulesChanged = function () {
+    if (this._destroyed) return;
+    var self = this;
+    Object.keys(this._rulesHosts).forEach(function (sig) {
+      var h = self._rulesHosts[sig];
+      if (!h.host.isConnected) { delete self._rulesHosts[sig]; return; }
+      self.engine.fillRulesHost(h.host, h.table, h.column, h.profile, 'list');
+    });
   };
 
   // Result hook, called by the engine from its reply handler.

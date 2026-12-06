@@ -754,6 +754,10 @@ function sendToShiny(name, value) {
     this.rules = [];
     this.ruleChecks = {};
     this.rulePending = {};
+    // the Rules block: its open form, where the focus goes after a redraw, counts still to be spoken
+    this.ruleForm = null;
+    this._rulesFocus = null;
+    this._rulesWaiting = {};
     // SUPP-- merge checks by step key, the latest request id per key, and what each id asked for
     this.suppChecks = {};
     this.suppReq = {};
@@ -7430,6 +7434,422 @@ function sendToShiny(name, value) {
     this.scheduleSnapshot();
   };
 
+  // ---- the Rules block (Inspect tab and list view) ---------------------------------------
+  // Under a column's profile: its one-column rules, each with its text, the rows it fails now, Edit
+  // and Remove, then "+ <kind>" buttons for the kinds the column offers and does not have yet. The
+  // block is built with DOM calls (table text only as textContent) and listens on its own element, so
+  // a redraw drops its listeners with it. One form is open at a time (`this.ruleForm`); its values are
+  // kept as they are typed, so a redraw (a count arriving) puts them back, and the focus with them.
+
+  var RULE_ORDER = ['range', 'in_set', 'not_null', 'distinct'];
+  var RULE_ADD_TEXT = { range: '+ Range', in_set: '+ Allowed values', not_null: '+ No missing values', distinct: '+ Unique' };
+  var RULE_ADD_LABEL = { range: 'a range rule', in_set: 'an allowed values rule', not_null: 'a no missing values rule',
+    distinct: 'a unique rule' };
+  var RULE_SET_MAX = 50, RULE_VALUE_MAX = 100;
+
+  function ruleValueText(v) {
+    if (v === '') return '(empty string)';
+    return String(v);
+  }
+
+  /** The words for a rule: `between 0 and 150`, `at least 0`, `one of: M, F`, `no missing values`, `unique`. */
+  function ruleText(rule) {
+    if (rule.kind === 'range') {
+      var lo = rule.left, hi = rule.right;
+      if (lo !== null && lo !== undefined && hi !== null && hi !== undefined) return 'between ' + lo + ' and ' + hi;
+      if (lo !== null && lo !== undefined) return 'at least ' + lo;
+      return 'at most ' + hi;
+    }
+    if (rule.kind === 'in_set') {
+      var set = asArray(rule.set);
+      return set.length ? 'one of: ' + set.map(ruleValueText).join(', ') : 'one of: (no values)';
+    }
+    return rule.kind === 'not_null' ? 'no missing values' : 'unique';
+  }
+
+  function ruleCountText(res) {
+    if (!res) return 'checking...';
+    if (res.error) return String(res.error);
+    var n = Number(res.n_fail);
+    return 'fails now: ' + n.toLocaleString('en-US') + (n === 1 ? ' row' : ' rows');
+  }
+
+  /** The kinds a column offers: a range for a number or a date, allowed values up to 50 distinct values. */
+  function ruleKindsOffered(p) {
+    var out = [];
+    if (p.kind === 'numeric' || p.kind === 'date') out.push('range');
+    if (Number(p.n_distinct) <= RULE_SET_MAX) out.push('in_set');
+    out.push('not_null', 'distinct');
+    return out;
+  }
+
+  // A typed bound: null when empty, a number (numeric) or a YYYY-MM-DD string (date); undefined if neither.
+  function ruleBound(text, isDate) {
+    var s = String(text == null ? '' : text).trim();
+    if (s === '') return null;
+    if (isDate) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return undefined;
+      var d = new Date(s + 'T00:00:00Z');
+      return isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== s ? undefined : s;
+    }
+    if (!/^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(s)) return undefined;
+    var n = Number(s);
+    return isFinite(n) ? n : undefined;
+  }
+
+  // The element (and caret) that has the focus inside `root`, when it is a part of a Rules block.
+  SideviewEngine.prototype.rulesFocusOf = function (root) {
+    var a = root && root.ownerDocument ? root.ownerDocument.activeElement : null;
+    if (!a || !root.contains(a) || !a.getAttribute) return null;
+    var key = a.getAttribute('data-rules-focus');
+    if (!key) return null;
+    var keep = { keys: [key] };
+    if (typeof a.selectionStart === 'number') { keep.start = a.selectionStart; keep.end = a.selectionEnd; }
+    return keep;
+  };
+
+  /** Fill `host` (emptied first) with the Rules block of one column; `where` is 'inspect' or 'list'. */
+  SideviewEngine.prototype.fillRulesHost = function (host, table, column, p, where) {
+    var keep = this.rulesFocusOf(host);
+    while (host.firstChild) host.removeChild(host.firstChild);
+    var box = this.rulesBlockEl(table, column, p, where);
+    host.appendChild(box);
+    this.rulesAttached(box, keep, where);
+  };
+
+  // After the block is on the page: give the focus back and speak the counts that arrived.
+  SideviewEngine.prototype.rulesAttached = function (box, keep, where) {
+    var f = this._rulesFocus;
+    var want = f && f.where === where && f.table === box._svTable && f.column === box._svColumn ? f : keep;
+    if (want) {
+      for (var i = 0; i < want.keys.length; i++) {
+        var el = box.querySelector('[data-rules-focus="' + cssEscape(want.keys[i]) + '"]');
+        if (!el) continue;
+        if (want === this._rulesFocus) this._rulesFocus = null;
+        el.focus();
+        if (i === 0 && typeof want.start === 'number' && el.setSelectionRange) {
+          try { el.setSelectionRange(want.start, want.end); } catch (e) { /* not a text field */ }
+        }
+        break;
+      }
+    }
+    var say = box._svSay || [];
+    if (!say.length || !box.getClientRects().length) return;
+    var self = this;
+    say.forEach(function (s) {
+      if (!self._rulesWaiting[s.id]) return;
+      delete self._rulesWaiting[s.id];
+      self.announce(s.text, { coalesce: 'rule:' + s.id });
+    });
+  };
+
+  SideviewEngine.prototype.rulesBlockEl = function (table, column, p, where) {
+    var self = this;
+    var doc = this.container.ownerDocument || document;
+    function mk(tag, cls, text) {
+      var e = doc.createElement(tag);
+      if (cls) e.className = cls;
+      if (text !== undefined && text !== null) e.textContent = String(text);
+      return e;
+    }
+    function btn(text, key, label, cls) {
+      var b = mk('button', 'sideview-btn' + (cls ? ' ' + cls : ''), text);
+      b.type = 'button';
+      b.setAttribute('data-rules-focus', key);
+      if (label) b.setAttribute('aria-label', label);
+      return b;
+    }
+    var box = mk('div', 'sideview-rules');
+    box.setAttribute('data-rules-where', where);
+    box._svSay = [];
+    box._svTable = table;
+    box._svColumn = column;
+    var cardEl = this.cardElByName(table);
+    if (cardEl && cardEl.dataset && cardEl.dataset.derived === 'true') {
+      box.appendChild(mk('p', 'sideview-builder-hint', 'Rules are for the original tables.'));
+      return box;
+    }
+    var head = mk('p', 'sideview-inspect-section sideview-rules-head', 'Rules');
+    head.setAttribute('role', 'heading');
+    head.setAttribute('aria-level', '3');
+    box.appendChild(head);
+
+    var form = this.ruleForm;
+    if (form && form.where === where && where === 'inspect' && (form.table !== table || form.column !== column)) {
+      // the inspector moved on to another column: its open form is dropped
+      form = this.ruleForm = null;
+    }
+    var mine = form && form.where === where && form.table === table && form.column === column ? form : null;
+
+    var rules = this.rulesFor(table, column).filter(function (r) { return ruleColumnsOf(r).length === 1; });
+    rules.sort(function (a, b) { return RULE_ORDER.indexOf(a.kind) - RULE_ORDER.indexOf(b.kind); });
+    if (!rules.length) {
+      box.appendChild(mk('p', 'sideview-builder-hint sideview-rules-empty', 'No rules yet.'));
+    } else {
+      var ul = mk('ul', 'sideview-rules-list');
+      rules.forEach(function (r) {
+        var text = ruleText(r);
+        var res = self.ruleCheckFor(table, [column], r);
+        var id = global.SideviewPipeline.ruleId(table, [column], r);
+        if (!res) self._rulesWaiting[id] = true;
+        var count = ruleCountText(res);
+        if (res) box._svSay.push({ id: id, text: column + ' ' + text + ': ' + count });
+        var li = mk('li', 'sideview-rules-row');
+        li.setAttribute('data-rules-kind', r.kind);
+        var words = mk('span', 'sideview-rules-words');
+        words.appendChild(mk('span', 'sideview-rules-text', text));
+        var c = mk('span', 'sideview-rules-count', count);
+        if (res && res.error) c.classList.add('sideview-rules-count-error');
+        else if (res && Number(res.n_fail) > 0) c.classList.add('sideview-rules-count-fail');
+        words.appendChild(c);
+        if (r.kind === 'in_set') words.appendChild(mk('span', 'sideview-rules-note', 'missing values fail this rule too'));
+        li.appendChild(words);
+        var acts = mk('span', 'sideview-rules-actions');
+        // a range or a set has values to change; "no missing values" and "unique" have none
+        if (r.kind === 'range' || r.kind === 'in_set') {
+          acts.appendChild(btn('Edit', 'edit:' + r.kind, 'Edit rule ' + column + ' ' + text));
+        }
+        acts.appendChild(btn('Remove', 'remove:' + r.kind, 'Remove rule ' + column + ' ' + text));
+        li.appendChild(acts);
+        ul.appendChild(li);
+      });
+      box.appendChild(ul);
+    }
+
+    if (mine) box.appendChild(this.ruleFormEl(mine, p, mk, btn));
+
+    var have = {};
+    rules.forEach(function (r) { have[r.kind] = true; });
+    var offered = ruleKindsOffered(p).filter(function (k) { return !have[k]; });
+    if (offered.length) {
+      var adds = mk('div', 'sideview-rules-add');
+      offered.forEach(function (k) {
+        adds.appendChild(btn(RULE_ADD_TEXT[k], 'add:' + k, 'Add ' + RULE_ADD_LABEL[k] + ' to ' + column));
+      });
+      box.appendChild(adds);
+    }
+
+    box.addEventListener('click', function (e) {
+      var b = e.target && e.target.closest ? e.target.closest('button[data-rules-focus]') : null;
+      if (!b || !box.contains(b)) return;
+      self.onRulesAction(b.getAttribute('data-rules-focus'), table, column, p, where);
+    });
+    box.addEventListener('input', function (e) {
+      var f = self.ruleForm;
+      var key = e.target && e.target.getAttribute ? e.target.getAttribute('data-rules-focus') : null;
+      if (!f || !key) return;
+      if (key === 'form:left') f.left = e.target.value;
+      else if (key === 'form:right') f.right = e.target.value;
+      else if (key === 'form:typed') f.typed = e.target.value;
+    });
+    box.addEventListener('keydown', function (e) {
+      if (!e.target || !e.target.closest || !e.target.closest('.sideview-rules-form')) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        self.onRulesAction('form:cancel', table, column, p, where);
+      } else if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey &&
+                 e.target.tagName === 'INPUT') {
+        e.preventDefault();
+        e.stopPropagation();
+        var typed = e.target.getAttribute('data-rules-focus') === 'form:typed' && String(e.target.value).trim() !== '';
+        self.onRulesAction(typed ? 'form:add-value' : 'form:submit', table, column, p, where);
+      }
+    });
+    return box;
+  };
+
+  SideviewEngine.prototype.ruleFormEl = function (f, p, mk, btn) {
+    var self = this;
+    var isDate = p.kind === 'date';
+    var wrap = mk('div', 'sideview-rules-form');
+    wrap.setAttribute('role', 'group');
+    var title = (f.kind === 'range' ? 'Range' : 'Allowed values') + ' for ' + f.column;
+    wrap.setAttribute('aria-label', (f.editing ? 'Edit ' : 'Add ') + title);
+    wrap.appendChild(mk('p', 'sideview-rules-form-title', (f.editing ? 'Edit: ' : 'Add: ') + title));
+    function input(label, key, value) {
+      var lab = mk('label', 'sideview-builder-field sideview-rules-field');
+      lab.appendChild(doc().createTextNode(label));
+      var inp = mk('input');
+      inp.type = 'text';
+      inp.setAttribute('data-rules-focus', key);
+      inp.setAttribute('autocomplete', 'off');
+      inp.value = value == null ? '' : String(value);
+      lab.appendChild(inp);
+      return { lab: lab, inp: inp };
+    }
+    function doc() { return self.container.ownerDocument || document; }
+    if (f.kind === 'range') {
+      var row = mk('div', 'sideview-rules-fields');
+      var lo = input('From', 'form:left', f.left);
+      var hi = input('To', 'form:right', f.right);
+      [lo, hi].forEach(function (x) {
+        if (isDate) x.inp.placeholder = 'YYYY-MM-DD';
+        else x.inp.setAttribute('inputmode', 'decimal');
+        row.appendChild(x.lab);
+      });
+      wrap.appendChild(row);
+      wrap.appendChild(mk('p', 'sideview-builder-hint', 'Leave one end empty for an open end.'));
+    } else {
+      if (f.set === null) {
+        var res = this.ruleCheckFor(f.table, [f.column], { kind: 'in_set', set: [] }, { seen: true });
+        if (res && res.error) {
+          f.set = [];
+          f.seenNote = 'The values seen could not be listed: ' + res.error;
+        } else if (res && res._seenAsked) {
+          f.set = res.seen ? asArray(res.seen).slice() : [];
+          // no list after asking for one: the column has more than 50 values
+          if (!res.seen) f.seenNote = 'More than ' + RULE_SET_MAX + ' values: type the allowed values.';
+        }
+      }
+      wrap.appendChild(mk('p', 'sideview-builder-hint sideview-rules-note', 'missing values fail this rule too'));
+      if (f.set === null) {
+        wrap.appendChild(mk('p', 'sideview-builder-hint', 'Listing the values seen...'));
+      } else {
+        if (f.seenNote) wrap.appendChild(mk('p', 'sideview-builder-hint', f.seenNote));
+        var ul = mk('ul', 'sideview-rules-values');
+        ul.setAttribute('aria-label', 'Allowed values');
+        f.set.forEach(function (v, i) {
+          var li = mk('li');
+          li.appendChild(mk('span', 'sideview-rules-value', ruleValueText(v)));
+          var x = btn('', 'form:drop:' + i, 'Remove ' + ruleValueText(v) + ' from the allowed values', 'sideview-rules-drop');
+          x.innerHTML = icon('close');
+          ul.appendChild(li);
+          li.appendChild(x);
+        });
+        wrap.appendChild(ul);
+        if (!f.set.length) wrap.appendChild(mk('p', 'sideview-builder-hint', 'No values yet.'));
+      }
+      var add = mk('div', 'sideview-rules-fields');
+      var typed = input('Add a value', 'form:typed', f.typed);
+      if (p.kind === 'numeric') typed.inp.setAttribute('inputmode', 'decimal');
+      add.appendChild(typed.lab);
+      add.appendChild(btn('Add value', 'form:add-value', null, 'sideview-rules-add-value'));
+      wrap.appendChild(add);
+    }
+    if (f.error) {
+      var err = mk('p', 'sideview-rules-error', f.error);
+      wrap.appendChild(err);
+    }
+    var acts = mk('div', 'sideview-rules-form-actions');
+    acts.appendChild(btn(f.editing ? 'Save' : 'Add', 'form:submit', (f.editing ? 'Save ' : 'Add ') + title,
+      'sideview-btn-primary'));
+    acts.appendChild(btn('Cancel', 'form:cancel', 'Cancel ' + title));
+    wrap.appendChild(acts);
+    return wrap;
+  };
+
+  // Move the typed value into the form's set; returns what is wrong with it, or null.
+  SideviewEngine.prototype.ruleTakeTyped = function (f, p) {
+    var s = String(f.typed == null ? '' : f.typed).trim();
+    if (s === '') return 'Type a value to add.';
+    var v = s;
+    if (p.kind === 'numeric') {
+      v = ruleBound(s, false);
+      if (v === undefined || v === null) return 'Type a number: ' + s;
+    } else if (s.length > RULE_VALUE_MAX) {
+      return 'A value can have at most ' + RULE_VALUE_MAX + ' characters.';
+    }
+    if (f.set === null || f.set === undefined) return 'The values seen are still being listed.';
+    if (f.set.some(function (x) { return String(x) === String(v); })) return ruleValueText(v) + ' is already in the list.';
+    if (f.set.length >= RULE_SET_MAX) return 'At most ' + RULE_SET_MAX + ' allowed values.';
+    f.set.push(v);
+    f.typed = '';
+    f.error = null;
+    return null;
+  };
+
+  SideviewEngine.prototype.onRulesAction = function (key, table, column, p, where) {
+    var self = this;
+    var parts = key.split(':');
+    var kind = parts[1];
+    var f = this.ruleForm;
+    function focus(keys) { self._rulesFocus = { where: where, table: table, column: column, keys: keys }; }
+    function fail(msg) {
+      f.error = msg;
+      self.announce(msg, { assertive: true });
+      self.renderRules();
+    }
+    function existing(k) {
+      return self.rulesFor(table, column).filter(function (r) { return r.kind === k && ruleColumnsOf(r).length === 1; })[0];
+    }
+    function store(rule) {
+      var r = normalizeRule(rule);
+      if (!r) return;
+      self._rulesWaiting[global.SideviewPipeline.ruleId(table, [column], r)] = true;
+      self.ruleForm = null;
+      focus(['edit:' + r.kind, 'remove:' + r.kind]);
+      self.addRule(r);
+    }
+    if (parts[0] === 'add') {
+      if (kind === 'not_null' || kind === 'distinct') {
+        if (f && f.where === where && f.table === table && f.column === column) this.ruleForm = null;
+        store({ table: table, column: column, kind: kind });
+        return;
+      }
+      var st = p.stats || {};
+      this.ruleForm = { where: where, table: table, column: column, kind: kind, editing: false,
+        left: kind === 'range' && st.min !== undefined && st.min !== null ? String(st.min) : '',
+        right: kind === 'range' && st.max !== undefined && st.max !== null ? String(st.max) : '',
+        set: kind === 'in_set' ? null : undefined, typed: '', error: null, returnKey: key };
+      focus([kind === 'range' ? 'form:left' : 'form:typed']);
+      this.renderRules();
+    } else if (parts[0] === 'edit') {
+      var r = existing(kind);
+      if (!r) return;
+      this.ruleForm = { where: where, table: table, column: column, kind: kind, editing: true,
+        left: r.left === null || r.left === undefined ? '' : String(r.left),
+        right: r.right === null || r.right === undefined ? '' : String(r.right),
+        set: kind === 'in_set' ? asArray(r.set).slice() : undefined, typed: '', error: null, returnKey: key };
+      focus([kind === 'range' ? 'form:left' : 'form:typed']);
+      this.renderRules();
+    } else if (parts[0] === 'remove') {
+      if (f && f.where === where && f.table === table && f.column === column && f.kind === kind) this.ruleForm = null;
+      focus(['add:' + kind, 'add:range', 'add:in_set', 'add:not_null', 'add:distinct']);
+      if (!this.removeRule(table, column, kind)) this.renderRules();
+      this.announce('Rule removed.');
+    } else if (!f) {
+      return;
+    } else if (key === 'form:cancel') {
+      this.ruleForm = null;
+      focus([f.returnKey, 'add:' + f.kind, 'edit:' + f.kind]);
+      this.renderRules();
+    } else if (parts[0] === 'form' && parts[1] === 'drop') {
+      var i = Number(parts[2]);
+      if (!f.set || !(i >= 0 && i < f.set.length)) return;
+      f.set.splice(i, 1);
+      f.error = null;
+      focus(['form:drop:' + i, 'form:drop:' + (i - 1), 'form:typed']);
+      this.renderRules();
+    } else if (key === 'form:add-value') {
+      focus(['form:typed']);
+      var bad = this.ruleTakeTyped(f, p);
+      if (bad) return fail(bad);
+      this.announce('Added ' + ruleValueText(f.set[f.set.length - 1]) + '.');
+      this.renderRules();
+    } else if (key === 'form:submit') {
+      if (f.kind === 'range') {
+        var isDate = p.kind === 'date';
+        var lo = ruleBound(f.left, isDate), hi = ruleBound(f.right, isDate);
+        var what = isDate ? 'a date as YYYY-MM-DD' : 'a number';
+        if (lo === undefined) { focus(['form:left']); return fail('From must be ' + what + '.'); }
+        if (hi === undefined) { focus(['form:right']); return fail('To must be ' + what + '.'); }
+        if (lo === null && hi === null) { focus(['form:left']); return fail('Give From, To or both.'); }
+        if (lo !== null && hi !== null && lo > hi) { focus(['form:left']); return fail('From must not be above To.'); }
+        store({ table: table, column: column, kind: 'range', left: lo, right: hi });
+      } else {
+        if (f.set === null) { focus(['form:typed']); return fail('The values seen are still being listed.'); }
+        // a value left in the box is meant to be in the set
+        if (String(f.typed == null ? '' : f.typed).trim() !== '') {
+          var msg = this.ruleTakeTyped(f, p);
+          if (msg) { focus(['form:typed']); return fail(msg); }
+        }
+        if (!f.set.length) { focus(['form:typed']); return fail('Keep at least one allowed value.'); }
+        store({ table: table, column: column, kind: 'in_set', set: f.set.slice() });
+      }
+    }
+  };
+
   // Variable label from R (haven/labelled `label` attribute), sent with widget cards.
   SideviewEngine.prototype.columnLabel = function (table, column) {
     var labels = null;
@@ -7449,6 +7869,7 @@ function sendToShiny(name, value) {
   SideviewEngine.prototype.renderInspector = function () {
     var pane = this.container.querySelector('.sideview-drawer-content > [data-pane="inspect"]');
     if (!pane) return;
+    var keep = this.rulesFocusOf(pane);
     var schemas = this.tableSchemas().filter(function (t) { return t.columns.length; });
     if (!schemas.length) {
       pane.innerHTML = '<p class="sideview-drawer-desc">Add a table to the canvas to inspect its columns.</p>';
@@ -7478,6 +7899,13 @@ function sendToShiny(name, value) {
       '<div class="sideview-builder-actions">' +
       '<button type="button" class="sideview-btn" data-action="export-codebook" title="One row per column of every table, as CSV">' +
       icon('download') + ' Export codebook</button></div></div>';
+    // the Rules block sits outside the live body: a count arriving is spoken once, by announce()
+    if (p && !p.error) {
+      var host = pane.querySelector('.sideview-inspect-body');
+      var box = this.rulesBlockEl(schema.name, column, p, 'inspect');
+      host.parentNode.insertBefore(box, host.nextSibling);
+      this.rulesAttached(box, keep, 'inspect');
+    }
   };
 
   function fmtNum(v) {
