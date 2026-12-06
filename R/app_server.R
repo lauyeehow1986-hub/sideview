@@ -560,8 +560,16 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
   shiny::observeEvent(input$rule_check_request, {
     req <- input$rule_check_request
     if (!is.list(req)) return()
-    rid <- sv_derive_scalar(sv_field(req, "id"), 200L)
-    if (is.null(rid)) return()
+    # the id is the rule's JSON (ruleId() in the browser): 50 values of 100 characters stay below this.
+    # A refused request is still answered, so the browser never waits for a reply that will not come.
+    rid <- sv_derive_scalar(sv_field(req, "id"), 50000L)
+    if (is.null(rid)) {
+      raw <- sv_field(req, "id")
+      if (is.character(raw) && length(raw) == 1L && !is.na(raw) && nchar(raw) <= 1000000L) {
+        dispatch_message("sideview_rule_check", list(id = raw, error = "The rule check was refused: its request id is too long."))
+      }
+      return()
+    }
     result <- tryCatch({
       card <- if (is.character(req$table) && length(req$table) == 1L) card_store$get(req$table) else NULL
       if (is.null(card) || !is.data.frame(card$data)) {
@@ -569,7 +577,8 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
       }
       v <- sv_rule_request_clean(req$rule, req$columns, card$data)
       want_seen <- isTRUE(req$seen)
-      got <- lazy_or_preview(
+      # a set that mixes strings and numbers meets a numeric column as NA: that is no warning to show
+      got <- suppressWarnings(lazy_or_preview(
         card,
         function() {
           sv_lazy_rule_check(sv_lazy_tbl(card$source, con_env, card$id), v$columns, v$rule,
@@ -579,8 +588,9 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
           if (isTRUE(card$is_lazy) || !is.null(card$source)) stop("not checked: preview only", call. = FALSE)
           sv_rule_check(card$data, v$columns, v$rule, seen = want_seen)
         }
-      )
-      out <- list(n = got$n, n_fail = got$n_fail)
+      ))
+      # seen_asked: the browser marks a cached count as holding the values only from this echo
+      out <- list(n = got$n, n_fail = got$n_fail, seen_asked = want_seen)
       if (want_seen && !is.null(got$seen)) out$seen <- as.list(got$seen)
       out
     }, error = function(e) list(error = conditionMessage(e)))

@@ -225,6 +225,48 @@ test_that("the server counts the rows a rule fails, and refuses what it cannot c
       id = "r8", table = "pts", columns = list("sex"), rule = list(kind = "in_set", set = list(list("a")))))
     expect_match(last_rule_msg(session)$error, "set")
     expect_identical(last_rule_msg(session)$id, "r8")
+    session$setInputs(rule_check_request = list(
+      id = "r9", table = "pts", columns = list("sex", "id"), rule = list(kind = "in_set", set = list("M"))))
+    expect_match(last_rule_msg(session)$error, "exactly one column")
+  })
+})
+
+long_rule_id <- function(set) {
+  jsonlite::toJSON(list("pts", list("sex"), "in_set", NULL, NULL, as.list(set)), auto_unbox = TRUE, null = "null")
+}
+
+test_that("a rule with 50 values has a long id and is still answered; refusals are answered too", {
+  shiny::testServer(sideview_server(rule_server_cards()), {
+    set50 <- sprintf("value-%02d-%s", 1:50, strrep("x", 40))
+    id <- as.character(long_rule_id(set50))
+    expect_gt(nchar(id), 200L)
+    ask <- function(id, set, columns = list("sex")) {
+      session$setInputs(rule_check_request = list(
+        id = id, table = "pts", columns = columns, rule = list(kind = "in_set", set = as.list(set)), seen = TRUE))
+      last_rule_msg(session)
+    }
+    m <- ask(id, set50)
+    expect_identical(m$id, id)
+    expect_null(m$error)
+    expect_equal(m$n_fail, 4)
+    expect_true(m$seen_asked)
+    # more than 50 values, a string over 100 characters: refused, and the reply carries the id
+    id51 <- as.character(long_rule_id(c(set50, "one-more")))
+    m <- ask(id51, c(set50, "one-more"))
+    expect_identical(m$id, id51)
+    expect_match(m$error, "more than 50")
+    m <- ask("r-long", strrep("y", 101))
+    expect_identical(m$id, "r-long")
+    expect_match(m$error, "longer than 100")
+    # an id past the cap is answered with an error, not dropped
+    huge <- strrep("z", 60000L)
+    m <- ask(huge, "M")
+    expect_identical(m$id, huge)
+    expect_match(m$error, "too long")
+    # a mixed set on a numeric column gives no warning
+    session$setInputs(rule_check_request = list(
+      id = "mix", table = "pts", columns = list("age"), rule = list(kind = "in_set", set = list("a", 10))))
+    expect_equal(last_rule_msg(session)$n_fail, 3)
   })
 })
 
@@ -292,6 +334,9 @@ test_that("the engine keeps rules, counts them in R, and saves and restores them
     out.after_remove = sv.rules.length;
     sv.rules = [];
     sv.applyState(Object.assign({}, st, { rules: st.rules.concat([{ table: 'nowhere', column: 'x', kind: 'not_null' }]) }));
+    out.set_json = JSON.stringify(st.rules.filter(r => r.kind === 'in_set')[0].set);
+    sv.onRuleCheck({ id: 'not-asked', n: 1, n_fail: 0 });
+    out.stale = 'not-asked' in sv.ruleChecks;
     out.restored = sv.rules.length;
     out.kept_missing = sv.rulesFor('nowhere').length;
     return out;
@@ -302,11 +347,43 @@ test_that("the engine keeps rules, counts them in R, and saves and restores them
   expect_equal(r$age_left, 30)
   expect_null(r$pending)
   expect_equal(r$check$n, 200)
-  expect_true(is.numeric(r$check$n_fail))
+  eval(parse(text = sv_fixture_code))
+  expect_equal(r$check$n_fail, sum(patients$age < 30, na.rm = TRUE))
+  expect_identical(r$set_json, '["Male"]')
+  expect_false(r$stale)
   expect_true("Male" %in% unlist(r$seen))
   expect_length(r$state_rules, 3)
   expect_equal(r$after_remove, 2)
   expect_equal(r$restored, 4)
   expect_equal(r$kept_missing, 1)
   expect_length(attr(b, "sv_errors")(), 0)
+})
+
+test_that("the saved widget counts rules in the browser, and says a preview was not checked", {
+  skip_if_no_browser()
+  url <- sv_widget_url("sideview_widget(patients, visits)")
+  b <- sv_open_page(url, wait_for = "!!document.querySelector('.sideview-card .sideview-col-port')")
+  withr::defer(try(b$close(), silent = TRUE))
+  expect_true(attr(b, "sv_ready"))
+  r <- sv_js(b, "(() => {
+    const sv = document.querySelector('.sideview-container')._sideviewInstance;
+    const out = {};
+    const rule = sv.addRule({ table: 'patients', column: 'age', kind: 'range', left: 30, right: null });
+    out.chk = sv.ruleCheckFor('patients', ['age'], rule);
+    const dist = sv.addRule({ table: 'patients', columns: ['patient_id'], kind: 'distinct' });
+    out.dist = sv.ruleCheckFor('patients', ['patient_id'], dist);
+    out.gone = sv.ruleCheckFor('nowhere', ['x'], { kind: 'not_null' });
+    out.gone_cached = Object.keys(sv.ruleChecks).length;
+    sv.cardElByName('patients').dataset.rowsBasis = 'preview';
+    sv.ruleChecks = {};
+    out.preview = sv.ruleCheckFor('patients', ['age'], rule);
+    return out;
+  })()")
+  eval(parse(text = sv_fixture_code))
+  expect_equal(r$chk$n, 200)
+  expect_equal(r$chk$n_fail, sum(patients$age < 30, na.rm = TRUE))
+  expect_equal(r$dist$n_fail, 0)
+  expect_match(r$gone$error, "nowhere")
+  expect_equal(r$gone_cached, 2)             # the missing table is not remembered
+  expect_identical(r$preview$error, "not checked: preview only")
 })

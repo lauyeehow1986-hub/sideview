@@ -7363,12 +7363,15 @@ function sendToShiny(name, value) {
     var id = global.SideviewPipeline.ruleId(table, columns, rule);
     var hit = this.ruleChecks[id];
     if (hit && (!opts.seen || hit.error || hit._seenAsked)) return hit;
-    // a request is on its way (a plain one does not answer a request for the values seen: ask again after it)
-    if (this.rulePending[id] && (this.rulePending[id] === 'seen' || !opts.seen)) return hit || null;
+    // a request is on its way; one made without `seen` does not answer a request for the values seen
+    var pend = this.rulePending[id];
+    if (pend && (pend.seen || !opts.seen)) return hit || null;
     var spec = { kind: rule.kind, left: rule.left === undefined ? null : rule.left,
       right: rule.right === undefined ? null : rule.right, set: asArray(rule.set) };
     if (this.hasR()) {
-      this.rulePending[id] = opts.seen ? 'seen' : true;
+      pend = this.rulePending[id] = pend || { n: 0, seen: false };
+      pend.n++;
+      if (opts.seen) pend.seen = true;
       var req = { id: id, table: table, columns: columns, rule: spec };
       if (opts.seen) req.seen = true;
       this.requestRuleCheck(req, 0);
@@ -7380,7 +7383,8 @@ function sendToShiny(name, value) {
     } else {
       var x = this.cardColumns(table, columns);
       if (x.error) {
-        out = { error: x.error };
+        // a table that is not on the canvas (yet) is not remembered: it may be there the next time
+        return { error: x.error };
       } else {
         try {
           var r = global.SideviewPipeline.ruleCheck(columns.map(function (c) { return x.cols[c]; }), spec,
@@ -7402,6 +7406,7 @@ function sendToShiny(name, value) {
     if (self.send('rule_check_request', req)) return;
     if (attempt >= 40 || !this.container.isConnected) {
       delete this.rulePending[req.id];
+      // kept until resetDataCaches(): forgetting it would ask again on every redraw
       this.ruleChecks[req.id] = { error: 'The R session did not answer.' };
       this.renderRules();
       return;
@@ -7411,14 +7416,17 @@ function sendToShiny(name, value) {
 
   SideviewEngine.prototype.onRuleCheck = function (data) {
     if (!data || !data.id) return;
-    var asked = this.rulePending[data.id];
-    delete this.rulePending[data.id];
+    // a reply nobody waits for (a cache reset, a forged id) is not remembered
+    var pend = this.rulePending[data.id];
+    if (!pend) return;
+    if (--pend.n <= 0) delete this.rulePending[data.id];
     var out = data.error ? { error: String(data.error) } : { n: data.n, n_fail: data.n_fail };
     if (!data.error && data.seen !== undefined && data.seen !== null) out.seen = asArray(data.seen);
-    // a reply to a request that asked for the values: asking again would not change the answer
-    if (asked === 'seen' && !out.error) out._seenAsked = true;
+    // R echoes whether this reply was made to give the values: asking again would not change it
+    if (data.seen_asked && !out.error) out._seenAsked = true;
     this.ruleChecks[data.id] = out;
     this.renderRules();
+    // the snapshot carries the counts the pointblank code marks (a failing rule is flagged there)
     this.scheduleSnapshot();
   };
 

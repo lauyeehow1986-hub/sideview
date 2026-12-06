@@ -1318,5 +1318,13 @@ test_that("a module answers a rule check from its store, with ns", {
     expect_length(m, 2L)
     expect_match(m[[2]]$message$error, "elsewhere")
     expect_identical(m[[2]]$message$ns, session$ns(""))
+    # a long id (a 50-value set) is answered with its id and ns
+    long <- strrep("q", 5000L)
+    session$setInputs(rule_check_request = list(
+      id = long, table = "labs", columns = list("value"), rule = list(kind = "not_null")))
+    m <- msgs(session, "sideview_rule_check")
+    expect_identical(m[[3]]$message$id, long)
+    expect_equal(m[[3]]$message$n_fail, 0)
+    expect_identical(m[[3]]$message$ns, session$ns(""))
   })
 })

@@ -96,6 +96,9 @@ sv_rule_request_clean <- function(rule, columns, data) {
   }, TRUE))
   if (!ok) stop("The rule needs column names.", call. = FALSE)
   cols <- unlist(cols, use.names = FALSE)
+  if (kind %in% c("range", "in_set") && length(cols) != 1L) {
+    stop("A range or a set rule takes exactly one column.", call. = FALSE)
+  }
   gone <- setdiff(cols, names(data))
   if (length(gone)) stop(sprintf("No column %s in the table.", gone[1L]), call. = FALSE)
   one <- function(v) is.atomic(v) && length(v) == 1L
@@ -119,10 +122,15 @@ sv_rule_request_clean <- function(rule, columns, data) {
   } else if (kind == "in_set") {
     set <- rule$set
     if (is.atomic(set) && !is.null(set)) set <- as.list(set)
-    flat <- is.list(set) && length(set) <= 10000L && all(vapply(set, function(v) {
-      one(v) && (is.character(v) || is.numeric(v)) && !is.na(v) && (!is.numeric(v) || is.finite(v))
+    # at most 50 values (what the inspector lists), each string at most 100 characters
+    if (is.list(set) && length(set) > 50L) stop("The rule's `set` has more than 50 values.", call. = FALSE)
+    flat <- is.list(set) && all(vapply(set, function(v) {
+      one(v) && (is.numeric(v) || is.character(v)) && !is.na(v) && (!is.numeric(v) || is.finite(v))
     }, TRUE))
     if (!flat) stop("The rule's `set` must be a flat list of strings and numbers.", call. = FALSE)
+    if (any(vapply(set, function(v) is.character(v) && nchar(v) > 100L, TRUE))) {
+      stop("A value of the rule's `set` is longer than 100 characters.", call. = FALSE)
+    }
     out$set <- unlist(set, use.names = FALSE)
   }
   list(columns = cols, rule = out)
