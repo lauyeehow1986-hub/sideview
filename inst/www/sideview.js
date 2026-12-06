@@ -750,6 +750,8 @@ function sendToShiny(name, value) {
     // Join diagnostics by join signature (tables + keys); see joinDiagFor().
     this.joinDiag = {};
     this.joinDiagPending = {};
+    // the checks asked for quietly (a declared foreign key the Validation rules view counts): no facts yet
+    this.joinDiagQuiet = {};
     // Validation rules (the inspector's, exported as a pointblank script) and their row counts by ruleId()
     this.rules = [];
     this.ruleChecks = {};
@@ -814,6 +816,7 @@ function sendToShiny(name, value) {
     // the join step whose Columns picker is open (one at a time, never beside the rule row)
     this.colsOpen = null;
     this.dmOpen = false;  // the drawer's Data model view
+    this.pbOpen = false;  // the drawer's Validation rules view
     // the starting style of the generated code: option (widget), data attribute (gadget), else dplyr;
     // a loaded state's own style wins over it (see applyState)
     this.initialStyle = this.options.codeStyle ||
@@ -2769,6 +2772,18 @@ function sendToShiny(name, value) {
         if (model.pending || !model.code) return;
         // like Insert Script, but nothing is cleared: it is not the pipeline's code that was inserted
         if (self.sendToR('inject_script', { code: model.code }, 'Insert Script')) {
+          self.announce('Code inserted.');
+          self.showToast('Code inserted into script!', 'success', null, { silent: true });
+        }
+      } else if (action === 'show-pointblank') {
+        self.togglePointblank(btn);
+      } else if (action === 'copy-pb') {
+        self.copyModelCode(btn, self.pointblankModel());
+      } else if (action === 'insert-pb') {
+        var pbModel = self.pointblankModel();
+        if (pbModel.pending || !pbModel.code) return;
+        // like Insert Script, but nothing is cleared: it is not the pipeline's code that was inserted
+        if (self.sendToR('inject_script', { code: pbModel.code }, 'Insert Script')) {
           self.announce('Code inserted.');
           self.showToast('Code inserted into script!', 'success', null, { silent: true });
         }
@@ -4961,6 +4976,7 @@ function sendToShiny(name, value) {
     this.pipeline.clearJoinChecks();
     this.joinDiag = {};
     this.joinDiagPending = {};
+    this.joinDiagQuiet = {};
     this.colProfiles = {};
     this.colProfilePending = {};
     this.ruleChecks = {};
@@ -5227,6 +5243,8 @@ function sendToShiny(name, value) {
       code: isNoCode(code) ? '' : code,
       // the Data model view's text, from the same checks: a snapshot never asks for one
       dm_code: this.pipeline.dmCode(this.joinDiag).code,
+      // the Validation rules view's text, from the counts in hand (one not in yet is no mark)
+      pointblank_code: this.pipeline.pointblankCode({ joins: this.joinDiag, rules: this.ruleChecks }, this.rules).code,
       pipeline: JSON.stringify(this.pipeline.steps),
       state: JSON.stringify(this.getState()),
       cards: names
@@ -5502,6 +5520,8 @@ function sendToShiny(name, value) {
         '<option value="dplyr">dplyr</option><option value="pharmaverse">pharmaverse</option></select></label>',
         '<button type="button" class="sideview-btn sideview-dm-toggle" data-action="show-data-model" aria-expanded="false">' +
         'Data model (dm package)</button>',
+        '<button type="button" class="sideview-btn sideview-pb-toggle" data-action="show-pointblank" aria-expanded="false">' +
+        'Validation rules (pointblank)</button>',
         '<span class="sideview-step-count" aria-live="polite"></span>'
       ].join('');
       var list = document.createElement('ol');
@@ -5513,6 +5533,10 @@ function sendToShiny(name, value) {
       dmPanel.className = 'sideview-dm-panel';
       dmPanel.hidden = true;
       pp.insertBefore(dmPanel, list);
+      var pbPanel = document.createElement('div');
+      pbPanel.className = 'sideview-pb-panel';
+      pbPanel.hidden = true;
+      pp.insertBefore(pbPanel, list);
     }
   };
 
@@ -6075,6 +6099,7 @@ function sendToShiny(name, value) {
       btn.setAttribute('aria-label', n ? 'Drawer (' + n + ' pipeline step' + (n === 1 ? '' : 's') + ')' : 'Drawer');
     }
     this.renderDataModel();
+    this.renderPointblank();
   };
 
   // ---- the Data model view (dm package) ----------------------------------------
@@ -6116,8 +6141,17 @@ function sendToShiny(name, value) {
     if (section) this.fillDataModel(section, model);
   };
 
-  // Built once per host, then updated in place, so focus and the Copy label stay.
   SideviewEngine.prototype.fillDataModel = function (host, model) {
+    this.fillCodeView(host, model, {
+      prefix: 'dm', pending: 'Checking joins...', empty: 'No tables to write.',
+      copy: ['copy-dm', 'Copy data model code'], insert: ['insert-dm', 'Insert Script: data model code']
+    });
+  };
+
+  // A code view (Data model, Validation rules), built once per host, then updated in place, so focus and
+  // the Copy label stay. Its classes are sideview-<prefix>-*; all text is set with textContent.
+  SideviewEngine.prototype.fillCodeView = function (host, model, spec) {
+    var p = 'sideview-' + spec.prefix + '-';
     function make(parent, tag, cls) {
       var node = document.createElement(tag);
       node.className = cls;
@@ -6125,17 +6159,17 @@ function sendToShiny(name, value) {
       return node;
     }
     function setText(node, text) { if (node.textContent !== text) node.textContent = text; }
-    var view = host.querySelector('.sideview-dm-view');
+    var view = host.querySelector('.' + p + 'view');
     if (!view) {
-      view = make(host, 'div', 'sideview-dm-view');
-      make(view, 'p', 'sideview-dm-status').setAttribute('role', 'status');
-      make(view, 'ul', 'sideview-dm-notes');
-      make(make(view, 'pre', 'sideview-code-block sideview-dm-pre'), 'code', 'sideview-dm-code');
-      var actions = make(view, 'div', 'sideview-dm-actions');
+      view = make(host, 'div', p + 'view');
+      make(view, 'p', p + 'status').setAttribute('role', 'status');
+      make(view, 'ul', p + 'notes');
+      make(make(view, 'pre', 'sideview-code-block ' + p + 'pre'), 'code', p + 'code');
+      var actions = make(view, 'div', p + 'actions');
       // the drawer has a Copy and an Insert Script of its own: the names say what these two take
-      var buttons = [['copy-dm', 'Copy', 'sideview-btn', 'Copy data model code']];
+      var buttons = [[spec.copy[0], 'Copy', 'sideview-btn', spec.copy[1]]];
       if (this.canInsertCode()) {
-        buttons.push(['insert-dm', 'Insert Script', 'sideview-btn sideview-btn-primary', 'Insert Script: data model code']);
+        buttons.push([spec.insert[0], 'Insert Script', 'sideview-btn sideview-btn-primary', spec.insert[1]]);
       }
       buttons.forEach(function (b) {
         var button = make(actions, 'button', b[2]);
@@ -6146,11 +6180,11 @@ function sendToShiny(name, value) {
       });
     }
     var ready = !model.pending && model.code !== '';
-    var status = view.querySelector('.sideview-dm-status');
-    setText(status, model.pending ? 'Checking joins...' : (!ready && !model.notes.length ? 'No tables to write.' : ''));
+    var status = view.querySelector('.' + p + 'status');
+    setText(status, model.pending ? spec.pending : (!ready && !model.notes.length ? spec.empty : ''));
     status.hidden = !status.textContent;
     // with code, the notes are comment lines in it already; without, they say why there is none
-    var notes = view.querySelector('.sideview-dm-notes');
+    var notes = view.querySelector('.' + p + 'notes');
     var shown = !model.pending && !ready ? model.notes : [];
     while (notes.firstChild) notes.removeChild(notes.firstChild);
     shown.forEach(function (text) {
@@ -6159,14 +6193,83 @@ function sendToShiny(name, value) {
       notes.appendChild(li);
     });
     notes.hidden = !shown.length;
-    setText(view.querySelector('.sideview-dm-code'), ready ? model.code : '');
-    view.querySelector('.sideview-dm-pre').hidden = !ready;
-    view.querySelectorAll('.sideview-dm-actions button').forEach(function (b) { b.disabled = !ready; });
+    setText(view.querySelector('.' + p + 'code'), ready ? model.code : '');
+    view.querySelector('.' + p + 'pre').hidden = !ready;
+    view.querySelectorAll('.' + p + 'actions button').forEach(function (b) { b.disabled = !ready; });
   };
 
   SideviewEngine.prototype.copyDataModel = function (btn) {
+    this.copyModelCode(btn, this.dataModel());
+  };
+
+  // ---- the Validation rules view (pointblank package) ---------------------------------
+  // The drawer's panel and the list view's section show what pipeline.pointblankCode() writes, from the
+  // counts it looks up: a rule check per key rule and per inspector rule, and a join check per declared
+  // foreign key. Those join checks are asked for quietly (no join facts, no Strict, no announcement):
+  // they are not pipeline joins. It never changes the pipeline or generatedCode.
+
+  /** {pending, code, notes}: pending until every count the script marks is in (or failed). */
+  SideviewEngine.prototype.pointblankModel = function () {
     var self = this;
-    var model = this.dataModel();
+    var pending = false;
+    function need(x) { if (!x) pending = true; }
+    // the drawn joins the keys come from, as the Data model view asks for them
+    this.pipeline.dmJoins().forEach(function (s) { need(self.joinDiagFor(s)); });
+    var model = this.pipeline.dmModel(this.joinDiag);
+    var byName = {};
+    model.tables.forEach(function (t) { byName[t.name] = t; });
+    // a preview gives no count (the script has no mark for it): nothing to wait for
+    model.tables.forEach(function (t) {
+      if (t.card.partial) return;
+      if (t.pk) {
+        need(self.ruleCheckFor(t.name, t.pk, { kind: 'distinct' }));
+        need(self.ruleCheckFor(t.name, t.pk, { kind: 'not_null' }));
+      }
+      t.uks.forEach(function (uk) { need(self.ruleCheckFor(t.name, uk, { kind: 'distinct' })); });
+      t.fks.forEach(function (fk) {
+        if (!fk.declared || !byName[fk.parent] || byName[fk.parent].card.partial) return;
+        need(self.joinDiagFor({ table: fk.child, right: fk.parent,
+          by: fk.cols.map(function (c, i) { return { left: c, right: fk.refs[i] }; }) }, { quiet: true }));
+      });
+    });
+    this.rules.forEach(function (r) {
+      var t = byName[r.table];
+      if (!t || t.card.partial) return;
+      var cols = ruleColumnsOf(r);
+      var there = t.card.columns || [];
+      if (!cols.length || cols.some(function (c) { return there.indexOf(c) < 0; })) return;
+      need(self.ruleCheckFor(r.table, cols, r));
+    });
+    var m = this.pipeline.pointblankCode({ joins: this.joinDiag, rules: this.ruleChecks }, this.rules);
+    return { pending: pending, code: m.code, notes: m.notes };
+  };
+
+  SideviewEngine.prototype.togglePointblank = function (btn) {
+    var panel = this.container.querySelector('.sideview-pb-panel');
+    if (!panel) return;
+    this.pbOpen = !this.pbOpen;
+    panel.hidden = !this.pbOpen;
+    if (btn) btn.setAttribute('aria-expanded', this.pbOpen ? 'true' : 'false');
+    this.renderPointblank();
+  };
+
+  /** Bring the open panel and the list view's section up to date. */
+  SideviewEngine.prototype.renderPointblank = function () {
+    var panel = this.pbOpen ? this.container.querySelector('.sideview-pb-panel') : null;
+    var section = this.listView ? this.listView.bodyFor('pointblank') : null;
+    if (!panel && !section) return;
+    var model = this.pointblankModel();
+    var spec = {
+      prefix: 'pb', pending: 'Checking rules...', empty: 'No rules to write.',
+      copy: ['copy-pb', 'Copy validation rules code'], insert: ['insert-pb', 'Insert Script: validation rules code']
+    };
+    if (panel) this.fillCodeView(panel, model, spec);
+    if (section) this.fillCodeView(section, model, spec);
+  };
+
+  /** Copy a code view's text (a model from dataModel() or pointblankModel()). */
+  SideviewEngine.prototype.copyModelCode = function (btn, model) {
+    var self = this;
     if (model.pending || !model.code) return;
     copyText(model.code, btn.parentNode).then(function (copied) {
       if (!copied) {
@@ -6190,17 +6293,36 @@ function sendToShiny(name, value) {
     return this.pipeline.joinSig(s);
   };
 
-  SideviewEngine.prototype.joinDiagFor = function (s) {
+  /**
+   * The key check of a join step, from the cache or asked for (null while R has not answered). With
+   * opts.quiet (a declared foreign key, not a pipeline join) the check only fills the cache: no join
+   * facts, no Strict arguments, no announcement. A pipeline join that later reads a quiet check gets
+   * those then; one that asks while a quiet check is on its way makes the reply a full one.
+   */
+  SideviewEngine.prototype.joinDiagFor = function (s, opts) {
+    var quiet = !!(opts && opts.quiet);
     var sig = this.joinDiagSig(s);
-    if (this.joinDiag[sig]) return this.joinDiag[sig];
-    if (this.joinDiagPending[sig]) return null;
+    var hit = this.joinDiag[sig];
+    if (hit) {
+      if (!quiet && this.joinDiagQuiet[sig]) {
+        // deleted first: applying the facts re-renders the pipeline, which reads this cache
+        delete this.joinDiagQuiet[sig];
+        this.applyJoinFacts(hit);
+        this.announceJoinDiag(hit, s);
+      }
+      return hit;
+    }
+    if (this.joinDiagPending[sig]) {
+      if (!quiet) this.joinDiagPending[sig] = true;
+      return null;
+    }
     var req = {
       id: sig, left: s.table, right: s.right,
       by: (s.by || []).map(function (p) { return { left: p.left, right: p.right }; })
     };
     if (s.rule) req.rule = JSON.parse(JSON.stringify(s.rule));
     if (this.hasR()) {
-      this.joinDiagPending[sig] = true;
+      this.joinDiagPending[sig] = quiet ? 'quiet' : true;
       this.requestJoinDiag(req, 0);
       return null;
     }
@@ -6208,10 +6330,19 @@ function sendToShiny(name, value) {
     d.id = sig;
     // stored first: setJoinCheck re-renders the pipeline, which reads this cache
     this.joinDiag[sig] = d;
-    this.pipeline.setJoinFacts(sig, d.error ? { dup_keys_y: 0, error: true } : { dup_keys_y: d.dup_keys_y, error: false });
-    this.pipeline.setJoinCheck(sig, d.error ? null : d.strict_args || null);
+    if (quiet) {
+      this.joinDiagQuiet[sig] = true;
+      return d;
+    }
+    this.applyJoinFacts(d);
     this.announceJoinDiag(d, s);
     return d;
+  };
+
+  /** What the pipeline keeps of a key check: its join facts and the arguments Strict writes. */
+  SideviewEngine.prototype.applyJoinFacts = function (d) {
+    this.pipeline.setJoinFacts(d.id, d.error ? { dup_keys_y: 0, error: true } : { dup_keys_y: d.dup_keys_y, error: false });
+    this.pipeline.setJoinCheck(d.id, d.error ? null : d.strict_args || null);
   };
 
   // Shiny.setInputValue appears only once the session connects; retry until then.
@@ -6219,8 +6350,14 @@ function sendToShiny(name, value) {
     var self = this;
     if (self.send('join_diagnostics_request', req)) return;
     if (attempt >= 40 || !this.container.isConnected) {
+      var quiet = this.joinDiagPending[req.id] === 'quiet';
       delete this.joinDiagPending[req.id];
       this.joinDiag[req.id] = { id: req.id, error: 'The R session did not answer.' };
+      if (quiet) {
+        this.joinDiagQuiet[req.id] = true;
+        this.renderPointblank();
+        return;
+      }
       this.pipeline.setJoinFacts(req.id, { dup_keys_y: 0, error: true });
       this.renderPipeline();
       return;
@@ -6268,8 +6405,24 @@ function sendToShiny(name, value) {
   SideviewEngine.prototype.onJoinDiagnostics = function (data) {
     if (!data || !data.id) return;
     // a reply to a check the engine no longer waits for (the table was replaced meanwhile) is stale
-    if (!this.joinDiagPending[data.id]) return;
+    var pending = this.joinDiagPending[data.id];
+    if (!pending) return;
     delete this.joinDiagPending[data.id];
+    // a quiet check (a declared foreign key): only the cache and the Validation rules view take it
+    if (pending === 'quiet') {
+      if (data.error) {
+        this.joinDiag[data.id] = { id: data.id, error: String(data.error) };
+      } else {
+        ['by', 'unmatched_x', 'unmatched_y', 'type_issues', 'warnings', 'hints'].forEach(function (k) {
+          data[k] = asArray(data[k]);
+        });
+        this.joinDiag[data.id] = data;
+      }
+      this.joinDiagQuiet[data.id] = true;
+      this.renderPointblank();
+      this.scheduleSnapshot();
+      return;
+    }
     // a check that could not run (a missing column, a rule that does not hold) is an error state:
     // the message, no counts, and nothing for Strict to use
     if (data.error) {
@@ -7316,12 +7469,11 @@ function sendToShiny(name, value) {
     return JSON.stringify([rule.table, ruleColumnsOf(rule), rule.kind]);
   }
 
-  // Every add, remove or new count redraws the places that show rules. The Validation rules view
-  // (a later step) names itself in `renderRulesView`; until it exists only the others redraw.
+  // Every add, remove or new count redraws the places that show rules, the Validation rules view too.
   SideviewEngine.prototype.renderRules = function () {
     this.renderInspector();
     this.listHook('onRulesChanged', this.rules);
-    if (typeof this.renderRulesView === 'function') this.renderRulesView();
+    this.renderPointblank();
   };
 
   /** Keep a rule; one with the same table, column(s) and kind is replaced. Returns the stored rule or null. */

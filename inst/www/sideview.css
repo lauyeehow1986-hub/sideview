@@ -1518,30 +1518,35 @@ html.sv-standalone body {
   flex-wrap: wrap;
 }
 
-/* ---- the Data model view ---- */
-.sideview-container .sideview-pipeline-bar .sideview-dm-toggle {
+/* ---- the Data model and Validation rules views ---- */
+.sideview-container .sideview-pipeline-bar .sideview-dm-toggle,
+.sideview-container .sideview-pipeline-bar .sideview-pb-toggle {
   height: auto;
   min-height: 26px;
   padding: 2px 8px;
   font-size: 11px;
 }
 
-.sideview-container .sideview-pipeline-bar .sideview-dm-toggle[aria-expanded="true"] {
+.sideview-container .sideview-pipeline-bar .sideview-dm-toggle[aria-expanded="true"],
+.sideview-container .sideview-pipeline-bar .sideview-pb-toggle[aria-expanded="true"] {
   border-color: var(--sv-primary);
   color: var(--sv-primary-text);
 }
 
-.sideview-container .sideview-dm-view {
+.sideview-container .sideview-dm-view,
+.sideview-container .sideview-pb-view {
   margin-bottom: 10px;
 }
 
-.sideview-container .sideview-dm-status {
+.sideview-container .sideview-dm-status,
+.sideview-container .sideview-pb-status {
   margin: 0 0 6px;
   font-size: 12px;
   color: var(--sv-text-muted);
 }
 
-.sideview-container .sideview-dm-notes {
+.sideview-container .sideview-dm-notes,
+.sideview-container .sideview-pb-notes {
   margin: 0 0 8px;
   padding-left: 18px;
   font-size: 12px;
@@ -1549,20 +1554,24 @@ html.sv-standalone body {
   overflow-wrap: anywhere;
 }
 
-.sideview-container .sideview-dm-pre {
+.sideview-container .sideview-dm-pre,
+.sideview-container .sideview-pb-pre {
   margin: 0 0 6px;
   overflow-wrap: anywhere;
 }
 
-.sideview-container .sideview-dm-actions {
+.sideview-container .sideview-dm-actions,
+.sideview-container .sideview-pb-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
 
-/* the list view has a section of its own: the Pipeline pane's button and panel are not repeated */
+/* the list view has sections of their own: the Pipeline pane's buttons and panels are not repeated */
 .sideview-container .sideview-listview .sideview-dm-toggle,
-.sideview-container .sideview-listview .sideview-dm-panel {
+.sideview-container .sideview-listview .sideview-dm-panel,
+.sideview-container .sideview-listview .sideview-pb-toggle,
+.sideview-container .sideview-listview .sideview-pb-panel {
   display: none;
 }
 

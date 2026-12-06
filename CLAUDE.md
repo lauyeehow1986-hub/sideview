@@ -41,7 +41,7 @@ rstudio bridge: R/rstudio.R
   `send_console_and_exit`, `eval_env`, `sideview_card_moved`, `sideview_highlight_changed`,
   `sideview_rows_request`, `join_diagnostics_request`, `derive_request` (`{id, op, inputs, args, name?}`: validated by `sv_derive_clean()`, inputs are store names, args off the allowlist dropped, the SUPP plan is R's own), `derive_forget` (`{name}`: only a card with `derived`), `stack_check_request` (`{id, tables, fixes?}`: `tables` are 2 to 8 store names, each once; cleaned with `derive_request`'s stack rules by one helper, `sv_stack_clean()`; a refusal changes nothing), `compare_request` (`{id, old, new, by?}`: `old` and `new` are store names, `by` is 1 to 20 column names the same in both; cleaned by `sv_compare_clean()`, which `derive_request`'s compare ops use too; with no `by` R suggests one from the cards' CDISC tags; a refusal changes nothing), `column_profile_request`, `rule_check_request` (`{id, table, columns, rule: {kind, left, right, set}, seen?}`: R validates the rule shape and the card, reads only the R store, and a lazy card that is only a preview answers `not checked: preview only`), `supp_check_request` (`{id, parent, supp, plan?, rdomain?}`; `rdomain` is a hint R takes only if it is in the SUPP card's tag `rdomains` or the card has no tags; module: routed by `ns`, the client only names cards in the R store), `codebook_export`,
   `state_save`, `state_open_request`, `sideview_ready` (module: the canvas is on the page, R sends its cards),
-  `sideview_snapshot` (module: `{code, dm_code, pipeline, state, cards}`, pipeline/state as JSON text, debounced 300 ms; `dm_code` is the Data model code, and R keeps it only when it is text),
+  `sideview_snapshot` (module: `{code, dm_code, pointblank_code, pipeline, state, cards}`, pipeline/state as JSON text, debounced 300 ms; `dm_code` is the Data model code and `pointblank_code` the Validation rules code, from the counts in hand (a snapshot asks for none); R keeps each only when it is text),
   `sideview_done`, `sideview_cancel`,
   `cancel` (miniUI dialog close).
 - Custom messages (R → client): `sideview_code_update`, `sideview_discrepancies`,
@@ -66,7 +66,8 @@ rstudio bridge: R/rstudio.R
 - **Module mode is an untrusted client:** the code-execution inputs (`inject_script`, `send_console`,
   `send_console_and_exit`, `eval_env`, `sideview_done`, `sideview_cancel`) are refused (handlers not registered)
   and their buttons not rendered, and the LLM backend, endpoint and key are never taken from the browser (only
-  `llm_fn`). `$code()` is composed in the browser: show, save or review it, never `eval()` it unattended. Clients
+  `llm_fn`). `$code()`, `$dm_code()` and `$pointblank_code()` are composed in the browser: show, save or review
+  them, never `eval()` them unattended. Clients
   only name cards in the R store, so a forged input cannot make R read another object. A verb updates the R
   store first, then tells the browser (queued until `sideview_ready`); verbs return the proxy invisibly.
 - **Lazy (arrow / duckdb) cards:** `new_sideview_card()` keeps the user's object as `source` (plus `code_ref`,
@@ -94,6 +95,13 @@ rstudio bridge: R/rstudio.R
   join keys only from key checks that did not read a preview; the tables must share one source (never Arrow), and
   derived and non-tabular cards are left out. `Pipeline.refFor(name)` writes `codeRef` for lazy and `dm` cards (a
   derived card keeps its name). Like `$code()`, never `eval()` `dm_code` unattended.
+- **Validation rules view:** `engine.pointblankModel()` (sideview.js) returns `{pending, code, notes}` from
+  `Pipeline.pointblankCode()` for the drawer item "Validation rules (pointblank)" and the list view's "Validation rules"
+  section (after "Data model"); both are filled by `fillCodeView()`, as the Data model view is. It asks for every count
+  the script marks: a rule check per key rule and per inspector rule, and a join check per declared foreign key on
+  the synthetic step `{table: child, right: parent, by}`. Those join checks go through `joinDiagFor(s, {quiet: true})`:
+  they fill `joinDiag` only (no `setJoinFacts`, no `setJoinCheck`, no `announceJoinDiag`; `joinDiagQuiet` marks them);
+  a pipeline join that later reads one applies the facts then. Insert only where `canInsertCode()`.
 - **Sentences:** `sv_say_join` / `sv_say_supp` / `sv_say_profile` (R/say.R) and `sayJoin` / `saySupp` / `sayProfile` (sv-pipeline.js) are twins (test-say.R, byte-equal). Change them together. `sv_describe()` (R/describe.R) is R only.
 - **Codebook:** `sv_codebook()` has a `rows_profiled` column after `n` (`n` = true row count, `rows_profiled` =
   rows profiled; equal except for a preview-only card). `SideviewPipeline.codebookRow()`/`codebookCsv()` write the

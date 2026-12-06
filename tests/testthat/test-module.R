@@ -202,6 +202,40 @@ test_that("bad snapshots are dropped", {
   })
 })
 
+test_that("module: the snapshot's pointblank_code is read back by proxy$pointblank_code(), as text only", {
+  shiny::testServer(sideviewServer, args = start_module(), {
+    px <- session$getReturned()
+    expect_identical(px$pointblank_code(), "")
+    session$setInputs(sideview_ready = list(nonce = 1))
+    n0 <- length(session$userData$custom_messages)
+    session$setInputs(sideview_snapshot = list(code = "", pipeline = "[]",
+                                               pointblank_code = "agents <- list()"))
+    expect_identical(px$pointblank_code(), "agents <- list()")
+    # nothing is sent back for a snapshot
+    expect_length(session$userData$custom_messages, n0)
+    # a non-text value is dropped, as dm_code's is
+    session$setInputs(sideview_snapshot = list(code = "x", pipeline = "[]", pointblank_code = list(1, 2)))
+    expect_identical(px$pointblank_code(), "")
+    session$setInputs(sideview_snapshot = list(code = "x", pipeline = "[]", pointblank_code = "pb"))
+    # over 1 MB with pointblank_code counted: the whole snapshot is dropped
+    expect_warning(
+      session$setInputs(sideview_snapshot = list(code = strrep("a", 5e5), pipeline = "[]",
+                                                 pointblank_code = strrep("b", 6e5))),
+      "dropped (over 1 MB)", fixed = TRUE
+    )
+    expect_identical(px$pointblank_code(), "pb")
+    expect_identical(px$code(), "x")
+  })
+})
+
+test_that("sv_parse_snapshot() takes pointblank_code as text only", {
+  expect_identical(sv_parse_snapshot(list(code = "a", pointblank_code = "stop('never run')"))$pointblank_code,
+                   "stop('never run')")
+  for (bad in list(NULL, 1, c("a", "b"), NA_character_, list("a"))) {
+    expect_identical(sv_parse_snapshot(list(code = "a", pointblank_code = bad))$pointblank_code, "")
+  }
+})
+
 test_that("sv_parse_snapshot", {
   expect_null(suppressWarnings(sv_parse_snapshot(list(code = "a", pipeline = "{"))))
   expect_warning(sv_parse_snapshot(list(code = "a", state = "[")), "dropped")

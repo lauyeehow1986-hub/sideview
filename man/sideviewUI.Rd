@@ -70,10 +70,12 @@ It changes the code the browser composes, nothing R evaluates.}
 \code{sideviewUI()} returns a \code{shiny.tag.list}. \code{sideviewServer()} returns a
 \code{sideview_proxy}: a list with the reactives \code{code()} (the composed code, \code{""}
 for none), \code{pipeline()} (the typed steps as a list), \code{state()} (a state object,
-or \code{NULL} before the first change), \code{cards()} (the card names) and \code{dm_code()}
-(the R code of the Data model view, \code{""} before the first change), plus \code{id},
-\code{ns} and \code{session}. The values update after the user's changes settle (300 ms).
-Like \code{code()}, \code{dm_code()} is text from the browser: never \code{eval()} it unattended.
+or \code{NULL} before the first change), \code{cards()} (the card names), \code{dm_code()}
+(the R code of the Data model view, \code{""} before the first change) and
+\code{pointblank_code()} (the R code of the Validation rules view, \code{""} before the
+first change), plus \code{id}, \code{ns} and \code{session}. The values update after the user's
+changes settle (300 ms). Like \code{code()}, \code{dm_code()} and \code{pointblank_code()} are
+text from the browser: show, save or review them, never \code{eval()} them unattended.
 }
 \description{
 \code{sideviewUI()} and \code{sideviewServer()} put an R-backed sideview canvas into your
