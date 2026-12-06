@@ -2656,6 +2656,77 @@
   }
 
   /**
+   * Count the rows that fail a rule; the twin of sv_rule_check() in R/rules.R.
+   * Change both together.
+   * @param columnsValues array of value arrays, one per column (null for NA)
+   * @param rule { kind: range|in_set|not_null|distinct, left, right, set }
+   * @param opts { type: the first column's type (as columnProfile takes it), seen: bool }
+   * @returns { n, n_fail, seen } seen is null unless asked, or over 50 values
+   */
+  function ruleCheck(columnsValues, rule, opts) {
+    opts = opts || {};
+    rule = rule || {};
+    var kind = rule.kind;
+    if (['range', 'in_set', 'not_null', 'distinct'].indexOf(kind) < 0) {
+      throw new Error('Unknown rule kind: ' + String(kind));
+    }
+    var cols = columnsValues || [];
+    if (!cols.length) throw new Error('Column not in the table: (none)');
+    var col = cols[0] || [];
+    var n = col.length;
+    var pk = profileKind(opts.type, col);
+    var present = function (b) { return b !== null && b !== undefined && b !== ''; };
+    var nFail = 0, i, j;
+
+    if (kind === 'range') {
+      if (pk !== 'numeric' && pk !== 'date') throw new Error('A range needs a numeric or Date column');
+      var isDate = pk === 'date';
+      var conv = function (b) { return isDate ? String(b) : Number(b); };
+      var lo = present(rule.left) ? conv(rule.left) : null;
+      var hi = present(rule.right) ? conv(rule.right) : null;
+      for (i = 0; i < n; i++) {
+        if (isMissing(col[i])) continue;
+        var v = conv(col[i]);
+        if ((lo !== null && v < lo) || (hi !== null && v > hi)) nFail++;
+      }
+    } else if (kind === 'in_set') {
+      var numeric = pk === 'numeric';
+      var set = new Set((rule.set || []).map(function (s) { return numeric ? Number(s) : String(s); }));
+      for (i = 0; i < n; i++) {
+        if (isMissing(col[i]) || !set.has(numeric ? Number(col[i]) : String(col[i]))) nFail++;
+      }
+    } else if (kind === 'not_null') {
+      for (i = 0; i < n; i++) {
+        for (j = 0; j < cols.length; j++) {
+          if (isMissing(cols[j][i])) { nFail++; break; }
+        }
+      }
+    } else {
+      // distinct: a missing part is an ordinary value; every row of a repeated key fails
+      var keys = [], tally = new Map();
+      for (i = 0; i < n; i++) {
+        var parts = [];
+        for (j = 0; j < cols.length; j++) parts.push(isMissing(cols[j][i]) ? null : cols[j][i]);
+        var k = JSON.stringify(parts);
+        keys.push(k);
+        tally.set(k, (tally.get(k) || 0) + 1);
+      }
+      for (i = 0; i < n; i++) if (tally.get(keys[i]) > 1) nFail++;
+    }
+
+    var seen = null;
+    if (opts.seen) {
+      var u = new Set();
+      for (i = 0; i < n; i++) if (!isMissing(col[i])) u.add(pk === 'numeric' ? Number(col[i]) : String(col[i]));
+      if (u.size <= 50) {
+        seen = Array.from(u);
+        seen = pk === 'numeric' ? seen.sort(function (a, b) { return a - b; }) : seen.sort();
+      }
+    }
+    return { n: n, n_fail: nFail, seen: seen };
+  }
+
+  /**
    * Profile one column for the inspector.
    * @param values column values (null for NA)
    * @param type R class name of the column (optional; guessed from values)
@@ -4607,6 +4678,7 @@
     describeDiagnostics: describeDiagnostics,
     fmtN: fmtN,
     columnProfile: columnProfile,
+    ruleCheck: ruleCheck,
     suppKeyType: suppKeyType,
     suppCheck: suppCheck,
     combineSuppStopReason: combineSuppStopReason,

@@ -107,3 +107,71 @@ test_that("bad input errors clearly", {
   expect_error(sv_rule_check(d, "NOPE", list(kind = "not_null")), "NOPE")
   expect_error(sv_rule_check(d, "SEX", list(kind = "range", left = 0, right = 1)), "numeric or Date")
 })
+
+# The browser twin, SideviewPipeline.ruleCheck(), gives what sv_rule_check() gives.
+js_rule_check <- function(x, columns, rule, seen = FALSE) {
+  cols <- lapply(columns, function(cn) {
+    v <- x[[cn]]
+    if (inherits(v, "Date")) v <- format(v)
+    v
+  })
+  first <- x[[columns[1]]]
+  type <- if (inherits(first, "Date")) "Date" else if (is.numeric(first)) "numeric" else "character"
+  run_pipeline_js(sprintf(
+    "out = P.ruleCheck(%s, %s, { type: %s, seen: %s });",
+    jsonlite::toJSON(cols, na = "null", auto_unbox = FALSE, digits = NA),
+    jsonlite::toJSON(rule, auto_unbox = TRUE, null = "null", digits = NA),
+    jsonlite::toJSON(type, auto_unbox = TRUE),
+    if (seen) "true" else "false"
+  ))
+}
+
+expect_rule_twin <- function(x, columns, rule, seen = FALSE) {
+  r <- sv_rule_check(x, columns, rule, seen = seen)
+  j <- js_rule_check(x, columns, rule, seen = seen)
+  expect_equal(j$n, r$n)
+  expect_equal(j$n_fail, r$n_fail)
+  if (is.null(r$seen)) {
+    expect_null(j$seen)
+  } else {
+    expect_equal(as.vector(unlist(j$seen)), if (length(r$seen)) r$seen else NULL)
+  }
+}
+
+test_that("ruleCheck equals sv_rule_check", {
+  expect_rule_twin(d, "AGE", list(kind = "range", left = 0, right = 150))
+  expect_rule_twin(d, "AGE", list(kind = "range", left = 35))
+  expect_rule_twin(d, "AGE", list(kind = "range", right = 100))
+  expect_rule_twin(d, "D", list(kind = "range", left = "2024-01-01", right = "2024-12-31"))
+  expect_rule_twin(d, "SEX", list(kind = "in_set", set = c("M", "F")))
+  expect_rule_twin(d, "AGE", list(kind = "in_set", set = c(30, 40)))
+  expect_rule_twin(d, c("AGE", "SEX"), list(kind = "not_null"))
+  both <- data.frame(a = c(NA, 1, NA), b = c(NA, NA, 2))
+  expect_rule_twin(both, c("a", "b"), list(kind = "not_null"))
+  expect_rule_twin(d, "USUBJID", list(kind = "distinct"))
+  expect_rule_twin(d, c("USUBJID", "SEX"), list(kind = "distinct"))
+  expect_rule_twin(data.frame(k = c(1, 1, 1, 2, 2, 3)), "k", list(kind = "distinct"))
+})
+
+test_that("ruleCheck lists seen values as sv_rule_check does", {
+  nn <- list(kind = "not_null")
+  expect_rule_twin(d, "SEX", nn, seen = TRUE)
+  expect_rule_twin(d, "SEX", nn)
+  expect_rule_twin(data.frame(v = as.character(seq_len(51))), "v", nn, seen = TRUE)
+  expect_rule_twin(data.frame(v = c(10, 9, 100, NA)), "v", nn, seen = TRUE)
+  expect_rule_twin(d, "D", nn, seen = TRUE)
+  expect_rule_twin(data.frame(v = c(NA_character_, NA)), "v", nn, seen = TRUE)
+  expect_rule_twin(data.frame(v = c(NA_real_, NA)), "v", nn, seen = TRUE)
+  expect_rule_twin(data.frame(v = numeric(0)), "v", nn, seen = TRUE)
+})
+
+test_that("ruleCheck errors like sv_rule_check", {
+  js_err <- function(cols, rule, type) {
+    run_pipeline_js(sprintf(
+      "try { P.ruleCheck(%s, %s, { type: %s }); out = 'no error'; } catch (e) { out = e.message; }",
+      cols, rule, jsonlite::toJSON(type, auto_unbox = TRUE)))
+  }
+  expect_match(js_err('[[1]]', '{"kind":"bogus"}', "numeric"), "Unknown rule kind")
+  expect_match(js_err('[["a"]]', '{"kind":"range","left":0,"right":1}', "character"), "numeric or Date")
+  expect_match(js_err('[]', '{"kind":"not_null"}', "numeric"), "Column not in the table")
+})
