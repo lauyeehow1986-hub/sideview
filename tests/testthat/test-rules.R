@@ -116,7 +116,7 @@ js_rule_check <- function(x, columns, rule, seen = FALSE) {
     v
   })
   first <- x[[columns[1]]]
-  type <- if (inherits(first, "Date")) "Date" else if (is.numeric(first)) "numeric" else "character"
+  type <- if (inherits(first, "Date")) "Date" else if (is.logical(first)) "logical" else if (is.numeric(first)) "numeric" else "character"
   run_pipeline_js(sprintf(
     "out = P.ruleCheck(%s, %s, { type: %s, seen: %s });",
     jsonlite::toJSON(cols, na = "null", auto_unbox = FALSE, digits = NA),
@@ -151,6 +151,15 @@ test_that("ruleCheck equals sv_rule_check", {
   expect_rule_twin(d, "USUBJID", list(kind = "distinct"))
   expect_rule_twin(d, c("USUBJID", "SEX"), list(kind = "distinct"))
   expect_rule_twin(data.frame(k = c(1, 1, 1, 2, 2, 3)), "k", list(kind = "distinct"))
+})
+
+test_that("ruleCheck treats a logical column as TRUE/FALSE text", {
+  lg <- data.frame(f = c(TRUE, FALSE, NA, TRUE))
+  expect_rule_twin(lg, "f", list(kind = "in_set", set = c("TRUE", "FALSE")), seen = TRUE)
+  expect_rule_twin(lg, "f", list(kind = "in_set", set = list("TRUE")), seen = TRUE)
+  expect_rule_twin(lg, "f", list(kind = "in_set", set = list("true")))
+  expect_equal(js_rule_check(lg, "f", list(kind = "in_set", set = c("TRUE", "FALSE")))$n_fail, 1L)
+  expect_equal(unlist(js_rule_check(lg, "f", list(kind = "not_null"), seen = TRUE)$seen), c("FALSE", "TRUE"))
 })
 
 test_that("ruleCheck lists seen values as sv_rule_check does", {

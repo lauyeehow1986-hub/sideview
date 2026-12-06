@@ -164,6 +164,7 @@ test_that("rules are added, edited and removed in the inspector and the list vie
   sv_stk_click(b, sprintf("%s button[aria-label=\"Inspect SEX\"]", lv))
   expect_true(sv_rules_wait_rows(b, lv, "^one of: F, M \\| fails now: 1 row$"))
   expect_identical(sv_rules_rows(b, lv), "one of: F, M | fails now: 1 row")
+  expect_identical(sv_js(b, sprintf("document.querySelector('%s .sideview-rules-head').getAttribute('aria-level')", lv)), "4")
   expect_identical(sv_rules_adds(b, lv), c("+ No missing values", "+ Unique"))
   sv_stk_click(b, sprintf("%s [data-rules-focus=\"add:not_null\"]", lv))
   expect_true(sv_rules_wait_rows(b, lv, "^no missing values \\| fails now: 0 rows$"))
@@ -194,6 +195,9 @@ test_that("rules are added, edited and removed in the inspector and the list vie
   withr::defer(try(g$close(), silent = TRUE))
   sv_stk_click(g, ".sideview-card [data-action=\"inspect-col\"][data-col-name=\"SEX\"]")
   expect_true(sv_rules_wait_rows(g, insp, "^one of: F, M \\| fails now: 1 row$"))
+  # every rule row has its count (none still "checking...") before both rows are read
+  expect_true(sv_wait_js(g, sprintf(
+    "(() => { const r = [...document.querySelectorAll('%s .sideview-rules-row')]; return r.length === 2 && r.every(x => /fails now/.test(x.querySelector('.sideview-rules-count').textContent)); })()", insp), timeout = 30))
   expect_setequal(sv_rules_rows(g, insp), c("one of: F, M | fails now: 1 row", "no missing values | fails now: 0 rows"))
   expect_length(attr(g, "sv_errors")(), 0)
 

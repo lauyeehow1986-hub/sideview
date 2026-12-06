@@ -2101,7 +2101,7 @@
       // asked before the parent gets a key, so that a key only this foreign key needs is not left behind
       if (taken !== undefined && taken !== JSON.stringify(refs)) {
         return note(a + ' ~ ' + b + ': ' + child + '(' + cols.join(', ') + ') already has a foreign key to ' +
-          parent + ', so this one is left out', true);
+          parent + ', so this one is left out');
       }
       if (!same) {
         if (!table.pk) table.pk = refs;
@@ -2272,6 +2272,11 @@
       var d = String(v).slice(0, 10);
       return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null;
     }
+    // a numeric bound as the browser's ruleBound() takes it: plain decimal text (or a number) that is finite
+    function finiteBound(v) {
+      if (typeof v === 'number') return isFinite(v);
+      return /^[-+]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][-+]?[0-9]+)?$/.test(String(v).trim()) && isFinite(Number(v));
+    }
     function valueCode(v, kind) {
       if (kind === 'numeric') return isNumberText(v) ? String(Number(v)) : str(v);
       if (kind === 'Date') {
@@ -2279,6 +2284,7 @@
         return d === null ? str(v) : 'as.Date(' + str(d) + ')';
       }
       if (!kind && typeof v === 'number') return String(v);
+      if (kind === 'logical' && (v === true || v === false || v === 'TRUE' || v === 'FALSE')) return String(v);
       return str(v);
     }
 
@@ -2313,7 +2319,7 @@
         if (!lo && !hi) { note(where + 'the range has no bounds, so the rule is left out'); return null; }
         var bad = [rule.left, rule.right].filter(function (v, i) {
           if (!present(v)) return false;
-          return kind === 'Date' ? dateText(v) === null : !isNumberText(v);
+          return kind === 'Date' ? dateText(v) === null : !finiteBound(v);
         });
         if (bad.length) {
           note(where + 'the bound ' + bad[0] + ' does not fit the column, so the rule is left out');
@@ -2349,8 +2355,8 @@
       var m = null;
       if (!t.card.partial && typeof fk.orphans === 'number' && fk.orphans > 0) {
         m = mark((fk.exact ? '' : 'at least ') + fk.orphans + (fk.orphans === 1
-          ? ' row of ' + fk.child + ' has no row in ' + fk.parent
-          : ' rows of ' + fk.child + ' have no row in ' + fk.parent));
+          ? ' row of ' + flat(fk.child) + ' has no row in ' + flat(fk.parent)
+          : ' rows of ' + flat(fk.child) + ' have no row in ' + flat(fk.parent)));
       }
       return { mark: m, call: call };
     }
@@ -2885,6 +2891,11 @@
    * @param opts { type: the first column's type (as columnProfile takes it), seen: bool }
    * @returns { n, n_fail, seen } seen is null unless asked, or over 50 values
    */
+  // a logical value as R's as.character() writes it
+  function logicalText(b) {
+    return b === true ? 'TRUE' : (b === false ? 'FALSE' : String(b));
+  }
+
   function ruleCheck(columnsValues, rule, opts) {
     opts = opts || {};
     rule = rule || {};
@@ -2913,9 +2924,10 @@
       }
     } else if (kind === 'in_set') {
       var numeric = pk === 'numeric';
-      var set = new Set((rule.set || []).map(function (s) { return numeric ? Number(s) : String(s); }));
+      var textOf = function (b) { return pk === 'logical' ? logicalText(b) : String(b); };
+      var set = new Set((rule.set || []).map(function (s) { return numeric ? Number(s) : textOf(s); }));
       for (i = 0; i < n; i++) {
-        if (isMissing(col[i]) || !set.has(numeric ? Number(col[i]) : String(col[i]))) nFail++;
+        if (isMissing(col[i]) || !set.has(numeric ? Number(col[i]) : textOf(col[i]))) nFail++;
       }
     } else if (kind === 'not_null') {
       for (i = 0; i < n; i++) {
@@ -2939,7 +2951,9 @@
     var seen = null;
     if (opts.seen) {
       var u = new Set();
-      for (i = 0; i < n; i++) if (!isMissing(col[i])) u.add(pk === 'numeric' ? Number(col[i]) : String(col[i]));
+      for (i = 0; i < n; i++) {
+        if (!isMissing(col[i])) u.add(pk === 'numeric' ? Number(col[i]) : (pk === 'logical' ? logicalText(col[i]) : String(col[i])));
+      }
       if (u.size <= 50) {
         seen = Array.from(u);
         seen = pk === 'numeric' ? seen.sort(function (a, b) { return a - b; }) : seen.sort();

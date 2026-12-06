@@ -397,3 +397,40 @@ test_that("the composed script runs: reports are printed, and it stops when a ru
   ok2 <- suppressMessages(run(good_db, adsl_ok))
   expect_false(inherits(ok2$res, "error"))
 })
+
+test_that("a logical column's allowed values are written bare, and the script parses", {  # final review I1
+  tables <- "{ t: { colNames: ['f'], kinds: { f: 'logical' } } }"
+  out <- sv_pb_run(tables, "
+    out = p.pointblankCode({}, [{ table: 't', column: 'f', kind: 'in_set', set: ['TRUE', 'FALSE'] }]);")
+  expect_parses(out$code)
+  expect_match(sv_pb_flat(out$code), "pointblank::col_vals_in_set(columns = f, set = c(TRUE, FALSE),", fixed = TRUE)
+  odd <- sv_pb_run(tables, "
+    out = p.pointblankCode({}, [{ table: 't', column: 'f', kind: 'in_set', set: ['TRUE', 'maybe'] }]);")
+  expect_parses(odd$code)
+})
+
+test_that("a card name with a line break cannot start a new line in a foreign key's mark", {  # final review I2
+  out <- run_pipeline_js("
+    const p = new P.Pipeline({ pipe: '%>%' });
+    p.setTables({ 'a\\nINJECTED <- 1': { colNames: ['k'] }, 'b\\nINJECTED2 <- 2': { colNames: ['k'] } });
+    p.addJoinKeys('a\\nINJECTED <- 1', 'b\\nINJECTED2 <- 2', [{ left: 'k', right: 'k' }], 'left_join');
+    const step = p.steps.filter(function (s) { return s.kind === 'join'; })[0];
+    const joins = {};
+    joins[p.joinSig(step)] = { n_x: 4, matched_x: 3, na_x: 0, n_y: 3, matched_y: 3, na_y: 0,
+      dup_keys_x: 1, dup_keys_y: 0 };
+    out = p.pointblankCode({ joins: joins, rules: {} }, []);")
+  expect_parses(out$code)
+  expect_true("    # fails on this cut: 1 row of a INJECTED <- 1 has no row in b INJECTED2 <- 2" %in% strsplit(out$code, "\n")[[1]])
+})
+
+test_that("a numeric range bound must be a finite number, or the rule is left out with a note", {  # final review (c)
+  tables <- "{ t: { colNames: ['n'], kinds: { n: 'numeric' } } }"
+  for (bad in c("Infinity", "1e999", "0x10")) {
+    out <- sv_pb_run(tables, sprintf(
+      "out = p.pointblankCode({}, [{ table: 't', column: 'n', kind: 'range', left: '%s' }]);", bad))
+    expect_false(grepl("col_vals_gte", out$code, fixed = TRUE), info = bad)
+    expect_true(any(grepl(bad, unlist(out$notes), fixed = TRUE)), info = bad)
+  }
+  ok <- sv_pb_run(tables, "out = p.pointblankCode({}, [{ table: 't', column: 'n', kind: 'range', left: '1e3' }]);")
+  expect_match(ok$code, "value = 1000", fixed = TRUE)
+})

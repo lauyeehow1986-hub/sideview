@@ -488,6 +488,7 @@ Each sub-project gets its own spec, plan and build, in this order:
   read: a timing race in the test). The file alone afterwards: FAIL 0, PASS 93. `devtools::check(args = "--no-manual")`:
   0 errors, 0 warnings, 1 NOTE (`''NULL''` in the check directory, known here). `devtools::document()`: no changes to
   `man/`; `pkgdown::check_pkgdown()`: no problems (no new exports).
+- **Final-review fixes (2026-12-06):** applied: logical columns count as TRUE/FALSE text in `ruleCheck()` and are written bare in the script; foreign-key marks flatten card names; `--sv-danger-text` (light) darkened to `#d52424` for 4.5:1 on `--sv-surface-secondary` (new pair in test-theme.R); the rules-browser test waits for every count; list-view Rules heading is `aria-level` 4; the "already has a foreign key" note shows in the pointblank notes too; a numeric range bound must be finite plain decimal text. Verification: see the fix-wave report.
 - **E4 open items:**
   - RStudio check pending (the user): in the dialog, the Viewer pane and the external browser: add rules in the
     inspector (a range, allowed values, no missing values, unique); open **Validation rules (pointblank)**; **Insert**

@@ -7723,7 +7723,7 @@ function sendToShiny(name, value) {
     }
     var head = mk('p', 'sideview-inspect-section sideview-rules-head', 'Rules');
     head.setAttribute('role', 'heading');
-    head.setAttribute('aria-level', '3');
+    head.setAttribute('aria-level', where === 'list' ? '4' : '3');
     box.appendChild(head);
 
     var form = this.ruleForm;
