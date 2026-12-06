@@ -2404,10 +2404,13 @@
 
     var comments = notes.map(function (n) { return '# ' + n + '\n'; }).join('');
     if (!agents.length) return { code: '', notes: notes };
+    var body = agents.join(',\n');
+    // a fresh Rscript has no %>% (dplyr and pointblank do not attach it), so the script binds magrittr's
+    var bind = pipe === '%>%' && body.indexOf(' %>%\n') >= 0 ? '`%>%` <- magrittr::`%>%`\n' : '';
     var code = comments +
       '# Validation rules from sideview. Run on each new data cut: it checks every rule, prints the report,\n' +
-      '# and stops if any rule failed.\n' +
-      'agents <- list(\n' + agents.join(',\n') + '\n)\n' +
+      '# and stops if any rule failed.\n' + bind +
+      'agents <- list(\n' + body + '\n)\n' +
       'for (agent in agents) print(agent)\n' +
       'failed <- names(agents)[!vapply(agents, pointblank::all_passed, logical(1))]\n' +
       'if (length(failed)) stop("Validation failed in: ", paste(failed, collapse = ", "), call. = FALSE)';

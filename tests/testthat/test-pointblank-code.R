@@ -211,6 +211,19 @@ test_that("the canvas's pipe is the script's pipe", {
   expect_false(grepl("|>", magrittr, fixed = TRUE))
 })
 
+test_that("a %>% script binds magrittr's pipe once, a |> script does not", {
+  tables <- "{ a: { colNames: ['k'], dmKeys: { pk: ['k'], uks: [], fks: [] } } }"
+  bind <- "`%>%` <- magrittr::`%>%`"
+  mg <- sv_pb_run(tables, "out = p.pointblankCode({}, []);")$code
+  expect_parses(mg)
+  expect_identical(lengths(regmatches(mg, gregexpr(bind, mg, fixed = TRUE))), 1L)
+  expect_lt(regexpr(bind, mg, fixed = TRUE)[[1]], regexpr("agents <- list(", mg, fixed = TRUE)[[1]])
+  nat <- sv_pb_run(tables, "out = p.pointblankCode({}, []);", pipe = "|>")$code
+  expect_false(grepl("magrittr", nat, fixed = TRUE))
+  none <- sv_pb_run("{ a: { colNames: ['k'] } }", "out = p.pointblankCode({}, []);")$code
+  expect_false(grepl("magrittr", none, fixed = TRUE))
+})
+
 test_that("allowed values with quotes, backslashes and non-ASCII text stay one valid string each", {  # Review Focus 2
   vals <- c('say "hi"', "back\\slash", "café")
   tables <- "{ t: { colNames: ['w'], kinds: { w: 'character' } } }"
@@ -219,7 +232,7 @@ test_that("allowed values with quotes, backslashes and non-ASCII text stay one v
   out <- sv_pb_run(tables, body)
   expect_parses(out$code)
   exprs <- parse(text = out$code, encoding = "UTF-8")
-  agents_call <- exprs[[1]][[3]]
+  agents_call <- Filter(function(e) is.call(e) && identical(e[[2]], quote(agents)), as.list(exprs))[[1]][[3]]
   step <- agents_call[[2]]
   # walk to the in_set call and evaluate only its set
   find_set <- function(e) {
@@ -364,7 +377,6 @@ test_that("the composed script runs: reports are printed, and it stops when a ru
     env <- new.env(parent = globalenv())
     env$my_dm <- my_dm
     env$adsl <- adsl
-    env$`%>%` <- dplyr::`%>%`
     printed <- character()
     res <- NULL
     printed <- utils::capture.output(res <- tryCatch(

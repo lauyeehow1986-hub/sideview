@@ -494,7 +494,7 @@ Each sub-project gets its own spec, plan and build, in this order:
     inspector (a range, allowed values, no missing values, unique); open **Validation rules (pointblank)**; **Insert**
     the script; run the inserted script (it should stop on the bad rows after printing every report); fix the data;
     re-run. **No RStudio result is recorded yet.**
-  - The generated script uses the pipe unattached (`%>%` needs magrittr or dplyr loaded); `dmCode()` has the same property.
+  - Decided: with the `%>%` pipe the script binds it itself (a line `%>%` <- magrittr::`%>%` before the agents), so a fresh Rscript runs; with `|>` or no pipe nothing is added. `dmCode()` is unchanged and still needs magrittr or dplyr loaded.
   - `print(agent)` under Rscript writes the HTML report to stdout (about 560 lines per agent).
   - The minor items deferred during the task reviews are listed in `.superpowers/sdd/2026-12-06-e4-pointblank-implementation/progress.md`;
     they are recorded here only as far as the final review decides.

@@ -22,6 +22,8 @@ rules view. `pointblank` stays optional (Suggests); it is needed only to run the
 * The script prints every report, then stops once at the end if any check fails. A rule or key that fails on the
   data now is still written, with a comment line: `# fails on this cut: n row(s)`. A strict join adds no check of its
   own.
+* With the `%>%` pipe the script attaches magrittr's pipe itself (one line before the agents), so it runs in a fresh
+  `Rscript`; with `|>` nothing is added.
 * The script needs `pointblank` to run; sideview does not run it. A comment line says what was left out and why (for
   example a table or column that is not on the canvas, or a join whose check failed).
 
