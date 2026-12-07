@@ -57,6 +57,8 @@ Suggests:
     pkgload,
     lubridate,
     tidyr,
+    metacore (>= 0.3.0),
     metatools (>= 0.3.0),
-    pointblank
+    pointblank,
+    readxl
 Config/testthat/edition: 3
