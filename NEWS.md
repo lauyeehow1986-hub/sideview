@@ -23,6 +23,9 @@ where they disagree is shown on the cards, in a Spec check view and in the colum
 * Each matched card gets a badge with its issue count; the drawer, the list view and the Inspect tab list the issues
   per card and per column. Lazy (arrow, duckdb) tables are checked without collecting them. Derived cards are not
   checked.
+* A codelist issue gives the number of distinct values not allowed (`n_bad_values` in `sv_spec_check()`), lists the
+  first 20, and shows a missing value as `NA`. The Spec check view names the variable of each codelist line.
+* A spec that cannot be read is named by its file name only on the canvas; the R warning keeps the full path.
 
 ## Spec check view and the script
 

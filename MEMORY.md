@@ -474,6 +474,19 @@ Each sub-project gets its own spec, plan and build, in this order:
 
 ## Log
 
+### 2026-12-07 - E5 final-review fix wave (branch `e/spec-check`, not pushed)
+- **Change:** `sideview_server()` loses the write-only `spec =` (new on this branch; `spec_rv` gone; `sideviewServer(spec =)`
+  unchanged). `sv_spec_resolve()` returns `notice` (the spec file by basename, for payloads and toasts) and
+  `notice_full` (for R warnings); the gadget's Load spec failure toast gives the reason. `sv_spec_read_sheet()` reads
+  CSV as UTF-8-BOM. `n_bad_values` (distinct bad values before the cap of 20) in `sv_spec_check()` /
+  `sv_lazy_spec_check()` (shared `sv_spec_ct_entry()`), the wire, `specCtBody()` (true count, `...` past the list, NA
+  unquoted) and the script's fails-on-this-cut comment. The view's codelist lines read `<VAR> (codelist <CL>): ...`;
+  "No issues" only when there is no other line. The no-spec advice and toggle need `data-sv-file-dialog="r"`
+  (`specCanLoad()`). Script stems are unique against every card `code_ref` name and the script's own names
+  (`sv_spec_code_var()`). `sv_sync_cards()` re-checks only when a card changed; `sv_set_spec()` resets the sent notices
+  and uses `%||% ""`. Dead guards removed (`exists("sv_lazy_spec_check")`, `typeof renderSpecCheck`).
+- **Verification:** see `.superpowers/sdd/2026-12-07-e5-spec-check-implementation/fix-wave-report.md`. No RStudio check.
+
 ### 2026-12-07 - E5: `metacore` spec check, version 0.15.0 (branch `e/spec-check`, not pushed)
 - **Change:** `sv_spec()` (readers in R/spec_read.R: P21 / pilot Excel, define.xml, REDCap with `values = "raw"|"label"`,
   a company template through `sv_spec_map()`), `sv_spec_check()`, `sv_set_spec()`; `spec =` on `sideview()`,
