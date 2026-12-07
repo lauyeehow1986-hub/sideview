@@ -22,7 +22,7 @@ A \code{sideview_spec_map} object.
 }
 \description{
 A company spec is an Excel or CSV template with its own column names. A map
-names the columns, so \code{sv_check_spec()} can read the template without a
+names the columns, so \code{sv_spec_check()} can read the template without a
 fixed layout. Every value is a column name in the template; \code{sheet} is a
 sheet name or number (ignored for a \code{.csv}).
 }

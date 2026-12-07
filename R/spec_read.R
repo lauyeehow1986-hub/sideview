@@ -11,7 +11,7 @@
 #' Describe where a spec template keeps its variables, codelists and datasets
 #'
 #' A company spec is an Excel or CSV template with its own column names. A map
-#' names the columns, so `sv_check_spec()` can read the template without a
+#' names the columns, so `sv_spec_check()` can read the template without a
 #' fixed layout. Every value is a column name in the template; `sheet` is a
 #' sheet name or number (ignored for a `.csv`).
 #'
@@ -103,7 +103,8 @@ sv_metacore_build <- function(ds_spec, ds_vars, var_spec, value_spec, codelist) 
                          idvar = character(), qeval = character())
   # An all-empty optional column (length, format, ...) and the old `keep`
   # name are normal in a spec; every other metacore warning still comes through.
-  benign <- "only contains missing values|deprecated as of"
+  benign <- paste0("^`[a-z_]+` from the `[a-z_]+` table only contains missing values|",
+                   "^The column `ds_vars[$]keep` in the `ds_vars` table was deprecated")
   withCallingHandlers(
     metacore::metacore(ds_spec = ds_spec, ds_vars = ds_vars, var_spec = var_spec,
                        value_spec = value_spec, derivations = derivations,
@@ -186,9 +187,11 @@ sv_read_spec_map <- function(path, map) {
     ds_label <- ifelse(is.na(m), "", m)
   }
   ds_spec <- tibble::tibble(dataset = dsets, structure = "", label = ds_label)
+  ds_order <- integer(n)
+  for (dn in unique(ds)) ds_order[ds == dn] <- seq_len(sum(ds == dn))
   ds_vars <- tibble::tibble(
     dataset = ds, variable = vd$variable, key_seq = key_seq,
-    order = as.integer(stats::ave(seq_len(n), ds, FUN = seq_along)),
+    order = ds_order,
     keep = TRUE, core = core, supp_flag = FALSE
   )
   first <- !duplicated(vd$variable)

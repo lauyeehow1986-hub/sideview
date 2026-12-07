@@ -99,3 +99,27 @@ test_that("sv_spec_map names the missing required fields", {
   expect_error(sv_spec_map(variables = list(sheet = 1, dataset = "D", variable = "V"),
                            codelists = list(sheet = 1, codelist = "L")), "code")
 })
+
+test_that("sv_metacore_build lets unrelated metacore warnings through", {
+  ds_spec <- tibble::tibble(dataset = "ADSL", structure = "", label = "x")
+  ds_vars <- tibble::tibble(dataset = "ADSL", variable = c("A", "B"), key_seq = c(1L, NA),
+                            order = 1:2, keep = TRUE, core = NA_character_, supp_flag = FALSE)
+  var_spec <- tibble::tibble(variable = c("A", "B"), type = "text", length = NA_integer_,
+                             label = c("a", "b"), format = NA_character_, common = NA)
+  value_spec <- tibble::tibble(dataset = "ADSL", variable = c("A", "B"), where = NA_character_,
+                               type = "text", sig_dig = NA_integer_, code_id = c("ZZ", NA),
+                               origin = NA_character_, derivation_id = NA_character_)
+  codelist <- tibble::tibble(code_id = "SEX", name = "Sex", type = "code_decode",
+                             codes = list(tibble::tibble(code = "M", decode = "Male")))
+  # a code id with no codelist is a real problem and must not be muffled
+  msgs <- character()
+  withCallingHandlers(
+    sv_metacore_build(ds_spec, ds_vars, var_spec, value_spec, codelist),
+    warning = function(w) {
+      msgs <<- c(msgs, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    }
+  )
+  expect_true(any(grepl("code ids not found", msgs)))
+  expect_false(any(grepl("only contains missing values|deprecated", msgs)))
+})
