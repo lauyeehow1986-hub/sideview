@@ -104,6 +104,12 @@ rstudio bridge: R/rstudio.R
   the synthetic step `{table: child, right: parent, by}`. Those join checks go through `joinDiagFor(s, {quiet: true})`:
   they fill `joinDiag` only (no `setJoinFacts`, no `setJoinCheck`, no `announceJoinDiag`; `joinDiagQuiet` marks them);
   a pipeline join that later reads one applies the facts then. Insert only where `canInsertCode()`.
+- **Spec check view:** `renderSpecCheck()` (sideview.js) fills the drawer item "Spec check (metacore)" (after
+  "Validation rules (pointblank)"; shown when there is a spec or in the gadget) and the list view's "Spec check" section
+  from `this.spec` / `specCards` / `specCode`: one section per checked card (`<card> -> <DATASET>`), the unmatched cards
+  in one line, and the script with Copy (Insert only where `canInsertCode()`) only when the payload had `code`. Codelist
+  lines come from `specCtText()`, shared with the inspector's Spec block. `openSpecCheck(cardId)` (badge click) opens
+  the view and focuses that card's heading. Load spec... (gadget with `data-sv-file-dialog="r"`) sends `spec_load_request`.
 - **Sentences:** `sv_say_join` / `sv_say_supp` / `sv_say_profile` (R/say.R) and `sayJoin` / `saySupp` / `sayProfile` (sv-pipeline.js) are twins (test-say.R, byte-equal). Change them together. `sv_describe()` (R/describe.R) is R only.
 - **Codebook:** `sv_codebook()` has a `rows_profiled` column after `n` (`n` = true row count, `rows_profiled` =
   rows profiled; equal except for a preview-only card). `SideviewPipeline.codebookRow()`/`codebookCsv()` write the

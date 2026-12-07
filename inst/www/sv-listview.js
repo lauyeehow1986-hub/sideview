@@ -26,6 +26,7 @@
     { key: 'code', title: 'Code' },
     { key: 'datamodel', title: 'Data model' },
     { key: 'pointblank', title: 'Validation rules' },
+    { key: 'spec', title: 'Spec check' },
     { key: 'copilot', title: 'Copilot', needsLlm: true }
   ];
 
@@ -188,6 +189,7 @@
     this.tables.forEach(function (st) { self.refreshTable(st); });
     this.engine.renderDataModel();
     this.engine.renderPointblank();
+    if (typeof this.engine.renderSpecCheck === 'function') this.engine.renderSpecCheck();
   };
 
   ListView.prototype.buildSummary = function (body) {

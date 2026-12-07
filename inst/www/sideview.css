@@ -1520,7 +1520,8 @@ html.sv-standalone body {
 
 /* ---- the Data model and Validation rules views ---- */
 .sideview-container .sideview-pipeline-bar .sideview-dm-toggle,
-.sideview-container .sideview-pipeline-bar .sideview-pb-toggle {
+.sideview-container .sideview-pipeline-bar .sideview-pb-toggle,
+.sideview-container .sideview-pipeline-bar .sideview-spec-toggle {
   height: auto;
   min-height: 26px;
   padding: 2px 8px;
@@ -1528,7 +1529,8 @@ html.sv-standalone body {
 }
 
 .sideview-container .sideview-pipeline-bar .sideview-dm-toggle[aria-expanded="true"],
-.sideview-container .sideview-pipeline-bar .sideview-pb-toggle[aria-expanded="true"] {
+.sideview-container .sideview-pipeline-bar .sideview-pb-toggle[aria-expanded="true"],
+.sideview-container .sideview-pipeline-bar .sideview-spec-toggle[aria-expanded="true"] {
   border-color: var(--sv-primary);
   color: var(--sv-primary-text);
 }
@@ -1571,8 +1573,84 @@ html.sv-standalone body {
 .sideview-container .sideview-listview .sideview-dm-toggle,
 .sideview-container .sideview-listview .sideview-dm-panel,
 .sideview-container .sideview-listview .sideview-pb-toggle,
-.sideview-container .sideview-listview .sideview-pb-panel {
+.sideview-container .sideview-listview .sideview-pb-panel,
+.sideview-container .sideview-listview .sideview-spec-toggle,
+.sideview-container .sideview-listview .sv-spec-panel {
   display: none;
+}
+
+/* ---- the Spec check view (metacore) ---- */
+.sideview-container .sideview-pipeline-bar .sideview-spec-toggle[hidden] {
+  display: none;
+}
+
+.sideview-container .sv-spec-check {
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: var(--sv-text);
+}
+
+.sideview-container .sv-spec-check-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.sideview-container .sv-spec-check-label,
+.sideview-container .sv-spec-empty,
+.sideview-container .sv-spec-notice,
+.sideview-container .sv-spec-unmatched {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.sideview-container .sv-spec-check-label {
+  font-weight: 600;
+}
+
+.sideview-container .sv-spec-empty,
+.sideview-container .sv-spec-unmatched {
+  color: var(--sv-text-muted);
+}
+
+.sideview-container .sv-spec-card {
+  margin: 0 0 8px;
+}
+
+.sideview-container .sv-spec-card-head {
+  margin: 0 0 2px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.sideview-container .sv-spec-card-head:focus-visible,
+.sideview-container .sv-spec-check [tabindex="-1"]:focus-visible {
+  outline: 2px solid var(--sv-focus-ring);
+  outline-offset: 1px;
+}
+
+.sideview-container .sv-spec-lines {
+  margin: 0;
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}
+
+.sideview-container .sv-spec-lines .sv-spec-bad {
+  color: var(--sv-danger-text);
+}
+
+.sideview-container .sv-spec-pre {
+  margin: 8px 0 6px;
+  overflow-wrap: anywhere;
+}
+
+.sideview-container .sv-spec-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .sideview-container .sideview-step-count {

@@ -249,3 +249,145 @@ test_that("the gadget reads the embedded spec and shows the badges", {
   expect_identical(sv_spec_block(b), "Spec | Codelist SEX: 1 value not allowed: \"Mlae\" (1 row)")
   expect_length(attr(b, "sv_errors")(), 0)
 })
+
+# ---- the Spec check view (Task 10) ------------------------------------------------------------
+
+# What a Spec check view shows: its label, sections (title + lines), the unmatched line, code and buttons.
+sv_spec_view <- function(b, host = ".sv-spec-panel") {
+  sv_js(b, sprintf("(() => { const h = document.querySelector('%s');
+    const shown = x => !!x && !x.hidden && x.getClientRects().length > 0;
+    if (!h) return null;
+    const q = s => h.querySelector(s);
+    const code = q('code.sv-spec-code');
+    return { shown: shown(h),
+      head: q('.sv-spec-check-label') ? q('.sv-spec-check-label').textContent : '',
+      sections: [...h.querySelectorAll('.sv-spec-card')].map(s => ({
+        title: s.querySelector('.sv-spec-card-head').textContent,
+        lines: [...s.querySelectorAll('li')].map(li => li.textContent) })),
+      unmatched: q('.sv-spec-unmatched') ? q('.sv-spec-unmatched').textContent : '',
+      code: shown(code) ? code.textContent : null,
+      buttons: [...h.querySelectorAll('button')].filter(shown).map(x => x.textContent) }; })()", host))
+}
+
+sv_spec_dm_missing <- function(fx) {
+  drop <- setdiff(names(fx$dm), c("STUDYID", "USUBJID", "SEX", "EXTRA"))[1]
+  dm <- fx$dm
+  dm[[drop]] <- NULL
+  list(dm = dm, drop = drop)
+}
+
+test_that("the Spec check view opens on a card's section from its badge (widget, no script)", {
+  skip_if_no_browser()
+  skip_if_no_spec_pkgs()
+  fx <- sv_spec_fixture()
+  m <- sv_spec_dm_missing(fx)
+  b <- sv_spec_page(function() sideview_widget(dm = m$dm, ae = fx$ae, xx = mtcars, yy = iris, spec = fx$s))
+  withr::defer(try(b$close(), silent = TRUE))
+  expect_true(sv_wait_js(b, "document.querySelectorAll('.sideview-badge-spec').length === 4"))
+  # the toggle sits after the Validation rules one
+  expect_true(sv_js(b, "document.querySelector('[data-action=\"show-pointblank\"]').nextElementSibling.dataset.action === 'show-spec-check'"))
+  expect_identical(sv_js(b, "document.querySelector('[data-action=\"show-spec-check\"]').textContent"), "Spec check (metacore)")
+
+  sv_stk_click(b, ".sideview-card[data-card-name=\"dm\"] .sideview-badge-spec")
+  expect_true(sv_wait_js(b, "(() => { const a = document.activeElement;
+    return !!a && a.classList.contains('sv-spec-card-head') && a.textContent === 'dm -> DM'; })()"))
+  expect_identical(sv_js(b, "document.querySelector('[data-action=\"show-spec-check\"]').getAttribute('aria-expanded')"), "true")
+  expect_true(sv_js(b, "!document.querySelector('.sideview-drawer').classList.contains('collapsed')"))
+  v <- sv_spec_view(b)
+  expect_true(v$shown)
+  expect_identical(v$head, paste0("Spec: ", fx$s$label))
+  titles <- vapply(v$sections, `[[`, "", "title")
+  expect_identical(titles, c("dm -> DM", "ae -> AE"))
+  dm_lines <- unlist(v$sections[[1]]$lines)
+  expect_true(paste0("Missing: ", m$drop) %in% dm_lines)
+  expect_true("Extra: EXTRA" %in% dm_lines)
+  expect_true("Codelist SEX: 1 value not allowed: \"Mlae\" (1 row)" %in% dm_lines)
+  expect_identical(unlist(v$sections[[2]]$lines)[1], "No issues")
+  expect_identical(v$unmatched, "No dataset in the spec: xx, yy")
+  expect_null(v$code)
+  expect_false("Load spec..." %in% unlist(v$buttons))
+  expect_false("Copy" %in% unlist(v$buttons))
+
+  # the list view's Spec check section lists the same lines
+  sv_stk_click(b, "[data-sv-view-toggle]")
+  expect_true(sv_wait_js(b, paste0(sv_spec_eng, ".view === 'list'"), timeout = 15))
+  h2 <- unlist(sv_js(b, "[...document.querySelectorAll('.sideview-listview h2')].map(h => h.textContent)"))
+  expect_identical(h2[which(h2 == "Validation rules") + 1L], "Spec check")
+  lv <- sv_spec_view(b, "[data-sv-lv-body=\"spec\"]")
+  expect_identical(lv$sections, v$sections)
+  expect_identical(lv$unmatched, v$unmatched)
+  expect_false(sv_js(b, "document.querySelector('[data-action=\"show-spec-check\"]').getClientRects().length > 0"))
+  # a badge click in the list view focuses the section heading there
+  sv_stk_click(b, ".sideview-listview .sideview-lv-table[data-sv-table=\"dm\"] .sideview-badge-spec")
+  expect_true(sv_wait_js(b, "(() => { const a = document.activeElement;
+    return !!a && !!a.closest('[data-sv-lv-body=\"spec\"]') && a.textContent === 'dm -> DM'; })()"))
+  expect_length(attr(b, "sv_errors")(), 0)
+})
+
+test_that("the Spec check view shows the script and Copy takes it (widget, spec_code = TRUE)", {
+  skip_if_no_browser()
+  skip_if_no_spec_pkgs()
+  fx <- sv_spec_fixture()
+  b <- sv_spec_page(function() sideview_widget(dm = fx$dm, ae = fx$ae, spec = fx$s, spec_code = TRUE))
+  withr::defer(try(b$close(), silent = TRUE))
+  expect_true(sv_wait_js(b, "document.querySelectorAll('.sideview-badge-spec').length === 2"))
+  sv_stk_click(b, ".sideview-card[data-card-name=\"dm\"] .sideview-badge-spec")
+  expect_true(sv_wait_js(b, "!!document.querySelector('.sv-spec-panel code.sv-spec-code')"))
+  v <- sv_spec_view(b)
+  expect_match(v$code, "^# Spec check:")
+  expect_identical(v$code, sv_js(b, paste0(sv_spec_eng, ".specCode")))
+  expect_identical(unlist(v$buttons), "Copy")
+  sv_js(b, "(() => { window._svCopied = [];
+    navigator.clipboard.writeText = () => Promise.reject(new Error('blocked'));
+    document.addEventListener('copy', () => { const a = document.activeElement;
+      window._svCopied.push(a && a.value !== undefined ? a.value.slice(a.selectionStart, a.selectionEnd) : String(window.getSelection())); });
+    return true; })()")
+  sv_stk_click(b, ".sv-spec-panel [data-action=\"copy-spec\"]")
+  expect_true(sv_wait_js(b, "window._svCopied.length === 1", timeout = 10))
+  expect_identical(sv_js(b, "window._svCopied[0]"), v$code)
+  # a second press of the toggle closes the view
+  sv_stk_click(b, ".sideview-drawer [data-action=\"show-spec-check\"]")
+  expect_false(sv_spec_view(b)$shown)
+  expect_length(attr(b, "sv_errors")(), 0)
+})
+
+test_that("a widget without a spec has no Spec check toggle", {
+  skip_if_no_browser()
+  b <- sv_spec_page(function() sideview_widget(a = data.frame(x = 1:2)))
+  withr::defer(try(b$close(), silent = TRUE))
+  expect_false(sv_js(b, "(() => { const t = document.querySelector('[data-action=\"show-spec-check\"]'); return !!t && !t.hidden; })()"))
+  expect_length(attr(b, "sv_errors")(), 0)
+})
+
+test_that("the gadget's Spec check view has Copy, Insert Script and Load spec...", {
+  skip_if_no_browser()
+  skip_if_no_spec_pkgs()
+  app <- sv_start_app(paste0(
+    "local({ s <- suppressWarnings(sv_spec(metacore::metacore_example('p21_mock.xlsx'))); ",
+    "dm <- data.frame(STUDYID = 'A', USUBJID = c('S-1', 'S-2'), SEX = c('M', 'Mlae')); ",
+    "sideview(dm, xx = mtcars, spec = s, run = FALSE) })"))
+  withr::defer(try(app$proc$kill(), silent = TRUE))
+  b <- sv_open_page(app$url, width = 1500, height = 950)
+  withr::defer(try(b$close(), silent = TRUE))
+  expect_true(sv_wait_js(b, "document.querySelectorAll('.sideview-badge-spec').length === 2"))
+  # RStudio's dialog is not there in a test: say it is, as sideview_ui() does in RStudio
+  sv_js(b, "document.querySelector('.sideview-container').setAttribute('data-sv-file-dialog', 'r'); true")
+  sv_stk_click(b, ".sideview-card[data-card-name=\"dm\"] .sideview-badge-spec")
+  expect_true(sv_wait_js(b, "!!document.querySelector('.sv-spec-panel code.sv-spec-code')"))
+  v <- sv_spec_view(b)
+  expect_match(v$code, "^# Spec check:")
+  expect_identical(sort(unlist(v$buttons)), sort(c("Load spec...", "Copy", "Insert Script")))
+  expect_true("Codelist SEX: 1 value not allowed: \"Mlae\" (1 row)" %in% unlist(v$sections[[1]]$lines))
+  sv_js(b, paste0("(() => { const e = ", sv_spec_eng, "; window._svSent = []; const o = e.send;
+    e.send = function (n, v) { window._svSent.push([n, v]); return (n === 'inject_script' || n === 'spec_load_request') ? true : o.apply(this, arguments); }; return true; })()"))
+  sv_stk_click(b, ".sv-spec-panel [data-action=\"insert-spec\"]")
+  expect_identical(unlist(sv_js(b, "window._svSent.filter(s => s[0] === 'inject_script').map(s => s[1].code)")), v$code)
+  sv_stk_click(b, ".sv-spec-panel [data-action=\"load-spec\"]")
+  expect_true(sv_js(b, "window._svSent.filter(s => s[0] === 'spec_load_request').length === 1 && typeof window._svSent.find(s => s[0] === 'spec_load_request')[1] === 'number'"))
+
+  # with no spec, the gadget says how to give one
+  sv_js(b, paste0(sv_spec_eng, ".setSpec({ spec: null, cards: {} }); true"))
+  expect_true(sv_wait_js(b, "(() => { const s = document.querySelector('.sv-spec-panel .sv-spec-empty'); return !!s && s.textContent === 'No spec. Pass spec = to sideview() or use Load spec...'; })()"))
+  expect_null(sv_spec_view(b)$code)
+  expect_length(attr(b, "sv_errors")(), 0)
+})

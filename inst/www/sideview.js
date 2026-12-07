@@ -823,6 +823,7 @@ function sendToShiny(name, value) {
     this.colsOpen = null;
     this.dmOpen = false;  // the drawer's Data model view
     this.pbOpen = false;  // the drawer's Validation rules view
+    this.specOpen = false;  // the drawer's Spec check view
     // the starting style of the generated code: option (widget), data attribute (gadget), else dplyr;
     // a loaded state's own style wins over it (see applyState)
     this.initialStyle = this.options.codeStyle ||
@@ -2796,6 +2797,19 @@ function sendToShiny(name, value) {
           self.announce('Code inserted.');
           self.showToast('Code inserted into script!', 'success', null, { silent: true });
         }
+      } else if (action === 'show-spec-check') {
+        self.toggleSpecCheck(btn);
+      } else if (action === 'copy-spec') {
+        self.copyModelCode(btn, { pending: false, code: self.specCode || '' });
+      } else if (action === 'insert-spec') {
+        if (typeof self.specCode !== 'string' || !self.specCode) return;
+        // like Insert Script, but nothing is cleared: it is not the pipeline's code that was inserted
+        if (self.sendToR('inject_script', { code: self.specCode }, 'Insert Script')) {
+          self.announce('Code inserted.');
+          self.showToast('Code inserted into script!', 'success', null, { silent: true });
+        }
+      } else if (action === 'load-spec') {
+        self.loadSpec();
       } else if (action === 'pipeline-undo') {
         self.undoPipeline();
       } else if (action === 'pipeline-redo') {
@@ -5533,6 +5547,8 @@ function sendToShiny(name, value) {
         'Data model (dm package)</button>',
         '<button type="button" class="sideview-btn sideview-pb-toggle" data-action="show-pointblank" aria-expanded="false">' +
         'Validation rules (pointblank)</button>',
+        '<button type="button" class="sideview-btn sideview-spec-toggle" data-action="show-spec-check" aria-expanded="false"' +
+        (this.specToggleShown() ? '' : ' hidden') + '>Spec check (metacore)</button>',
         '<span class="sideview-step-count" aria-live="polite"></span>'
       ].join('');
       var list = document.createElement('ol');
@@ -5548,6 +5564,10 @@ function sendToShiny(name, value) {
       pbPanel.className = 'sideview-pb-panel';
       pbPanel.hidden = true;
       pp.insertBefore(pbPanel, list);
+      var specPanel = document.createElement('div');
+      specPanel.className = 'sv-spec-panel';
+      specPanel.hidden = true;
+      pp.insertBefore(specPanel, list);
     }
   };
 
@@ -8267,12 +8287,149 @@ function sendToShiny(name, value) {
     // an inspector already drawn is redrawn; none is started here (it would ask R for a profile)
     if (this.container.querySelector('[data-pane="inspect"] .sideview-inspector')) this.renderInspector();
     this.listHook('onSpecChanged');
-    if (typeof this.renderSpecCheck === 'function') this.renderSpecCheck();
+    this.renderSpecCheck();
     if (this.specNotice) this.showToast(this.specNotice, 'warning');
   };
 
-  /** Open a card's spec issues in the drawer (the Spec check view arrives with renderSpecCheck()). */
-  SideviewEngine.prototype.openSpecCheck = function (cardId) { /* no view yet */ };
+  // ---- the Spec check view (metacore) ---------------------------------------------------
+  // The drawer's panel (beside Validation rules) and the list view's section show this.spec's findings
+  // per card and, when R wrote it (payload.code: the gadget, or the widget's spec_code = TRUE), the
+  // check script. Every spec- and table-derived text is escaped.
+
+  /** The view has something to say: a spec, or the gadget (which can load one). */
+  SideviewEngine.prototype.specToggleShown = function () {
+    return !!this.spec || this.isGadget();
+  };
+
+  /** Open or close the drawer's Spec check view (open: true/false forces it). */
+  SideviewEngine.prototype.toggleSpecCheck = function (btn, open) {
+    var panel = this.container.querySelector('.sv-spec-panel');
+    if (!panel) return;
+    this.specOpen = open === undefined ? !this.specOpen : !!open;
+    panel.hidden = !this.specOpen;
+    btn = btn || this.container.querySelector('.sideview-pipeline-bar [data-action="show-spec-check"]');
+    if (btn) btn.setAttribute('aria-expanded', this.specOpen ? 'true' : 'false');
+    this.renderSpecCheck();
+  };
+
+  // The lines of one checked card: [text, isIssue] pairs.
+  function specFindingLines(f) {
+    var out = [];
+    if (!(Number(f.n_issues) > 0)) out.push(['No issues', false]);
+    var miss = asArray(f.missing), extra = asArray(f.extra);
+    if (miss.length) out.push(['Missing: ' + miss.join(', '), true]);
+    if (extra.length) out.push(['Extra: ' + extra.join(', '), true]);
+    var k = plainObject(f.keys);
+    if (!k) {
+      out.push(['No keys in the spec', false]);
+    } else if (asArray(k.missing).length) {
+      out.push(['Keys missing: ' + asArray(k.missing).join(', '), true]);
+    } else if (Number(k.n_dup_rows) > 0) {
+      out.push([Number(k.n_dup_rows) + ' rows share a key (' + asArray(k.variables).join(', ') + ')', true]);
+    }
+    asArray(f.ct).forEach(function (ct) { if (ct) out.push([specCtText(ct), true]); });
+    asArray(f.not_checked).forEach(function (v) { out.push(['Not checked: ' + String(v) + ' (several codelists)', false]); });
+    return out;
+  }
+
+  /** The view as escaped HTML: the spec label (or why there is none), one section per checked card, the script. */
+  SideviewEngine.prototype.specCheckHtml = function () {
+    var spec = this.spec, self = this;
+    var gadget = this.isGadget();
+    var h = '<div class="sv-spec-check"><div class="sv-spec-check-top">';
+    if (spec) {
+      h += '<p class="sv-spec-check-label" tabindex="-1">' + escapeHtml('Spec: ' + (spec.label || 'spec')) + '</p>';
+    } else {
+      h += '<p class="sv-spec-empty" tabindex="-1">' +
+        escapeHtml(gadget ? 'No spec. Pass spec = to sideview() or use Load spec...' : 'No spec.') + '</p>';
+    }
+    if (gadget && this.container.getAttribute('data-sv-file-dialog') === 'r') {
+      h += '<button type="button" class="sideview-btn sv-spec-load" data-action="load-spec">Load spec...</button>';
+    }
+    h += '</div>';
+    if (spec && spec.unavailable) {
+      if (this.specNotice) h += '<p class="sv-spec-notice">' + escapeHtml(this.specNotice) + '</p>';
+    } else if (spec) {
+      var unmatched = [];
+      this.cards.forEach(function (meta, id) {
+        var f = plainObject(self.specCards[id]);
+        if (!f) return;
+        if (f.state === 'no_match') { unmatched.push(meta.name); return; }
+        var title = f.state ? String(meta.name) : meta.name + ' -> ' + String(f.dataset);
+        var lines = f.state ? [['Not checked: ' + String(f.message || f.state), false]] : specFindingLines(f);
+        h += '<section class="sv-spec-card" data-spec-card="' + escapeHtml(String(id)) + '">' +
+          '<p class="sv-spec-card-head" role="heading" aria-level="3" tabindex="-1">' + escapeHtml(title) + '</p>' +
+          '<ul class="sv-spec-lines">' + lines.map(function (l) {
+            return '<li' + (l[1] ? ' class="sv-spec-bad"' : '') + '>' + escapeHtml(l[0]) + '</li>';
+          }).join('') + '</ul></section>';
+      });
+      if (unmatched.length) {
+        h += '<p class="sv-spec-unmatched" tabindex="-1">' + escapeHtml('No dataset in the spec: ' + unmatched.join(', ')) + '</p>';
+      }
+      if (typeof this.specCode === 'string') {
+        h += '<pre class="sideview-code-block sv-spec-pre"><code class="sv-spec-code">' + escapeHtml(this.specCode) +
+          '</code></pre><div class="sv-spec-actions">' +
+          '<button type="button" class="sideview-btn" data-action="copy-spec" aria-label="Copy spec check code">Copy</button>' +
+          (this.canInsertCode() ? '<button type="button" class="sideview-btn sideview-btn-primary" data-action="insert-spec"' +
+            ' aria-label="Insert Script: spec check code">Insert Script</button>' : '') + '</div>';
+      }
+    }
+    return h + '</div>';
+  };
+
+  /** Bring the toggle, the open panel and the list view's section up to date. */
+  SideviewEngine.prototype.renderSpecCheck = function () {
+    var shown = this.specToggleShown();
+    var toggle = this.container.querySelector('.sideview-pipeline-bar [data-action="show-spec-check"]');
+    if (toggle) toggle.hidden = !shown;
+    var panel = this.container.querySelector('.sv-spec-panel');
+    if (panel && !shown && this.specOpen) {
+      this.specOpen = false;
+      panel.hidden = true;
+      if (toggle) toggle.setAttribute('aria-expanded', 'false');
+    }
+    var hosts = [];
+    if (panel && this.specOpen) hosts.push(panel);
+    var section = this.listView ? this.listView.bodyFor('spec') : null;
+    if (section) hosts.push(section);
+    if (!hosts.length) return;
+    var html = this.specCheckHtml();
+    // redrawn only when it changed, so focus and the Copy label stay
+    hosts.forEach(function (host) {
+      if (host._svSpecHtml === html) return;
+      host.innerHTML = html;
+      host._svSpecHtml = html;
+    });
+  };
+
+  /** Open a card's spec issues: the view (drawer, or the list view's section), its section in view, focus on its heading. */
+  SideviewEngine.prototype.openSpecCheck = function (cardId) {
+    var host;
+    if (this.view === 'list' && this.listView) {
+      this.renderSpecCheck();
+      host = this.listView.bodyFor('spec');
+    } else {
+      var drawer = this.container.querySelector('.sideview-drawer');
+      if (drawer) drawer.classList.remove('collapsed');
+      this.activateDrawerTab('pipeline');
+      if (this.specOpen) this.renderSpecCheck();
+      else this.toggleSpecCheck(null, true);
+      host = this.container.querySelector('.sv-spec-panel');
+    }
+    if (!host) return;
+    var sec = cardId === null || cardId === undefined ? null :
+      host.querySelector('.sv-spec-card[data-spec-card="' + cssEscape(String(cardId)) + '"]');
+    var target = sec ? sec.querySelector('.sv-spec-card-head') :
+      (host.querySelector('.sv-spec-unmatched') || host.querySelector('.sv-spec-check-label, .sv-spec-empty'));
+    if (!target) return;
+    (sec || target).scrollIntoView({ block: 'nearest' });
+    target.focus({ preventScroll: true });
+  };
+
+  /** Load spec: R's file dialog (gadget only); the findings come back as sideview_spec_update. */
+  SideviewEngine.prototype.loadSpec = function () {
+    if (!this.send('spec_load_request', Date.now())) this.showToast('The R session is not connected.', 'warning');
+  };
 
   /** The id of the card with this name, or null. */
   SideviewEngine.prototype.specCardIdOf = function (name) {
@@ -8340,15 +8497,20 @@ function sendToShiny(name, value) {
     group.insertBefore(b, after.nextSibling);
   };
 
+  // The line of one codelist result of a finding (the inspector's Spec block and the Spec check view).
+  function specCtText(ct) {
+    var vals = asArray(ct.bad_values).map(function (v) { return '"' + String(v) + '"'; });
+    var rows = Number(ct.n_bad_rows) || 0;
+    return 'Codelist ' + String(ct.codelist) + ': ' + nWord(vals.length, 'value', 'values') +
+      ' not allowed: ' + vals.join(', ') + ' (' + nWord(rows, 'row', 'rows') + ')';
+  }
+
   // The Spec line of one column of a finding, or null for a column the check leaves out (ignored).
   function specColumnText(f, column) {
     var ct = asArray(f.ct);
     for (var i = 0; i < ct.length; i++) {
       if (!ct[i] || ct[i].variable !== column) continue;
-      var vals = asArray(ct[i].bad_values).map(function (v) { return '"' + String(v) + '"'; });
-      var rows = Number(ct[i].n_bad_rows) || 0;
-      return 'Codelist ' + String(ct[i].codelist) + ': ' + nWord(vals.length, 'value', 'values') +
-        ' not allowed: ' + vals.join(', ') + ' (' + nWord(rows, 'row', 'rows') + ')';
+      return specCtText(ct[i]);
     }
     if (asArray(f.extra).indexOf(column) >= 0) return 'Extra (not in the spec)';
     if (asArray(f.not_checked).indexOf(column) >= 0) return 'Several codelists (value-level), not checked';
