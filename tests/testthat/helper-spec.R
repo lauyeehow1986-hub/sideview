@@ -61,3 +61,23 @@ sv_spec_redcap_data <- function() {
     stringsAsFactors = FALSE
   )
 }
+
+# A table that satisfies one dataset of a spec: every variable, the first code in coded columns.
+sv_spec_table <- function(mc, ds, n = 4L) {
+  vs <- mc$value_spec[mc$value_spec$dataset == ds, ]
+  dv <- mc$ds_vars[mc$ds_vars$dataset == ds, ]
+  cols <- lapply(dv$variable, function(v) {
+    cid <- vs$code_id[vs$variable == v][1]
+    ty <- vs$type[vs$variable == v][1]
+    if (!is.na(cid) && length(unique(vs$code_id[vs$variable == v])) == 1L) {
+      return(rep(mc$codelist$codes[mc$codelist$code_id == cid][[1]][["code"]][1], n))
+    }
+    if (v == "USUBJID") return(paste0("S-", 1:n))
+    if (ty %in% c("integer", "float", "double")) return(as.numeric(1:n))
+    rep("x", n)
+  })
+  stats::setNames(as.data.frame(cols, stringsAsFactors = FALSE, check.names = FALSE), dv$variable)
+}
+
+# A DM table that satisfies p21_mock.xlsx: every DM variable, the first code in coded columns.
+sv_spec_dm <- function(mc) sv_spec_table(mc, "DM")

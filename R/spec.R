@@ -147,3 +147,206 @@ sv_spec_resolve <- function(spec, expr) {
   }
   list(spec = out, notice = if (length(warns)) paste(unique(warns), collapse = "; ") else NULL)
 }
+
+# ---- matching cards to spec datasets -------------------------------------
+
+# Card id -> spec dataset name (NA: no match), for grid cards that are not
+# derived. Order: `spec$match[card$name]`, then the card's CDISC tag domain,
+# then the card name; the last two are case-insensitive and return the spec's
+# spelling.
+sv_spec_match <- function(cards, spec) {
+  spec <- sv_as_spec(spec, NULL)
+  ds_names <- unique(as.character(spec$metacore$ds_spec$dataset))
+  find <- function(x) {
+    if (is.null(x) || length(x) != 1L || is.na(x) || !nzchar(x)) return(NA_character_)
+    hit <- ds_names[match(toupper(x), toupper(ds_names))]
+    hit
+  }
+  cards <- Filter(function(c) identical(c$type, "grid") && is.null(c$derived), cards)
+  ids <- vapply(cards, function(c) as.character(c$id), character(1))
+  nms <- vapply(cards, function(c) as.character(c$name), character(1))
+  map <- spec$match
+  if (length(map) && !is.null(names(map))) {
+    unknown <- names(map)[!(names(map) %in% nms)]
+    if (length(unknown)) {
+      warning("match names no card: ", paste(unknown, collapse = ", "), call. = FALSE)
+    }
+  }
+  not_in <- character()
+  out <- vapply(seq_along(cards), function(i) {
+    card <- cards[[i]]
+    if (length(map) && nms[i] %in% names(map)) {
+      want <- unname(map[[nms[i]]])
+      hit <- ds_names[match(want, ds_names)]
+      if (is.na(hit)) not_in <<- c(not_in, want)
+      return(hit)
+    }
+    hit <- find(card$cdisc$domain)
+    if (is.na(hit)) hit <- find(nms[i])
+    hit
+  }, character(1))
+  if (length(not_in)) {
+    warning("Not in the spec: ", paste(unique(not_in), collapse = ", "), call. = FALSE)
+  }
+  stats::setNames(out, ids)
+}
+
+# ---- the checks ------------------------------------------------------------
+
+# Mirrors metatools 0.3.0. `check_ct_data()` picks the columns: value_spec rows
+# of the dataset whose `code_id` is in a codelist that is not
+# `external_library`, for columns that are in the data. `check_ct_col()` then
+# calls `get_control_term()`, which stops when a variable has more than one
+# distinct `code_id` (NA counts): those are `not_checked` here. Allowed values
+# are the codes plus, unless the variable's `core` in ds_vars is exactly
+# "Required", NA; and "" only when the codes are character (`is.character(check)`),
+# so a numeric code column allows NA only. The test is `%in%`, so a numeric
+# column against character codes (or the reverse) compares as text. This
+# function is that rule on distinct values with their row counts, so the
+# in-memory and lazy checks share it.
+sv_spec_ct_eval <- function(values, counts, codes, na_ok, empty_ok) {
+  ok <- values %in% codes
+  if (isTRUE(na_ok)) ok <- ok | is.na(values)
+  if (isTRUE(empty_ok)) ok <- ok | (!is.na(values) & as.character(values) == "")
+  bad <- values[!ok]
+  n_bad_rows <- as.integer(sum(counts[!ok]))
+  chr <- unique(as.character(bad))
+  chr <- chr[order(chr, method = "radix", na.last = TRUE)]
+  chr <- substr(utils::head(chr, 20L), 1L, 100L)
+  list(bad_values = chr, n_bad_rows = n_bad_rows)
+}
+
+# The CT plan for a dataset, shared by the in-memory and lazy checks: one entry
+# per checkable variable (value_spec order) and the variables with several codelists.
+sv_spec_ct_plan <- function(mc, dataset, columns) {
+  vs <- mc$value_spec[mc$value_spec$dataset == dataset, , drop = FALSE]
+  vs <- vs[vs$variable %in% columns, , drop = FALSE]
+  cl <- mc$codelist
+  checkable <- cl$code_id[!(cl$type %in% "external_library")]
+  vars <- unique(vs$variable[!is.na(vs$code_id) & vs$code_id %in% checkable])
+  dv <- mc$ds_vars[mc$ds_vars$dataset == dataset, , drop = FALSE]
+  plan <- list()
+  not_checked <- character()
+  for (v in vars) {
+    ids <- unique(vs$code_id[vs$variable == v])
+    if (length(ids) > 1L) {
+      not_checked <- c(not_checked, v)
+      next
+    }
+    ct <- cl$codes[cl$code_id == ids][[1]]
+    codes <- if (is.vector(ct)) ct else if ("code" %in% names(ct)) ct[["code"]] else NULL
+    if (is.null(codes)) next
+    core <- dv$core[dv$variable == v]
+    attr(core, "label") <- NULL
+    na_ok <- !identical(core, "Required")
+    plan[[v]] <- list(variable = v, codelist = ids, codes = codes, na_ok = na_ok,
+                      empty_ok = na_ok && all(is.character(codes)))
+  }
+  list(plan = plan, not_checked = not_checked)
+}
+
+sv_spec_keys_of <- function(mc, dataset) {
+  dv <- mc$ds_vars[mc$ds_vars$dataset == dataset, , drop = FALSE]
+  dv <- dv[!is.na(dv$key_seq), , drop = FALSE]
+  if (!nrow(dv)) return(NULL)
+  as.character(dv$variable[order(dv$key_seq)])
+}
+
+sv_spec_new_result <- function(dataset, missing, extra, ct, not_checked, keys) {
+  list(dataset = dataset, missing = missing, extra = extra, ct = ct,
+       not_checked = not_checked, keys = keys,
+       n_issues = length(missing) + length(extra) + length(ct) +
+         (!is.null(keys) && (length(keys$missing) > 0L || keys$n_dup_rows > 0L)))
+}
+
+#' Check a table against a dataset specification
+#'
+#' Compares a data frame with one dataset of a spec, the way the `metatools`
+#' checks do: spec variables the data lacks (`missing`), data columns the spec
+#' lacks (`extra`), values outside a column's codelist (`ct`), and whether the
+#' spec's keys identify rows (`keys`). Columns with more than one codelist
+#' (value-level codelists) are listed in `not_checked`.
+#'
+#' @param data A data frame.
+#' @param spec A [sv_spec()], a `metacore` object or a path to a spec file.
+#' @param dataset The name of a dataset in the spec.
+#' @return A list: `dataset`, `missing`, `extra`, `ct` (one entry per column
+#'   with bad values: `variable`, `codelist`, `bad_values`, `n_bad_rows`),
+#'   `not_checked`, `keys` (`NULL` when the spec has none, else `variables`,
+#'   `missing`, `n_dup_rows`) and `n_issues`.
+#' @examplesIf requireNamespace("metacore", quietly = TRUE) && requireNamespace("metatools", quietly = TRUE)
+#' spec <- suppressWarnings(sv_spec(metacore::metacore_example("p21_mock.xlsx")))
+#' sv_spec_check(data.frame(STUDYID = "A", EXTRA = 1), spec, "DM")$extra
+#' @export
+sv_spec_check <- function(data, spec, dataset) {
+  spec <- sv_as_spec(spec, substitute(spec))
+  mc <- spec$metacore
+  if (!is.data.frame(data)) stop("`data` must be a data frame.", call. = FALSE)
+  if (!is.character(dataset) || length(dataset) != 1L ||
+      !(dataset %in% mc$ds_spec$dataset)) {
+    stop("`dataset` must be one dataset in the spec.", call. = FALSE)
+  }
+  cols <- names(data)
+  dv <- mc$ds_vars[mc$ds_vars$dataset == dataset, , drop = FALSE]
+  spec_vars <- unique(as.character(dv$variable[is.na(dv$supp_flag) | !dv$supp_flag]))
+  seen <- setdiff(cols, spec$ignore)
+  missing <- spec_vars[!(spec_vars %in% seen)]
+  extra <- seen[!(seen %in% spec_vars)]
+
+  planned <- sv_spec_ct_plan(mc, dataset, cols)
+  ct <- list()
+  for (v in cols) {
+    p <- planned$plan[[v]]
+    if (is.null(p)) next
+    col <- data[[v]]
+    values <- unique(col)
+    counts <- tabulate(match(col, values), nbins = length(values))
+    r <- sv_spec_ct_eval(values, counts, p$codes, p$na_ok, p$empty_ok)
+    if (r$n_bad_rows > 0L) {
+      ct[[length(ct) + 1L]] <- list(variable = v, codelist = p$codelist,
+                                    bad_values = r$bad_values, n_bad_rows = r$n_bad_rows)
+    }
+  }
+  not_checked <- cols[cols %in% planned$not_checked]
+
+  key_vars <- sv_spec_keys_of(mc, dataset)
+  keys <- NULL
+  if (!is.null(key_vars)) {
+    kmiss <- key_vars[!(key_vars %in% cols)]
+    n_dup <- 0L
+    if (!length(kmiss) && nrow(data)) {
+      kd <- data[key_vars]
+      n_dup <- as.integer(sum(duplicated(kd) | duplicated(kd, fromLast = TRUE)))
+    }
+    keys <- list(variables = key_vars, missing = kmiss, n_dup_rows = n_dup)
+  }
+  sv_spec_new_result(dataset, missing, extra, ct, not_checked, keys)
+}
+
+# Card id -> check result, list(state = "no_match") or list(state = "error", message).
+sv_spec_findings <- function(cards, spec, con_env = NULL) {
+  spec <- sv_as_spec(spec, NULL)
+  m <- sv_spec_match(cards, spec)
+  by_id <- stats::setNames(cards, vapply(cards, function(c) as.character(c$id), character(1)))
+  out <- list()
+  for (id in names(m)) {
+    ds <- m[[id]]
+    if (is.na(ds)) {
+      out[[id]] <- list(state = "no_match")
+      next
+    }
+    card <- by_id[[id]]
+    out[[id]] <- tryCatch({
+      if (isTRUE(card$is_lazy)) {
+        if (!exists("sv_lazy_spec_check", mode = "function")) {
+          stop("Lazy spec check is not available.", call. = FALSE)
+        }
+        if (is.null(con_env)) sv_lazy_spec_check(card$source, spec, ds)
+        else sv_lazy_spec_check(card$source, spec, ds, con_env = con_env)
+      } else {
+        sv_spec_check(if (!is.null(card$source)) card$source else card$data, spec, ds)
+      }
+    }, error = function(e) list(state = "error", message = conditionMessage(e)))
+  }
+  out
+}
