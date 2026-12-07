@@ -162,7 +162,12 @@ sideview_widget <- function(...,
                     code = isTRUE(spec_code), label = sv_spec_given_label(spec))
   }
   # the widget has no R session behind it: its notice is also said once in R
-  if (!is.null(spec_payload$notice)) warning(spec_payload$notice, call. = FALSE)
+  # (in R with the full path of the spec file; the page names it by its basename)
+  if (!is.null(spec_payload$notice)) {
+    full <- spec_payload$notice
+    if (!is.null(spec_res$notice)) full <- sub(spec_res$notice, spec_res$notice_full, full, fixed = TRUE)
+    warning(full, call. = FALSE)
+  }
   card_list <- lapply(card_list, function(card) {
     card <- sv_card_payload(card)
     card <- sv_cap_card_rows(card, max_rows)

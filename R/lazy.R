@@ -2888,10 +2888,7 @@ sv_lazy_spec_check <- function(tbl, spec, dataset, con_env = sv_lazy_env()) {
     if (is.null(p)) next
     g <- dplyr::collect(dplyr::count(tbl, !!rlang::sym(v), name = ".sv_n"))
     r <- sv_spec_ct_eval(g[[v]], as.numeric(g[[".sv_n"]]), p$codes, p$na_ok, p$empty_ok)
-    if (r$n_bad_rows > 0L) {
-      ct[[length(ct) + 1L]] <- list(variable = v, codelist = p$codelist,
-                                    bad_values = r$bad_values, n_bad_rows = r$n_bad_rows)
-    }
+    if (r$n_bad_rows > 0L) ct[[length(ct) + 1L]] <- sv_spec_ct_entry(p, r)
   }
   not_checked <- cols[cols %in% planned$not_checked]
 

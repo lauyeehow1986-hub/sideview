@@ -98,6 +98,20 @@ test_that("sv_spec_resolve turns errors into notices", {
   expect_true(is.null(r0$notice))
 })
 
+test_that("a notice names the spec file by its basename; notice_full keeps the path", {
+  dir <- withr::local_tempdir()
+  p <- file.path(dir, "secret-folder", "no-such.xlsx")
+  r <- sv_spec_resolve(p, NULL)
+  expect_null(r$spec)
+  expect_match(r$notice, "File not found: no-such.xlsx", fixed = TRUE)
+  expect_false(grepl("secret-folder", r$notice, fixed = TRUE))
+  expect_match(r$notice_full, p, fixed = TRUE)
+  expect_identical(sv_spec_scrub("at C:\\a\\b\\s.xlsx and C:/a/b/s.xlsx", "C:/a/b/s.xlsx"),
+                   "at s.xlsx and s.xlsx")
+  expect_null(sv_spec_scrub(NULL, p))
+  expect_identical(sv_spec_scrub("x", NULL), "x")
+})
+
 test_that("sv_spec_available reflects installed packages", {
   expect_true(sv_spec_available())
 })
@@ -275,6 +289,7 @@ test_that("bad values are capped at 20 and cut to 100 characters", {
   e <- r$ct[[which(vapply(r$ct, `[[`, "", "variable") == "SEX")]]
   expect_length(e$bad_values, 20L)
   expect_identical(e$bad_values, sprintf("bad%02d", 1:20))
+  expect_identical(e$n_bad_values, 40L)
   expect_identical(e$n_bad_rows, 40L)
   d$SEX <- strrep("x", 150)
   r <- sv_spec_check(d, mc, "DM")
@@ -284,7 +299,11 @@ test_that("bad values are capped at 20 and cut to 100 characters", {
 
 test_that("sv_spec_ct_eval applies the metatools allowed set", {
   r <- sv_spec_ct_eval(c("a", NA, "", "z"), c(1L, 2L, 3L, 4L), c("a", "b"), TRUE, TRUE)
-  expect_identical(r, list(bad_values = "z", n_bad_rows = 4L))
+  expect_identical(r, list(bad_values = "z", n_bad_values = 1L, n_bad_rows = 4L))
+  r <- sv_spec_ct_eval(c(sprintf("v%02d", 1:25), NA), rep(2L, 26), "a", FALSE, FALSE)
+  expect_length(r$bad_values, 20L)
+  expect_identical(r$n_bad_values, 26L)
+  expect_identical(r$n_bad_rows, 52L)
   r <- sv_spec_ct_eval(c("a", NA, ""), c(1L, 2L, 3L), "a", FALSE, FALSE)
   expect_identical(r$bad_values, c("", NA_character_))
   expect_identical(r$n_bad_rows, 5L)
@@ -440,7 +459,7 @@ test_that("spec_load_request reads a spec and sends the update, or a toast", {
   utils::write.csv(data.frame(a = 1, b = 2), bad, row.names = FALSE)
   path <- spec_p21()
   testthat::local_mocked_bindings(sv_choose_spec_path = function() path)
-  shiny::testServer(sideview_server(cards, gadget = TRUE, spec = s), {
+  shiny::testServer(sideview_server(cards, gadget = TRUE), {
     session$setInputs(spec_load_request = 1)
     msgs <- session$userData$custom_messages
     up <- Filter(function(m) m$type == "sideview_spec_update", msgs)
@@ -452,9 +471,18 @@ test_that("spec_load_request reads a spec and sends the update, or a toast", {
     msgs <- session$userData$custom_messages
     last <- msgs[[length(msgs)]]
     expect_identical(last$type, "sideview_toast")
-    expect_identical(last$message$text,
-      "Can't read this spec. For a company template, use sv_spec(path, map = sv_spec_map(...)) in R.")
+    expect_identical(last$message$text, paste0(
+      "Can't read this spec: Can't tell this spec's layout. ",
+      "For a company template, use sv_spec(path, map = sv_spec_map(...))."))
     expect_identical(last$message$type, "error")
+    # the reason names the file, never its folder
+    path <<- file.path(dirname(bad), "secret-folder", "gone.xlsx")
+    session$setInputs(spec_load_request = 4)
+    msgs <- session$userData$custom_messages
+    last <- msgs[[length(msgs)]]
+    expect_identical(last$type, "sideview_toast")
+    expect_match(last$message$text, "^Can't read this spec: .*File not found: gone[.]xlsx")
+    expect_false(grepl("secret-folder", last$message$text, fixed = TRUE))
     path <<- NULL
     n <- length(session$userData$custom_messages)
     session$setInputs(spec_load_request = 3)
@@ -482,6 +510,10 @@ test_that("sideview_widget warns on a spec it can't read and still builds", {
   expect_warning(w <- sideview_widget(dm = d, spec = "no-such.xlsx"), "^Can't read this spec")
   expect_s3_class(w, "sideview")
   expect_match(w$x$options$spec$notice, "^Can't read this spec")
+  p <- file.path(withr::local_tempdir(), "secret-folder", "no-such.xlsx")
+  expect_warning(w <- sideview_widget(dm = d, spec = p), "secret-folder", fixed = TRUE)
+  expect_match(w$x$options$spec$notice, "no-such.xlsx", fixed = TRUE)
+  expect_false(grepl("secret-folder", w$x$options$spec$notice, fixed = TRUE))
   expect_null(w$x$options$spec$spec)
 })
 
@@ -510,6 +542,10 @@ test_that("sideview() builds with a spec it can't read", {
   expect_s3_class(app, "shiny.appobj")
   expect_null(seen$spec_payload$spec)
   expect_match(seen$spec_payload$notice, "^Can't read this spec")
+  p <- file.path(withr::local_tempdir(), "secret-folder", "no-such.xlsx")
+  sideview(dm = d, spec = p, run = FALSE)
+  expect_match(seen$spec_payload$notice, "no-such.xlsx", fixed = TRUE)
+  expect_false(grepl("secret-folder", seen$spec_payload$notice, fixed = TRUE))
 })
 
 test_that("sideview() embeds the findings and the code", {

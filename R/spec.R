@@ -127,10 +127,32 @@ sv_as_spec <- function(x, expr, layout = "auto", map = NULL, match = NULL, ...) 
   ), class = "sideview_spec")
 }
 
+# A notice for the browser names the spec file only: every spelling of its path
+# (as given, expanded, normalised with either slash) becomes its basename.
+sv_spec_scrub <- function(msg, path) {
+  if (is.null(msg) || is.null(path) || !is.character(path) || length(path) != 1L ||
+      is.na(path) || !nzchar(path)) {
+    return(msg)
+  }
+  forms <- unique(c(
+    path, path.expand(path),
+    normalizePath(path, winslash = "/", mustWork = FALSE),
+    normalizePath(path, winslash = "\\", mustWork = FALSE),
+    chartr("\\", "/", path), chartr("/", "\\", path)
+  ))
+  forms <- forms[nzchar(forms) & forms != basename(path)]
+  forms <- forms[order(-nchar(forms))]
+  for (f in forms) msg <- gsub(f, basename(path), msg, fixed = TRUE)
+  msg
+}
+
 # Never throws: a read problem becomes a notice and no spec; reader warnings
-# become a notice while the spec is kept.
+# become a notice while the spec is kept. `notice` is for the browser (the spec
+# file by its basename, see sv_spec_scrub()); `notice_full` is the same text
+# with the full path, for an R warning().
 sv_spec_resolve <- function(spec, expr) {
-  if (is.null(spec)) return(list(spec = NULL, notice = NULL))
+  if (is.null(spec)) return(list(spec = NULL, notice = NULL, notice_full = NULL))
+  path <- if (inherits(spec, "sideview_spec")) spec$source$path else if (is.character(spec)) spec
   warns <- character()
   out <- tryCatch(
     withCallingHandlers(
@@ -142,10 +164,13 @@ sv_spec_resolve <- function(spec, expr) {
     ),
     error = function(e) e
   )
-  if (inherits(out, "error")) {
-    return(list(spec = NULL, notice = paste(c(conditionMessage(out), warns), collapse = "; ")))
+  full <- if (inherits(out, "error")) {
+    paste(c(conditionMessage(out), warns), collapse = "; ")
+  } else if (length(warns)) {
+    paste(unique(warns), collapse = "; ")
   }
-  list(spec = out, notice = if (length(warns)) paste(unique(warns), collapse = "; ") else NULL)
+  list(spec = if (!inherits(out, "error")) out, notice = sv_spec_scrub(full, path),
+       notice_full = full)
 }
 
 # ---- matching cards to spec datasets -------------------------------------
@@ -212,8 +237,15 @@ sv_spec_ct_eval <- function(values, counts, codes, na_ok, empty_ok) {
   n_bad_rows <- as.integer(sum(counts[!ok]))
   chr <- unique(as.character(bad))
   chr <- chr[order(chr, method = "radix", na.last = TRUE)]
+  n_bad_values <- length(chr)
   chr <- substr(utils::head(chr, 20L), 1L, 100L)
-  list(bad_values = chr, n_bad_rows = n_bad_rows)
+  list(bad_values = chr, n_bad_values = n_bad_values, n_bad_rows = n_bad_rows)
+}
+
+# One `ct` entry of a check result, shared by sv_spec_check() and sv_lazy_spec_check().
+sv_spec_ct_entry <- function(p, r) {
+  list(variable = p$variable, codelist = p$codelist, bad_values = r$bad_values,
+       n_bad_values = r$n_bad_values, n_bad_rows = r$n_bad_rows)
 }
 
 # The CT plan for a dataset, shared by the in-memory and lazy checks: one entry
@@ -271,7 +303,9 @@ sv_spec_new_result <- function(dataset, missing, extra, ct, not_checked, keys) {
 #' @param spec A [sv_spec()], a `metacore` object or a path to a spec file.
 #' @param dataset The name of a dataset in the spec.
 #' @return A list: `dataset`, `missing`, `extra`, `ct` (one entry per column
-#'   with bad values: `variable`, `codelist`, `bad_values`, `n_bad_rows`),
+#'   with bad values: `variable`, `codelist`, `bad_values` (the first 20
+#'   distinct ones, sorted, each cut to 100 characters), `n_bad_values` (how many
+#'   distinct bad values there are) and `n_bad_rows`),
 #'   `not_checked`, `keys` (`NULL` when the spec has none, else `variables`,
 #'   `missing`, `n_dup_rows`) and `n_issues`.
 #' @examplesIf requireNamespace("metacore", quietly = TRUE) && requireNamespace("metatools", quietly = TRUE)
@@ -302,10 +336,7 @@ sv_spec_check <- function(data, spec, dataset) {
     values <- unique(col)
     counts <- tabulate(match(col, values), nbins = length(values))
     r <- sv_spec_ct_eval(values, counts, p$codes, p$na_ok, p$empty_ok)
-    if (r$n_bad_rows > 0L) {
-      ct[[length(ct) + 1L]] <- list(variable = v, codelist = p$codelist,
-                                    bad_values = r$bad_values, n_bad_rows = r$n_bad_rows)
-    }
+    if (r$n_bad_rows > 0L) ct[[length(ct) + 1L]] <- sv_spec_ct_entry(p, r)
   }
   not_checked <- cols[cols %in% planned$not_checked]
 
@@ -338,9 +369,6 @@ sv_spec_findings <- function(cards, spec, con_env = NULL) {
     card <- by_id[[id]]
     out[[id]] <- tryCatch({
       if (isTRUE(card$is_lazy)) {
-        if (!exists("sv_lazy_spec_check", mode = "function")) {
-          stop("Lazy spec check is not available.", call. = FALSE)
-        }
         if (is.null(con_env)) sv_lazy_spec_check(card$source, spec, ds)
         else sv_lazy_spec_check(card$source, spec, ds, con_env = con_env)
       } else {

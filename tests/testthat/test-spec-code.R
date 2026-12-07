@@ -202,6 +202,38 @@ test_that("fails-on-this-cut marks sit above the failing calls only", {
   expect_identical(ln[i - 1L], "# fails on this cut: keys missing: USUBJID")
 })
 
+test_that("the fails-on-this-cut count is every distinct bad value, past the cap of 20", {
+  s <- suppressWarnings(sv_spec(metacore::metacore_example("p21_mock.xlsx")))
+  dm <- sv_spec_table(s$metacore, "DM", 30L)
+  dm$SEX <- sprintf("bad%02d", seq_len(nrow(dm)))
+  ln <- code_lines(sv_spec_code(list(code_card("dm", dm)), s))
+  i <- grep('spec_check("dm: codelists"', ln, fixed = TRUE)
+  expect_identical(ln[i - 1L], "# fails on this cut: SEX: 30 value(s) not allowed")
+})
+
+test_that("script names never overwrite a card's object or the script's own names", {
+  s <- suppressWarnings(sv_spec(metacore::metacore_example("p21_mock.xlsx"),
+                                match = c(dm_spec = "DM")))
+  clean <- sv_spec_dm(s$metacore)
+  bad <- clean
+  bad$SEX[2] <- "Mlae"
+  cards <- list(code_card("dm", clean), code_card("dm_spec", bad))
+  code <- sv_spec_code(cards, s)
+  expect_silent(parse(text = code))
+  ln <- code_lines(code)
+  lhs <- sub(" <- .*", "", grep("^[A-Za-z_.][A-Za-z0-9_.]* <- ", ln, value = TRUE))
+  expect_false(any(c("dm", "dm_spec") %in% lhs))
+  expect_match(code, "metatools::check_variables(dm, dm_1_spec)", fixed = TRUE)
+  expect_match(code, "metatools::check_variables(dm_spec, dm_spec_spec)", fixed = TRUE)
+  msg <- run_script(code, list(dm = clean, dm_spec = bad))
+  expect_match(msg, "^1 spec check[(]s[)] failed")
+  expect_match(msg, "dm_spec: codelists", fixed = TRUE)
+  expect_identical(sv_spec_code_var("dm", character(), "dm_spec"), "dm_1")
+  expect_identical(sv_spec_code_var("dm", "dm", character()), "dm_1")
+  expect_identical(sv_spec_code_var("dm", character(), c("dm_data", "dm_1_spec")), "dm_2")
+  expect_identical(sv_spec_code_var("spec", character(), c("spec", "problems")), "spec")
+})
+
 test_that("unmatched and errored cards get a comment and no check", {
   s <- suppressWarnings(sv_spec(metacore::metacore_example("p21_mock.xlsx")))
   cards <- list(code_card("dm", sv_spec_dm(s$metacore)), code_card("other", data.frame(x = 1)))

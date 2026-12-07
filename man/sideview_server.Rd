@@ -13,8 +13,7 @@ sideview_server(
   gadget = FALSE,
   run_env = parent.frame(),
   cdisc = "auto",
-  state = NULL,
-  spec = NULL
+  state = NULL
 )
 }
 \arguments{
@@ -47,10 +46,6 @@ codebook export. The badges on the canvas come from the cards given to
 
 \item{state}{Optional workspace state (a \code{sideview_state} list, as \code{\link[=sideview]{sideview()}} passes it). The gadget uses it
 to build, on whole tables, the derived cards that read lazy inputs; \code{sideview()} embeds the state itself.}
-
-\item{spec}{Optional spec for the spec check (see \code{\link[=sideview]{sideview()}}): a path, a \code{metacore} object or an
-\code{\link[=sv_spec]{sv_spec()}}. The server keeps it; \code{\link[=sideview]{sideview()}} embeds the findings in the page itself. A spec that
-can't be read gives a warning and no spec.}
 }
 \value{
 A Shiny server function \verb{function(input, output, session)}.

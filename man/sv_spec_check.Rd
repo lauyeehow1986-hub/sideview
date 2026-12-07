@@ -15,7 +15,9 @@ sv_spec_check(data, spec, dataset)
 }
 \value{
 A list: \code{dataset}, \code{missing}, \code{extra}, \code{ct} (one entry per column
-with bad values: \code{variable}, \code{codelist}, \code{bad_values}, \code{n_bad_rows}),
+with bad values: \code{variable}, \code{codelist}, \code{bad_values} (the first 20
+distinct ones, sorted, each cut to 100 characters), \code{n_bad_values} (how many
+distinct bad values there are) and \code{n_bad_rows}),
 \code{not_checked}, \code{keys} (\code{NULL} when the spec has none, else \code{variables},
 \code{missing}, \code{n_dup_rows}) and \code{n_issues}.
 }

@@ -272,8 +272,7 @@ sideview <- function(...,
   ui <- sideview_ui(card_list, title = title, gadget = TRUE,
                     theme = sv_resolve_theme(theme, rstudio = TRUE), state = state, view = view,
                     access = access, code_style = code_style, spec_payload = spec_payload)
-  server <- sideview_server(card_list, gadget = TRUE, run_env = env, cdisc = cdisc, state = state,
-                            spec = spec_res$spec)
+  server <- sideview_server(card_list, gadget = TRUE, run_env = env, cdisc = cdisc, state = state)
   app <- shiny::shinyApp(ui = ui, server = server)
   
   # Attach cards metadata

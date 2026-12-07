@@ -8296,9 +8296,14 @@ function sendToShiny(name, value) {
   // per card and, when R wrote it (payload.code: the gadget, or the widget's spec_code = TRUE), the
   // check script. Every spec- and table-derived text is escaped.
 
-  /** The view has something to say: a spec, or the gadget (which can load one). */
+  /** The view has something to say: a spec, or the RStudio gadget (which can load one). */
   SideviewEngine.prototype.specToggleShown = function () {
-    return !!this.spec || this.isGadget();
+    return !!this.spec || this.specCanLoad();
+  };
+
+  /** Load spec... is there: the gadget with R's file dialog (not a module, not a plain sideview_server() app). */
+  SideviewEngine.prototype.specCanLoad = function () {
+    return this.isGadget() && this.container.getAttribute('data-sv-file-dialog') === 'r';
   };
 
   /** Open or close the drawer's Spec check view (open: true/false forces it). */
@@ -8312,10 +8317,9 @@ function sendToShiny(name, value) {
     this.renderSpecCheck();
   };
 
-  // The lines of one checked card: [text, isIssue] pairs.
+  // The lines of one checked card: [text, isIssue] pairs; "No issues" only when there is nothing else to say.
   function specFindingLines(f) {
     var out = [];
-    if (!(Number(f.n_issues) > 0)) out.push(['No issues', false]);
     var miss = asArray(f.missing), extra = asArray(f.extra);
     if (miss.length) out.push(['Missing: ' + miss.join(', '), true]);
     if (extra.length) out.push(['Extra: ' + extra.join(', '), true]);
@@ -8327,23 +8331,26 @@ function sendToShiny(name, value) {
     } else if (Number(k.n_dup_rows) > 0) {
       out.push([Number(k.n_dup_rows) + ' rows share a key (' + asArray(k.variables).join(', ') + ')', true]);
     }
-    asArray(f.ct).forEach(function (ct) { if (ct) out.push([specCtText(ct), true]); });
+    asArray(f.ct).forEach(function (ct) {
+      if (ct) out.push([String(ct.variable) + ' (codelist ' + String(ct.codelist) + '): ' + specCtBody(ct), true]);
+    });
     asArray(f.not_checked).forEach(function (v) { out.push(['Not checked: ' + String(v) + ' (several codelists)', false]); });
+    if (!out.length && !(Number(f.n_issues) > 0)) out.push(['No issues', false]);
     return out;
   }
 
   /** The view as escaped HTML: the spec label (or why there is none), one section per checked card, the script. */
   SideviewEngine.prototype.specCheckHtml = function () {
     var spec = this.spec, self = this;
-    var gadget = this.isGadget();
+    var canLoad = this.specCanLoad();
     var h = '<div class="sv-spec-check"><div class="sv-spec-check-top">';
     if (spec) {
       h += '<p class="sv-spec-check-label" tabindex="-1">' + escapeHtml('Spec: ' + (spec.label || 'spec')) + '</p>';
     } else {
       h += '<p class="sv-spec-empty" tabindex="-1">' +
-        escapeHtml(gadget ? 'No spec. Pass spec = to sideview() or use Load spec...' : 'No spec.') + '</p>';
+        escapeHtml(canLoad ? 'No spec. Pass spec = to sideview() or use Load spec...' : 'No spec.') + '</p>';
     }
-    if (gadget && this.container.getAttribute('data-sv-file-dialog') === 'r') {
+    if (canLoad) {
       h += '<button type="button" class="sideview-btn sv-spec-load" data-action="load-spec">Load spec...</button>';
     }
     h += '</div>';
@@ -8497,12 +8504,23 @@ function sendToShiny(name, value) {
     group.insertBefore(b, after.nextSibling);
   };
 
-  // The line of one codelist result of a finding (the inspector's Spec block and the Spec check view).
-  function specCtText(ct) {
-    var vals = asArray(ct.bad_values).map(function (v) { return '"' + String(v) + '"'; });
+  // What one codelist result says: the true count of distinct bad values (R lists the first 20),
+  // the listed ones (a missing value is NA, not quoted) and the rows. Shared by the inspector's
+  // Spec block and the Spec check view.
+  function specCtBody(ct) {
+    var vals = asArray(ct.bad_values).map(function (v) {
+      return v === null || v === undefined ? 'NA' : '"' + String(v) + '"';
+    });
+    var n = Number(ct.n_bad_values);
+    if (!isFinite(n) || n < vals.length) n = vals.length;
     var rows = Number(ct.n_bad_rows) || 0;
-    return 'Codelist ' + String(ct.codelist) + ': ' + nWord(vals.length, 'value', 'values') +
-      ' not allowed: ' + vals.join(', ') + ' (' + nWord(rows, 'row', 'rows') + ')';
+    return nWord(n, 'value', 'values') + ' not allowed: ' + vals.join(', ') + (n > vals.length ? ', ...' : '') +
+      ' (' + nWord(rows, 'row', 'rows') + ')';
+  }
+
+  // The inspector's line of one codelist result (the column is the one inspected).
+  function specCtText(ct) {
+    return 'Codelist ' + String(ct.codelist) + ': ' + specCtBody(ct);
   }
 
   // The Spec line of one column of a finding, or null for a column the check leaves out (ignored).

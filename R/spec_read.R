@@ -63,7 +63,7 @@ sv_spec_read_sheet <- function(path, sheet, cols) {
   cols <- unlist(cols[!vapply(cols, is.null, logical(1))], use.names = TRUE)
   if (grepl("\\.csv$", path, ignore.case = TRUE)) {
     df <- utils::read.csv(path, colClasses = "character", check.names = FALSE,
-                          stringsAsFactors = FALSE)
+                          stringsAsFactors = FALSE, fileEncoding = "UTF-8-BOM")
   } else {
     df <- as.data.frame(readxl::read_excel(path, sheet = sheet, col_types = "text"),
                         stringsAsFactors = FALSE)

@@ -1475,6 +1475,74 @@ test_that("module: a spec is set before ready and the notice is sent once", {
     up <- msgs(session, "sideview_spec_update")
     expect_length(up, 2L)
     expect_null(up[[2]]$message$notice)
+    # a new spec is new to the canvas: the same notice text is shown again
+    expect_no_warning(sv_set_spec(px, s))
+    up <- msgs(session, "sideview_spec_update")
+    expect_length(up, 3L)
+    expect_identical(up[[3]]$message$notice, "match names no card: nope")
+  })
+})
+
+test_that("module: a spec read error names the file, not its folder, and has a text", {
+  skip_if_not_installed("metacore")
+  skip_if_not_installed("metatools")
+  fx <- spec_module_fixture()
+  dir <- withr::local_tempdir()
+  missing_path <- file.path(dir, "secret-folder", "no-such.xlsx")
+  shiny::testServer(sideviewServer, args = list(id = "cv", cards = list(dm = fx$dm), spec = fx$spec), {
+    px <- session$getReturned()
+    session$setInputs(sideview_ready = list(nonce = 1))
+    sv_set_spec(px, missing_path)
+    last <- session$userData$custom_messages[[length(session$userData$custom_messages)]]
+    expect_identical(last$type, "sideview_toast")
+    expect_match(last$message$text, "^Can't read this spec: ")
+    expect_match(last$message$text, "no-such.xlsx", fixed = TRUE)
+    expect_false(grepl("secret-folder", last$message$text, fixed = TRUE))
+    expect_false(grepl(basename(dir), last$message$text, fixed = TRUE))
+  })
+  # the R warning keeps the full path
+  expect_warning(
+    shiny::testServer(sideviewServer, args = list(id = "cv", cards = list(dm = fx$dm), spec = missing_path), {
+      session$setInputs(sideview_ready = list(nonce = 1))
+      up <- msgs(session, "sideview_spec_update")
+      expect_false(grepl("secret-folder", up[[1]]$message$notice, fixed = TRUE))
+    }),
+    "secret-folder", fixed = TRUE)
+})
+
+test_that("module: a reactive cards that changes nothing does not re-check the spec", {
+  skip_if_not_installed("metacore")
+  skip_if_not_installed("metatools")
+  fx <- spec_module_fixture()
+  tick <- shiny::reactiveVal(0)
+  data <- shiny::reactiveVal(fx$dm)
+  cards <- shiny::reactive({
+    tick()
+    list(dm = data())
+  })
+  ctr <- new.env()
+  ctr$n <- 0L
+  real <- sv_spec_findings
+  testthat::local_mocked_bindings(sv_spec_findings = function(...) {
+    ctr$n <- ctr$n + 1L
+    real(...)
+  })
+  shiny::testServer(sideviewServer, args = list(id = "cv", cards = cards, spec = fx$spec), {
+    session$setInputs(sideview_ready = list(nonce = 1))
+    session$flushReact()
+    n <- length(msgs(session, "sideview_spec_update"))
+    expect_gte(n, 1L)
+    ctr$n <- 0L
+    tick(1)
+    session$flushReact()
+    expect_length(msgs(session, "sideview_spec_update"), n)
+    expect_identical(ctr$n, 0L)
+    d2 <- fx$dm
+    d2$SEX[1] <- "Z"
+    data(d2)
+    session$flushReact()
+    expect_length(msgs(session, "sideview_spec_update"), n + 1L)
+    expect_gte(ctr$n, 1L)
   })
 })
 

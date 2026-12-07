@@ -53,6 +53,16 @@ test_that("a csv template gives the same ds_vars", {
   expect_equal(b$ds_vars, a$ds_vars)
 })
 
+test_that("a csv template saved with a UTF-8 BOM (as Excel does) reads the same", {
+  files <- sv_spec_template(withr::local_tempdir())
+  bom <- file.path(dirname(files[["csv"]]), "bom.csv")
+  raw <- readBin(files[["csv"]], "raw", file.size(files[["csv"]]))
+  writeBin(c(as.raw(c(0xEF, 0xBB, 0xBF)), raw), bom)
+  a <- sv_read_spec_map(files[["csv"]], spec_test_map(codelists = FALSE))
+  b <- sv_read_spec_map(bom, spec_test_map(codelists = FALSE))
+  expect_equal(b$ds_vars, a$ds_vars)
+})
+
 test_that("names and codes are trimmed", {
   d <- withr::local_tempdir()
   vars <- data.frame(Domain = " ADSL ", `Var Name` = c(" SEX ", "AGE"), CT = c("SEX", NA),

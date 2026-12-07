@@ -139,6 +139,11 @@ test_that("the spec badge, the inspector block and the issue texts show in the w
     "Spec | Codelist SEX: 2 values not allowed: \"<b>x</b>\", \"<img src=x onerror=window.__x=1>\" (3 rows)")
   expect_identical(sv_js(b, "document.querySelectorAll('[data-pane=inspect] .sv-spec-block b, [data-pane=inspect] .sv-spec-block img').length"), 0L)
   expect_true(sv_js(b, "window.__x === undefined"))
+  # the true count of distinct bad values (R lists 20 at most), and a missing value is NA
+  sv_js(b, paste0("(() => { const e = ", sv_spec_eng, "; const p = JSON.parse(JSON.stringify({ spec: e.spec, cards: e.specCards }));
+    p.cards[", jsonlite::toJSON(dm_id, auto_unbox = TRUE), "].ct = [{ variable: 'SEX', codelist: 'SEX', bad_values: [null, 'Z'], n_bad_values: 25, n_bad_rows: 30 }];
+    e.setSpec(p); return true; })()"))
+  expect_identical(sv_spec_block(b), "Spec | Codelist SEX: 25 values not allowed: NA, \"Z\", ... (30 rows)")
   toasts <- sv_js(b, "[...document.querySelectorAll('.sideview-toast')].map(t => t.getAttribute('data-toast-type') + ': ' + t.textContent)")
   expect_length(toasts, 1)
   expect_match(toasts[[1]], "^warning: .*match names no card: nope")
@@ -301,8 +306,9 @@ test_that("the Spec check view opens on a card's section from its badge (widget,
   dm_lines <- unlist(v$sections[[1]]$lines)
   expect_true(paste0("Missing: ", m$drop) %in% dm_lines)
   expect_true("Extra: EXTRA" %in% dm_lines)
-  expect_true("Codelist SEX: 1 value not allowed: \"Mlae\" (1 row)" %in% dm_lines)
-  expect_identical(unlist(v$sections[[2]]$lines)[1], "No issues")
+  expect_true("SEX (codelist SEX): 1 value not allowed: \"Mlae\" (1 row)" %in% dm_lines)
+  expect_false("No issues" %in% dm_lines)
+  expect_identical(unlist(v$sections[[2]]$lines), "No issues")
   expect_identical(v$unmatched, "No dataset in the spec: xx, yy")
   expect_null(v$code)
   expect_false("Load spec..." %in% unlist(v$buttons))
@@ -377,7 +383,7 @@ test_that("the gadget's Spec check view has Copy, Insert Script and Load spec...
   v <- sv_spec_view(b)
   expect_match(v$code, "^# Spec check:")
   expect_identical(sort(unlist(v$buttons)), sort(c("Load spec...", "Copy", "Insert Script")))
-  expect_true("Codelist SEX: 1 value not allowed: \"Mlae\" (1 row)" %in% unlist(v$sections[[1]]$lines))
+  expect_true("SEX (codelist SEX): 1 value not allowed: \"Mlae\" (1 row)" %in% unlist(v$sections[[1]]$lines))
   sv_js(b, paste0("(() => { const e = ", sv_spec_eng, "; window._svSent = []; const o = e.send;
     e.send = function (n, v) { window._svSent.push([n, v]); return (n === 'inject_script' || n === 'spec_load_request') ? true : o.apply(this, arguments); }; return true; })()"))
   sv_stk_click(b, ".sv-spec-panel [data-action=\"insert-spec\"]")
@@ -389,5 +395,14 @@ test_that("the gadget's Spec check view has Copy, Insert Script and Load spec...
   sv_js(b, paste0(sv_spec_eng, ".setSpec({ spec: null, cards: {} }); true"))
   expect_true(sv_wait_js(b, "(() => { const s = document.querySelector('.sv-spec-panel .sv-spec-empty'); return !!s && s.textContent === 'No spec. Pass spec = to sideview() or use Load spec...'; })()"))
   expect_null(sv_spec_view(b)$code)
+  # without R's file dialog (a plain sideview_server() app, like a module) there is no Load spec: no
+  # advice to pass spec =, and with no spec no toggle
+  sv_js(b, paste0("(() => { const c = document.querySelector('.sideview-container'); c.removeAttribute('data-sv-file-dialog'); ",
+    sv_spec_eng, ".renderSpecCheck(); return true; })()"))
+  expect_true(sv_wait_js(b, "document.querySelector('[data-action=\"show-spec-check\"]').hidden"))
+  html <- sv_js(b, paste0(sv_spec_eng, ".specCheckHtml()"))
+  expect_match(html, ">No spec.</p>", fixed = TRUE)
+  expect_false(grepl("Pass spec", html, fixed = TRUE))
+  expect_false(grepl("load-spec", html, fixed = TRUE))
   expect_length(attr(b, "sv_errors")(), 0)
 })

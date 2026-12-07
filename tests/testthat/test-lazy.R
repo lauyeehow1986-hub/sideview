@@ -3296,11 +3296,18 @@ test_that("sv_lazy_spec_check matches sv_spec_check on duckdb and arrow", {
     dup_key_na = { x <- rbind(dm, dm); x[[key[2]]][1:2] <- NA; x },
     dropped_key = dm[setdiff(names(dm), key[1])],
     extra_col = cbind(dm, ZZ = 1),
-    no_rows = dm[0, ]
+    no_rows = dm[0, ],
+    many_bad = { x <- dm[rep(seq_len(nrow(dm)), 8), ]; x$USUBJID <- paste0("S-", seq_len(nrow(x)))
+                 x$SEX <- sprintf("bad%02d", seq_len(nrow(x))); x }
   )
   for (nm in names(cases)) {
     d <- cases[[nm]]
     want <- sv_spec_check(d, s, "DM")
+    if (nm == "many_bad") {
+      e_sex <- Filter(function(e) e$variable == "SEX", want$ct)[[1]]
+      expect_length(e_sex$bad_values, 20L)
+      expect_identical(e_sex$n_bad_values, nrow(d))
+    }
     con <- DBI::dbConnect(duckdb::duckdb())
     DBI::dbWriteTable(con, "v", d)
     expect_equal(sv_lazy_spec_check(dplyr::tbl(con, "v"), s, "DM"), want,

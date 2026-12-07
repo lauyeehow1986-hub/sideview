@@ -105,7 +105,7 @@ sv_spec_code_card <- function(card, ds, f, x, has_ignore) {
   omit <- as.character(f$not_checked)
   short <- if (length(f$ct)) {
     paste(vapply(f$ct, function(e) {
-      paste0(e$variable, ": ", length(e$bad_values), " value(s) not allowed")
+      paste0(e$variable, ": ", e$n_bad_values %||% length(e$bad_values), " value(s) not allowed")
     }, character(1)), collapse = "; ")
   }
   omit_arg <- if (length(omit)) {
@@ -134,6 +134,19 @@ sv_spec_code_card <- function(card, ds, f, x, has_ignore) {
   out
 }
 
+# A variable stem for one card: `base`, else `base_1`, `base_2`, ..., the first that
+# is not taken and whose `_spec` / `_data` forms are not reserved names.
+sv_spec_code_var <- function(base, used, reserved) {
+  taken <- function(x) x %in% used || any(paste0(x, c("_spec", "_data")) %in% reserved)
+  x <- base
+  i <- 0L
+  while (taken(x)) {
+    i <- i + 1L
+    x <- paste0(base, "_", i)
+  }
+  x
+}
+
 # The spec check script for the cards: "" when there is no spec.
 sv_spec_code <- function(cards, spec, findings = sv_spec_findings(cards, spec)) {
   if (is.null(spec)) return("")
@@ -155,6 +168,14 @@ sv_spec_code <- function(cards, spec, findings = sv_spec_findings(cards, spec)) 
 
   m <- suppressWarnings(sv_spec_match(cards, spec))
   by_id <- stats::setNames(cards, vapply(cards, function(c) as.character(c$id), character(1)))
+  # the script assigns `<x>_spec` and `<x>_data`: neither may be a card's object or a
+  # name the script uses itself
+  refs <- unlist(lapply(cards, function(c) as.character(c$code_ref %||% c$name)))
+  # every name in a code_ref expression (e.g. `con` in dplyr::tbl(con, "dm"))
+  refs <- unique(c(refs, unlist(lapply(refs, function(r) {
+    tryCatch(all.names(str2lang(r)), error = function(e) character())
+  }))))
+  reserved <- c("spec", "map", "ignore", "problems", "spec_check", sv_spec_script_fns(), refs)
   used <- character()
   for (id in names(m)) {
     card <- by_id[[id]]
@@ -171,8 +192,7 @@ sv_spec_code <- function(cards, spec, findings = sv_spec_findings(cards, spec)) 
       out <- c(out, paste0("# ", name, ": not checked (", msg, ")"))
       next
     }
-    x <- make.unique(c(used, tolower(make.names(card$name))), sep = "_")
-    x <- x[length(x)]
+    x <- sv_spec_code_var(tolower(make.names(card$name)), used, reserved)
     used <- c(used, x)
     out <- c(out, sv_spec_code_card(card, ds, f, x, has_ignore))
   }

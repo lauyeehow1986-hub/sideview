@@ -99,7 +99,7 @@ sideviewServer <- function(id, cards = list(), state = NULL, llm_fn = NULL, cdis
   spec_given <- !is.null(spec)
   spec_label <- if (spec_given) sv_spec_given_label(spec)
   spec_res <- sv_spec_resolve(spec, substitute(spec))
-  if (!is.null(spec_res$notice) && is.null(spec_res$spec)) warning(spec_res$notice, call. = FALSE)
+  if (!is.null(spec_res$notice) && is.null(spec_res$spec)) warning(spec_res$notice_full, call. = FALSE)
   shiny::moduleServer(id, function(input, output, session) {
     initial <- if (is.function(cards)) sv_initial_cards(cards, id) else sv_module_cards(cards)
     llm <- llm_fn %||% function(...) stop("No llm_fn was given to sideviewServer().", call. = FALSE)
@@ -113,7 +113,7 @@ sideviewServer <- function(id, cards = list(), state = NULL, llm_fn = NULL, cdis
       sv_cdisc_finalize(initial, cdisc)
     }
     impl <- sideview_server_impl(input, output, session, initial, llm, NULL, NULL, module = TRUE,
-                                cdisc = cdisc, spec = spec_res$spec)
+                                cdisc = cdisc)
     ctl <- impl$ctl
     ctl$forget <- impl$forget
     ctl$cdisc <- cdisc
@@ -322,13 +322,16 @@ sv_set_spec <- function(proxy, spec) {
   } else {
     res <- sv_spec_resolve(spec, substitute(spec))
     if (is.null(res$spec)) {
-      ctl$emit("sideview_toast", list(text = paste0("Can't read this spec: ", res$notice), type = "error"))
+      ctl$emit("sideview_toast", list(text = paste0("Can't read this spec: ", res$notice %||% ""),
+                                      type = "error"))
       return(invisible(proxy))
     }
     ctl$spec <- res$spec
     ctl$spec_notice <- res$notice
     ctl$spec_label <- sv_spec_given_label(spec)
   }
+  # a new spec (or none): its notices are new to the canvas, even if the text is the same
+  ctl$spec_notices_sent <- character()
   ctl$spec_on <- TRUE
   sv_module_spec_emit(ctl)
   invisible(proxy)
@@ -569,23 +572,33 @@ sv_sync_cards <- function(proxy, new_cards, keep = character()) {
   store <- proxy$ctl$store
   new_names <- vapply(new_cards, function(cd) cd$name, "")
   # the keys are compared once, when the whole canvas has followed `cards`
+  changed <- FALSE
   sv_follow_dm_keys(proxy$ctl, {
     for (card in new_cards) {
       if (!store$has(card$name)) next
       old <- store$get(card$name)
       card$id <- old$id
-      if (!identical(sv_without_cdisc(card), sv_without_cdisc(old))) sv_proxy_replace(proxy, card)
+      if (!identical(sv_without_cdisc(card), sv_without_cdisc(old))) {
+        sv_proxy_replace(proxy, card)
+        changed <- TRUE
+      }
     }
     for (card in new_cards) {
-      if (!store$has(card$name)) sv_proxy_add(proxy, card)
+      if (!store$has(card$name)) {
+        sv_proxy_add(proxy, card)
+        changed <- TRUE
+      }
     }
     for (nm in setdiff(store$names(), c(new_names, keep))) {
       # a derived card follows its inputs (removed with them), so `cards` does not name it
-      if (store$has(nm) && is.null(store$get(nm)$derived)) sv_proxy_remove(proxy, nm)
+      if (store$has(nm) && is.null(store$get(nm)$derived)) {
+        sv_proxy_remove(proxy, nm)
+        changed <- TRUE
+      }
     }
   })
-  # once, when the whole canvas has followed `cards`
-  sv_module_spec_emit(proxy$ctl)
+  # once, when the whole canvas has followed `cards`; a no-op sync re-checks nothing
+  if (changed) sv_module_spec_emit(proxy$ctl)
   invisible(proxy)
 }
 

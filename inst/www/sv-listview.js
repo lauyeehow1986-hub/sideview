@@ -189,7 +189,7 @@
     this.tables.forEach(function (st) { self.refreshTable(st); });
     this.engine.renderDataModel();
     this.engine.renderPointblank();
-    if (typeof this.engine.renderSpecCheck === 'function') this.engine.renderSpecCheck();
+    this.engine.renderSpecCheck();
   };
 
   ListView.prototype.buildSummary = function (body) {
