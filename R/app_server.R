@@ -25,7 +25,7 @@
 #' @noRd
 sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_fn, console_fn,
                                  gadget = FALSE, lifecycle = NULL, run_env = globalenv(),
-                                 module = FALSE, cdisc = "auto", state = NULL) {
+                                 module = FALSE, cdisc = "auto", state = NULL, spec = NULL) {
   # One mutable store is the single source of truth for the cards.
   card_store <- sv_card_store(sv_normalize_cards(cards))
   # The cards as they are now (a module changes them while it runs).
@@ -646,9 +646,35 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
     dispatch_message("sideview_codebook_saved", result)
   }, ignoreInit = FALSE)
 
+  # The spec of the spec check. It never comes from the browser: R reads it from
+  # sideview(spec =) or from the file R's dialog picks (spec_load_request).
+  spec_rv <- shiny::reactiveVal(spec)
+
   # Workspace Save/Open go through R's file dialog in the gadget only; a module's
   # browser saves and opens files itself.
   if (!isTRUE(module)) {
+  # Load spec: R's file dialog, then the findings (and the check script) go to the canvas.
+  shiny::observeEvent(input$spec_load_request, {
+    if (is.null(input$spec_load_request)) return()
+    path <- tryCatch(sv_choose_spec_path(), error = function(e) NULL)
+    if (is.null(path)) return()
+    res <- sv_spec_resolve(path, path)
+    unavailable <- !is.null(res$notice) &&
+      grepl("Spec check needs the metacore and metatools packages.", res$notice, fixed = TRUE)
+    if (is.null(res$spec) && !unavailable) {
+      send_toast("Can't read this spec. For a company template, use sv_spec(path, map = sv_spec_map(...)) in R.",
+                 "error")
+      return()
+    }
+    spec_rv(res$spec)
+    payload <- tryCatch(
+      sv_spec_payload(current_cards(), res$spec, notice = res$notice, code = TRUE,
+                      con_env = con_env, label = basename(path)),
+      error = function(e) list(spec = NULL, cards = stats::setNames(list(), character()),
+                               notice = conditionMessage(e)))
+    dispatch_message("sideview_spec_update", payload)
+  }, ignoreInit = FALSE)
+
   # Workspace Save: the canvas sends its state as JSON text; R writes the file.
   shiny::observeEvent(input$state_save, {
     evt <- input$state_save
@@ -1163,6 +1189,9 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
 #'   to the environment `sideview_server()` is called from.
 #' @param state Optional workspace state (a `sideview_state` list, as [sideview()] passes it). The gadget uses it
 #'   to build, on whole tables, the derived cards that read lazy inputs; `sideview()` embeds the state itself.
+#' @param spec Optional spec for the spec check (see [sideview()]): a path, a `metacore` object or an
+#'   [sv_spec()]. The server keeps it; [sideview()] embeds the findings in the page itself. A spec that
+#'   can't be read gives a warning and no spec.
 #'
 #' @return A Shiny server function `function(input, output, session)`.
 #' @export
@@ -1174,9 +1203,13 @@ sideview_server <- function(cards = list(),
                             gadget = FALSE,
                             run_env = parent.frame(),
                             cdisc = "auto",
-                            state = NULL) {
+                            state = NULL,
+                            spec = NULL) {
   force(run_env) # parent.frame() is lazy: resolve it while the caller is on the stack
   cdisc <- sv_cdisc_check_arg(cdisc)
+  spec_res <- sv_spec_resolve(spec, substitute(spec))
+  if (!is.null(spec_res$notice) && is.null(spec_res$spec)) warning(spec_res$notice, call. = FALSE)
+  spec <- spec_res$spec
   dots <- list(...)
   # If invoked directly as sideview_server(input, output, session, ...)
   if (length(dots) >= 2 && inherits(dots[[2]], c("ShinySession", "MockShinySession"))) {
@@ -1192,7 +1225,7 @@ sideview_server <- function(cards = list(),
   function(input, output, session) {
     sideview_server_impl(input, output, session, cards, llm_fn, insert_fn, console_fn,
                          gadget = gadget, lifecycle = lifecycle, run_env = run_env, cdisc = cdisc,
-                         state = state)
+                         state = state, spec = spec)
   }
 }
 

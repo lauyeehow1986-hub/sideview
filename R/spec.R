@@ -350,3 +350,74 @@ sv_spec_findings <- function(cards, spec, con_env = NULL) {
   }
   out
 }
+
+# ---- the payload for the browser -------------------------------------------
+
+# One finding in its wire form: every vector field becomes a list, so
+# jsonlite::toJSON(auto_unbox = TRUE) keeps one-element vectors as arrays.
+sv_spec_wire <- function(finding) {
+  if (!is.null(finding$state)) return(finding)
+  arr <- function(x) as.list(as.character(x))
+  for (f in c("missing", "extra", "not_checked")) finding[[f]] <- arr(finding[[f]])
+  finding$ct <- unname(lapply(finding$ct, function(x) {
+    x$bad_values <- as.list(x$bad_values)
+    x
+  }))
+  if (!is.null(finding$keys)) {
+    finding$keys$variables <- arr(finding$keys$variables)
+    finding$keys$missing <- arr(finding$keys$missing)
+  }
+  finding
+}
+
+# The label of a spec the user gave but that could not be read.
+sv_spec_given_label <- function(spec) {
+  if (inherits(spec, "sideview_spec")) return(spec$label)
+  if (is.character(spec) && length(spec) == 1L && !is.na(spec)) return(basename(spec))
+  "spec"
+}
+
+# The body of `sideview_spec_update` (and the gadget's embedded spec, the
+# widget's `options$spec`): list(spec = list(label, layout) | NULL,
+# cards = card id -> wire finding, code?, notice?). Match warnings are
+# collected into `notice` so a recompute does not warn again. `label` names a
+# spec that could not be used (the packages are missing).
+sv_spec_payload <- function(cards, spec, notice = NULL, code = FALSE, con_env = NULL,
+                            label = NULL) {
+  unavailable <- "Spec check needs the metacore and metatools packages."
+  if (is.null(spec)) {
+    out <- list(spec = NULL, cards = stats::setNames(list(), character()))
+    if (any(grepl(unavailable, notice, fixed = TRUE))) {
+      out$spec <- list(label = label %||% "spec", layout = NULL, unavailable = TRUE)
+    }
+    if (length(notice)) out$notice <- paste(notice, collapse = "; ")
+    return(out)
+  }
+  spec <- sv_as_spec(spec, NULL)
+  warns <- character()
+  findings <- withCallingHandlers(
+    sv_spec_findings(cards, spec, con_env = con_env),
+    warning = function(w) {
+      warns <<- c(warns, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    }
+  )
+  out <- list(spec = list(label = spec$label, layout = spec$layout),
+              cards = stats::setNames(lapply(findings, sv_spec_wire), names(findings)))
+  # a JSON object even when no card is checked
+  if (!length(out$cards)) out$cards <- stats::setNames(list(), character())
+  if (isTRUE(code)) out$code <- suppressWarnings(sv_spec_code(cards, spec, findings = findings))
+  notice <- c(notice, unique(warns))
+  if (length(notice)) out$notice <- paste(notice, collapse = "; ")
+  out
+}
+
+# Which spec file to load in the gadget: RStudio's file dialog, NULL when it was
+# cancelled or there is no dialog. The spec never comes from the browser.
+sv_choose_spec_path <- function() {
+  if (!sv_has_file_dialog()) return(NULL)
+  path <- rstudioapi::selectFile(caption = "Load spec",
+                                 filter = "Spec files (*.xlsx *.xls *.csv *.xml)")
+  if (is.null(path) || !nzchar(path)) return(NULL)
+  path
+}

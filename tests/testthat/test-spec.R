@@ -354,3 +354,164 @@ test_that("REDCap data is checked with the ignore list", {
   expect_identical(r$extra, character())
   expect_true("sex" %in% vapply(r$ct, `[[`, "", "variable"))
 })
+
+# ---- gadget and widget wiring ------------------------------------------------
+
+spec_wire_cards <- function(s, n = 4L) {
+  dm <- sv_spec_table(s$metacore, "DM", n)
+  dm$SEX[n] <- "Z"
+  dm[["AGE"]] <- NULL
+  list(
+    new_sideview_card(id = "id_dm", name = "dm", type = "grid", data = dm),
+    new_sideview_card(id = "id_xx", name = "xx", type = "grid", data = data.frame(x = 1)))
+}
+
+test_that("sv_spec_payload sends findings with arrays and code only when asked", {
+  s <- suppressWarnings(sv_spec(spec_p21()))
+  cards <- spec_wire_cards(s)
+  p <- sv_spec_payload(cards, s)
+  expect_identical(p$spec, list(label = s$label, layout = "p21"))
+  expect_identical(p$cards$id_xx$state, "no_match")
+  expect_identical(p$cards$id_dm$missing, list("AGE"))
+  expect_null(p$code)
+  expect_null(p$notice)
+  txt <- as.character(jsonlite::toJSON(p, auto_unbox = TRUE, null = "null"))
+  expect_match(txt, '"missing":["', fixed = TRUE)
+  expect_match(txt, '"bad_values":["', fixed = TRUE)
+  pc <- sv_spec_payload(cards, s, code = TRUE)
+  expect_true(is.character(pc$code) && nzchar(pc$code))
+  expect_identical(sv_spec_payload(cards, s, notice = "hello")$notice, "hello")
+})
+
+test_that("sv_spec_payload puts match warnings in the notice, not out as warnings", {
+  s <- sv_spec(suppressWarnings(sv_spec(spec_p21())), match = c(nope = "DM"))
+  expect_no_warning(p <- sv_spec_payload(spec_wire_cards(s), s, notice = "first"))
+  expect_identical(p$notice, "first; match names no card: nope")
+})
+
+test_that("sv_spec_payload says when the spec packages are missing", {
+  testthat::local_mocked_bindings(sv_spec_available = function() FALSE)
+  r <- sv_spec_resolve("my.xlsx", quote("my.xlsx"))
+  expect_identical(r$notice, "Spec check needs the metacore and metatools packages.")
+  p <- sv_spec_payload(list(), NULL, notice = r$notice, label = "my.xlsx")
+  expect_identical(p$spec, list(label = "my.xlsx", layout = NULL, unavailable = TRUE))
+  expect_length(p$cards, 0L)
+  expect_identical(sv_spec_payload(list(), NULL, notice = r$notice)$spec$label, "spec")
+})
+
+test_that("sideview_ui embeds the spec payload and escapes </", {
+  s <- suppressWarnings(sv_spec(spec_p21()))
+  cards <- spec_wire_cards(s)
+  p <- sv_spec_payload(cards, s)
+  html <- as.character(sideview_ui(cards, spec_payload = p))
+  expect_match(html, 'class="sideview-spec"', fixed = TRUE)
+  p$spec$label <- "a</script><b>"
+  html <- as.character(sideview_ui(cards, spec_payload = p))
+  expect_false(grepl("a</script><b>", html, fixed = TRUE))
+  expect_match(html, "a<\\/script><b>", fixed = TRUE)
+  expect_false(grepl("sideview-spec", as.character(sideview_ui(cards)), fixed = TRUE))
+})
+
+test_that("spec_load_request reads a spec and sends the update, or a toast", {
+  s <- suppressWarnings(sv_spec(spec_p21()))
+  cards <- spec_wire_cards(s)
+  bad <- withr::local_tempfile(fileext = ".csv")
+  utils::write.csv(data.frame(a = 1, b = 2), bad, row.names = FALSE)
+  path <- spec_p21()
+  testthat::local_mocked_bindings(sv_choose_spec_path = function() path)
+  shiny::testServer(sideview_server(cards, gadget = TRUE, spec = s), {
+    session$setInputs(spec_load_request = 1)
+    msgs <- session$userData$custom_messages
+    up <- Filter(function(m) m$type == "sideview_spec_update", msgs)
+    expect_length(up, 1L)
+    expect_true(nzchar(up[[1]]$message$code))
+    expect_identical(up[[1]]$message$cards$id_xx$state, "no_match")
+    path <<- bad
+    session$setInputs(spec_load_request = 2)
+    msgs <- session$userData$custom_messages
+    last <- msgs[[length(msgs)]]
+    expect_identical(last$type, "sideview_toast")
+    expect_identical(last$message$text,
+      "Can't read this spec. For a company template, use sv_spec(path, map = sv_spec_map(...)) in R.")
+    expect_identical(last$message$type, "error")
+    path <<- NULL
+    n <- length(session$userData$custom_messages)
+    session$setInputs(spec_load_request = 3)
+    expect_length(session$userData$custom_messages, n)
+  })
+})
+
+test_that("sideview_widget carries findings on the full data and code on request", {
+  s <- suppressWarnings(sv_spec(spec_p21()))
+  d <- sv_spec_table(s$metacore, "DM", 6000L)
+  d$SEX[5500] <- "Z"
+  w <- suppressMessages(sideview_widget(dm = d, spec = s, max_rows = 5000))
+  sp <- w$x$options$spec
+  id <- w$x$cards[[1]]$id
+  expect_identical(sp$spec$layout, "p21")
+  expect_true(any(vapply(sp$cards[[id]]$ct, function(x) "Z" %in% unlist(x$bad_values), NA)))
+  expect_null(sp$code)
+  w2 <- sideview_widget(dm = d[1:4, ], spec = s, spec_code = TRUE)
+  expect_true(nzchar(w2$x$options$spec$code))
+  expect_null(sideview_widget(dm = d[1:4, ])$x$options$spec)
+})
+
+test_that("sideview_widget warns on a spec it can't read and still builds", {
+  d <- data.frame(USUBJID = "S-1")
+  expect_warning(w <- sideview_widget(dm = d, spec = "no-such.xlsx"), "^Can't read this spec")
+  expect_s3_class(w, "sideview")
+  expect_match(w$x$options$spec$notice, "^Can't read this spec")
+  expect_null(w$x$options$spec$spec)
+})
+
+test_that("save_sideview passes spec and spec_code on", {
+  s <- suppressWarnings(sv_spec(spec_p21()))
+  out <- withr::local_tempfile(fileext = ".html")
+  seen <- NULL
+  testthat::local_mocked_bindings(sideview_widget = function(...) {
+    seen <<- list(...)
+    stop("stop here")
+  })
+  expect_error(save_sideview(data.frame(a = 1), out, spec = s, spec_code = TRUE), "stop here")
+  expect_identical(seen$spec, s)
+  expect_true(seen$spec_code)
+})
+
+test_that("sideview() builds with a spec it can't read", {
+  d <- data.frame(USUBJID = "S-1")
+  seen <- NULL
+  real_ui <- sideview_ui
+  testthat::local_mocked_bindings(sideview_ui = function(...) {
+    seen <<- list(...)
+    real_ui(...)
+  })
+  app <- sideview(dm = d, spec = "no-such.xlsx", run = FALSE)
+  expect_s3_class(app, "shiny.appobj")
+  expect_null(seen$spec_payload$spec)
+  expect_match(seen$spec_payload$notice, "^Can't read this spec")
+})
+
+test_that("sideview() embeds the findings and the code", {
+  s <- suppressWarnings(sv_spec(spec_p21()))
+  d <- sv_spec_table(s$metacore, "DM", 4L)
+  d$SEX[2] <- "Z"
+  seen <- NULL
+  real_ui <- sideview_ui
+  testthat::local_mocked_bindings(sideview_ui = function(...) {
+    seen <<- list(...)
+    real_ui(...)
+  })
+  app <- sideview(dm = d, spec = s, run = FALSE)
+  p <- seen$spec_payload
+  expect_identical(p$spec$layout, "p21")
+  expect_match(p$code, "metacore::spec_to_metacore", fixed = TRUE)
+  id <- attr(app, "cards")[[1]]$id
+  expect_identical(p$cards[[id]]$ct[[1]]$bad_values, list("Z"))
+})
+
+test_that("sideview_widget says a match warning once, as the notice", {
+  s <- sv_spec(suppressWarnings(sv_spec(spec_p21())), match = c(nope = "DM"))
+  w <- testthat::capture_warnings(x <- sideview_widget(dm = data.frame(a = 1), spec = s))
+  expect_identical(w, "match names no card: nope")
+  expect_identical(x$x$options$spec$notice, "match names no card: nope")
+})

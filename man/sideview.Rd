@@ -11,6 +11,7 @@ sideview(
   theme = "auto",
   state = NULL,
   cdisc = "auto",
+  spec = NULL,
   code_style = c("dplyr", "pharmaverse"),
   view = getOption("sideview.view", "canvas"),
   access = getOption("sideview.access", FALSE),
@@ -47,6 +48,14 @@ to tables by name.}
 SDTM, SEND or ADaM datasets; \code{FALSE} turns it off; a named character vector
 such as \code{c(my_ae = "AE")} sets a table's domain by name (other tables are
 still detected).}
+
+\item{spec}{A dataset specification to check the tables against: a path to a
+spec file (Pinnacle 21 workbook, define.xml, REDCap data dictionary), a
+\code{metacore} object or an \code{\link[=sv_spec]{sv_spec()}}. Tables are matched to spec datasets by
+\code{\link[=sv_spec]{sv_spec()}}'s \code{match}, then their CDISC domain, then their name. The checks
+run in R on the whole tables; a spec that can't be read is reported on the
+canvas and the canvas opens without it. Needs the metacore and metatools
+packages.}
 
 \item{code_style}{Style of the generated code: \code{"dplyr"} (default) or \code{"pharmaverse"},
 which writes \code{metatools::combine_supp()} for a SUPP-- merge. A workspace state, with or without a recorded style, sets the style, and one without a style loads as \code{"dplyr"}: \code{code_style} is only the starting style when no \code{state} is applied.}
