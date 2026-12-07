@@ -1362,3 +1362,141 @@ test_that("a module answers a rule check from its store, with ns", {
     expect_identical(m[[3]]$message$ns, session$ns(""))
   })
 })
+
+# ---- spec check --------------------------------------------------------------
+
+spec_module_fixture <- function() {
+  s <- suppressWarnings(sv_spec(metacore::metacore_example("p21_mock.xlsx")))
+  dm <- sv_spec_table(s$metacore, "DM")
+  dm[["AGE"]] <- NULL
+  list(spec = s, dm = dm, 
+       ae = data.frame(STUDYID = "S1", USUBJID = paste0("S-", 1:4), AESEQ = 1:4, AETERM = "x",
+                       stringsAsFactors = FALSE))
+}
+
+test_that("module: the spec findings go out after ready, with ns and no code", {
+  skip_if_not_installed("metacore")
+  skip_if_not_installed("metatools")
+  fx <- spec_module_fixture()
+  shiny::testServer(sideviewServer, args = list(id = "cv", cards = list(dm = fx$dm), spec = fx$spec), {
+    px <- session$getReturned()
+    expect_length(msgs(session, "sideview_spec_update"), 0L)
+    # the script is ready before the canvas is
+    code <- px$spec_code()
+    expect_true(nzchar(code))
+    expect_silent(parse(text = code))
+    expect_match(code, "DM", fixed = TRUE)
+    session$setInputs(sideview_ready = list(nonce = 1))
+    up <- msgs(session, "sideview_spec_update")
+    expect_length(up, 1L)
+    m <- up[[1]]$message
+    expect_identical(m$ns, session$ns(""))
+    expect_null(m$code)
+    expect_identical(m$spec$label, fx$spec$label)
+    id <- px$ctl$store$get("dm")$id
+    expect_identical(m$cards[[id]]$missing, list("AGE"))
+    # after the cards
+    types <- vapply(session$userData$custom_messages, function(x) x$type, "")
+    expect_gt(which(types == "sideview_spec_update"), max(which(types == "sideview_card_add")))
+  })
+})
+
+test_that("module: adding and removing a card sends a new spec update", {
+  skip_if_not_installed("metacore")
+  skip_if_not_installed("metatools")
+  fx <- spec_module_fixture()
+  shiny::testServer(sideviewServer, args = list(id = "cv", cards = list(dm = fx$dm), spec = fx$spec), {
+    px <- session$getReturned()
+    session$setInputs(sideview_ready = list(nonce = 1))
+    sv_add_card(px, fx$ae, "ae")
+    up <- msgs(session, "sideview_spec_update")
+    expect_length(up, 2L)
+    ae_id <- px$ctl$store$get("ae")$id
+    expect_true(ae_id %in% names(up[[2]]$message$cards))
+    expect_match(px$spec_code(), "AE", fixed = TRUE)
+    sv_remove_card(px, "ae")
+    up <- msgs(session, "sideview_spec_update")
+    expect_length(up, 3L)
+    expect_false(ae_id %in% names(up[[3]]$message$cards))
+    expect_identical(up[[3]]$message$ns, session$ns(""))
+  })
+})
+
+test_that("module: sv_set_spec() clears the spec, and a read error is a toast", {
+  skip_if_not_installed("metacore")
+  skip_if_not_installed("metatools")
+  fx <- spec_module_fixture()
+  shiny::testServer(sideviewServer, args = list(id = "cv", cards = list(dm = fx$dm), spec = fx$spec), {
+    px <- session$getReturned()
+    session$setInputs(sideview_ready = list(nonce = 1))
+    first <- msgs(session, "sideview_spec_update")[[1]]$message
+    expect_identical(withVisible(sv_set_spec(px, "no-such.xlsx"))$visible, FALSE)
+    last <- session$userData$custom_messages[[length(session$userData$custom_messages)]]
+    expect_identical(last$type, "sideview_toast")
+    expect_identical(last$message$type, "error")
+    expect_identical(last$message$ns, session$ns(""))
+    expect_length(msgs(session, "sideview_spec_update"), 1L)
+    # the old spec stays
+    expect_identical(px$ctl$spec$label, fx$spec$label)
+    expect_true(nzchar(px$spec_code()))
+    sv_add_card(px, fx$ae, "ae")
+    up <- msgs(session, "sideview_spec_update")
+    expect_identical(up[[2]]$message$cards[[names(first$cards)[1]]], first$cards[[1]])
+    sv_set_spec(px, NULL)
+    up <- msgs(session, "sideview_spec_update")
+    expect_length(up, 3L)
+    expect_null(up[[3]]$message$spec)
+    expect_length(up[[3]]$message$cards, 0L)
+    expect_identical(px$spec_code(), "")
+    sv_set_spec(px, fx$spec)
+    up <- msgs(session, "sideview_spec_update")
+    expect_length(up, 4L)
+    expect_identical(up[[4]]$message$spec$label, fx$spec$label)
+    expect_true(nzchar(px$spec_code()))
+    expect_error(sv_set_spec(list(), NULL), "proxy")
+  })
+})
+
+test_that("module: a spec is set before ready and the notice is sent once", {
+  skip_if_not_installed("metacore")
+  skip_if_not_installed("metatools")
+  fx <- spec_module_fixture()
+  s <- sv_spec(fx$spec, match = c(nope = "DM"))
+  shiny::testServer(sideviewServer, args = list(id = "cv", cards = list(dm = fx$dm)), {
+    px <- session$getReturned()
+    expect_identical(px$spec_code(), "")
+    expect_no_warning(sv_set_spec(px, s))
+    expect_true(nzchar(px$spec_code()))
+    session$setInputs(sideview_ready = list(nonce = 1))
+    up <- msgs(session, "sideview_spec_update")
+    expect_length(up, 1L)
+    expect_identical(up[[1]]$message$notice, "match names no card: nope")
+    expect_no_warning(sv_add_card(px, fx$ae, "ae"))
+    up <- msgs(session, "sideview_spec_update")
+    expect_length(up, 2L)
+    expect_null(up[[2]]$message$notice)
+  })
+})
+
+test_that("module: no spec, no spec update; the browser can't load or forge one", {
+  skip_if_not_installed("metacore")
+  skip_if_not_installed("metatools")
+  fx <- spec_module_fixture()
+  shiny::testServer(sideviewServer, args = start_module(), {
+    px <- session$getReturned()
+    session$setInputs(sideview_ready = list(nonce = 1))
+    expect_length(msgs(session, "sideview_spec_update"), 0L)
+    expect_identical(px$spec_code(), "")
+  })
+  testthat::local_mocked_bindings(sv_choose_spec_path = function() metacore::metacore_example("p21_mock.xlsx"))
+  shiny::testServer(sideviewServer, args = list(id = "cv", cards = list(dm = fx$dm), spec = fx$spec), {
+    px <- session$getReturned()
+    session$setInputs(sideview_ready = list(nonce = 1))
+    code <- px$spec_code()
+    n <- length(session$userData$custom_messages)
+    session$setInputs(spec_load_request = 1)
+    expect_length(session$userData$custom_messages, n)
+    session$setInputs(sideview_snapshot = list(code = "", pipeline = "[]", spec_code = "x"))
+    expect_identical(px$spec_code(), code)
+  })
+})

@@ -19,9 +19,9 @@
 #' @param module If `TRUE`, the canvas is a Shiny module (`sideviewServer()`): every
 #'   message carries `ns`, the code-running inputs are refused, cards are sent on
 #'   `sideview_ready`, and snapshots from the browser feed the read-back reactives.
-#' @return Invisibly `list(store, send, forget, ctl)`: the card store, the message sender,
-#'   a function that drops the caches of a card id, and (module only) the control
-#'   environment of the proxy.
+#' @return Invisibly `list(store, send, forget, ctl, derive_build, con_env)`: the card store, the
+#'   message sender, a function that drops the caches of a card id, (module only) the control
+#'   environment of the proxy, the derived-card builder and the session's lazy connection env.
 #' @noRd
 sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_fn, console_fn,
                                  gadget = FALSE, lifecycle = NULL, run_env = globalenv(),
@@ -1157,7 +1157,7 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
     }
   }
   invisible(list(store = card_store, send = dispatch_message, forget = forget, ctl = ctl,
-                 derive_build = derive_build))
+                 derive_build = derive_build, con_env = con_env))
 }
 
 #' Sideview Server Logic
@@ -1218,7 +1218,7 @@ sideview_server <- function(cards = list(),
     session <- dots[[2]]
     extra_cards <- if (length(dots) >= 3) dots[[3]] else list()
     return(sideview_server_impl(input, output, session, extra_cards, llm_fn, insert_fn, console_fn,
-                                gadget = gadget, run_env = run_env, cdisc = cdisc))
+                                gadget = gadget, run_env = run_env, cdisc = cdisc, spec = spec))
   }
 
   lifecycle <- sv_new_lifecycle()
