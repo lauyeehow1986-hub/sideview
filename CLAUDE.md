@@ -31,6 +31,8 @@ accessible canvas: inst/www/sv-access.js (`SideviewAccess`, owned by the engine 
           `sideview.js`): keyboard on cards and column headers, reading order, focus following. Switch, zoom floor
           and the `?` rows live in sideview.js; low-vision rules in sideview.css under `.sv-access`
 llm/copilot: R/llm.R, R/copilot.R              pan/zoom: inst/www/sv-panzoom.js (small in-house impl)
+spec: R/spec.R (sv_spec, sv_spec_map, sv_spec_check, matching and findings, the metacore build), R/spec_read.R
+          (readers: P21, define.xml, REDCap, mapped template), R/spec_code.R (the script); `metacore`/`metatools` in Suggests
 dm: R/dm.R (sv_dm_cards, sv_dm_mapping_rows, sv_data_source; `dm` is in Suggests)
 state: R/state.R (sv_save_state/sv_load_state) styles: inst/www/sideview.css (--sv-* tokens)
 rstudio bridge: R/rstudio.R
@@ -104,6 +106,7 @@ rstudio bridge: R/rstudio.R
   the synthetic step `{table: child, right: parent, by}`. Those join checks go through `joinDiagFor(s, {quiet: true})`:
   they fill `joinDiag` only (no `setJoinFacts`, no `setJoinCheck`, no `announceJoinDiag`; `joinDiagQuiet` marks them);
   a pipeline join that later reads one applies the facts then. Insert only where `canInsertCode()`.
+- **Spec check (0.15.0), computed in R only:** there is no JS twin. `sv_spec_check()` / `sv_spec_findings()` (R/spec.R) are the single source of the issues for the gadget, module and widget; they run the same three `metatools` checks the script runs (`check_variables`, `check_ct_data`, `check_unique_keys`), and a lazy card is checked by `sv_lazy_spec_check()` (R/lazy.R) without collecting. The spec comes from R only (argument, `sv_set_spec()` or the gadget's own file dialog), never from the browser. The script (`sv_spec_code()`, R/spec_code.R) carries the spec path and mapped column names, so it goes only to the gadget view, to `$spec_code()` in a module, and to a widget built with `spec_code = TRUE`. Reader functions the script uses are self-contained (`sv_spec_script_fns`): keep them free of internal helpers.
 - **Spec check view:** `renderSpecCheck()` (sideview.js) fills the drawer item "Spec check (metacore)" (after
   "Validation rules (pointblank)"; shown when there is a spec or in the gadget) and the list view's "Spec check" section
   from `this.spec` / `specCards` / `specCode`: one section per checked card (`<card> -> <DATASET>`), the unmatched cards
