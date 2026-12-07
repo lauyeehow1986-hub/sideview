@@ -3277,3 +3277,43 @@ test_that("lazy rule checks fail like the in-memory ones", {
                  "numeric or Date")
   }
 })
+
+test_that("sv_lazy_spec_check matches sv_spec_check on duckdb and arrow", {
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("metacore")
+  skip_if_not_installed("metatools")
+  skip_if_not_installed("readxl")
+  skip_on_cran()
+  s <- suppressWarnings(sv_spec(metacore::metacore_example("p21_mock.xlsx")))
+  dm <- sv_spec_dm(s$metacore)
+  key <- sv_spec_keys_of(s$metacore, "DM")
+  cases <- list(
+    clean = dm,
+    bad_sex = within(dm, SEX[2] <- "Z"),
+    na_empty = within(dm, { RACE[1] <- NA; RACE[2] <- ""; SEX[3] <- NA; SEX[4] <- "" }),
+    num_in_text = within(dm, { SEX <- as.numeric(seq_along(SEX)); RACE[1] <- NA }),
+    dup_key = rbind(dm, dm[1, ]),
+    dup_key_na = { x <- rbind(dm, dm); x[[key[2]]][1:2] <- NA; x },
+    dropped_key = dm[setdiff(names(dm), key[1])],
+    extra_col = cbind(dm, ZZ = 1),
+    no_rows = dm[0, ]
+  )
+  for (nm in names(cases)) {
+    d <- cases[[nm]]
+    want <- sv_spec_check(d, s, "DM")
+    con <- DBI::dbConnect(duckdb::duckdb())
+    DBI::dbWriteTable(con, "v", d)
+    expect_equal(sv_lazy_spec_check(dplyr::tbl(con, "v"), s, "DM"), want,
+                 tolerance = 1e-12, label = paste("duckdb", nm))
+    DBI::dbDisconnect(con, shutdown = TRUE)
+    if (requireNamespace("arrow", quietly = TRUE)) {
+      e <- sv_lazy_env()
+      expect_equal(sv_lazy_spec_check(arrow::arrow_table(d), s, "DM", con_env = e), want,
+                   tolerance = 1e-12, label = paste("arrow", nm))
+      expect_equal(sv_lazy_spec_check(arrow::arrow_table(d), s, "DM"), want,
+                   tolerance = 1e-12, label = paste("arrow own env", nm))
+      sv_lazy_close(e)
+    }
+  }
+  expect_error(sv_lazy_spec_check(dm, s, "NOPE"), "one dataset in the spec")
+})

@@ -2833,3 +2833,78 @@ sv_lazy_compare <- function(old, new, plan, con_env, op = NULL) {
     only_old = plan$only_old, only_new = plan$only_new,
     per_column = per_column, changed_values = sum(per_column))
 }
+
+#' The spec check on a lazy table (twin of `sv_spec_check()`)
+#'
+#' Same result as `sv_spec_check()` on the in-memory frame. The table is never
+#' collected: column names come from a 0-row collect, each coded column is
+#' summarised as its distinct values with row counts (handed to
+#' `sv_spec_ct_eval()`), and the key duplicates are counted in the database.
+#' @param tbl A duckdb tbl, or an Arrow table / dataset (only the columns the
+#'   check reads go to duckdb on the private connection of `con_env`, and are
+#'   removed again).
+#' @param spec A `sideview_spec`, a metacore object or a path.
+#' @param dataset One dataset of the spec.
+#' @param con_env An environment from `sv_lazy_env()`. When omitted, a private
+#'   connection is opened for this call and closed again.
+#' @return The list of `sv_spec_check()`.
+#' @noRd
+sv_lazy_spec_check <- function(tbl, spec, dataset, con_env = sv_lazy_env()) {
+  own_env <- missing(con_env)
+  force(con_env)
+  if (own_env) on.exit(sv_lazy_close(con_env), add = TRUE)
+  spec <- sv_as_spec(spec, NULL)
+  mc <- spec$metacore
+  if (!is.character(dataset) || length(dataset) != 1L ||
+      !(dataset %in% mc$ds_spec$dataset)) {
+    stop("`dataset` must be one dataset in the spec.", call. = FALSE)
+  }
+  if (inherits(tbl, "tbl_lazy") && !inherits(tbl, "tbl_duckdb_connection")) {
+    rlang::abort("The spec check needs a duckdb table; this table is on another database.",
+                 class = "sv_lazy_not_duckdb")
+  }
+  cols <- as.character(sv_lazy_names(tbl))
+  dv <- mc$ds_vars[mc$ds_vars$dataset == dataset, , drop = FALSE]
+  spec_vars <- unique(as.character(dv$variable[is.na(dv$supp_flag) | !dv$supp_flag]))
+  seen <- setdiff(cols, spec$ignore)
+  missing <- spec_vars[!(spec_vars %in% seen)]
+  extra <- seen[!(seen %in% spec_vars)]
+
+  planned <- sv_spec_ct_plan(mc, dataset, cols)
+  key_vars <- sv_spec_keys_of(mc, dataset)
+  kmiss <- if (is.null(key_vars)) character() else key_vars[!(key_vars %in% cols)]
+  need <- unique(c(cols[cols %in% names(planned$plan)],
+                   if (!is.null(key_vars) && !length(kmiss)) key_vars))
+  if (length(need) && !inherits(tbl, "tbl_lazy")) {
+    # an Arrow object: only these columns go to duckdb, and they are unregistered after
+    tbl <- sv_lazy_tbl(dplyr::select(tbl, dplyr::all_of(need)), con_env, levels = FALSE)
+    name <- dbplyr::remote_name(tbl)
+    on.exit(sv_lazy_detach_arrow(sv_lazy_con(con_env), name), add = TRUE, after = FALSE)
+  }
+
+  ct <- list()
+  for (v in cols) {
+    p <- planned$plan[[v]]
+    if (is.null(p)) next
+    g <- dplyr::collect(dplyr::count(tbl, !!rlang::sym(v), name = ".sv_n"))
+    r <- sv_spec_ct_eval(g[[v]], as.numeric(g[[".sv_n"]]), p$codes, p$na_ok, p$empty_ok)
+    if (r$n_bad_rows > 0L) {
+      ct[[length(ct) + 1L]] <- list(variable = v, codelist = p$codelist,
+                                    bad_values = r$bad_values, n_bad_rows = r$n_bad_rows)
+    }
+  }
+  not_checked <- cols[cols %in% planned$not_checked]
+
+  keys <- NULL
+  if (!is.null(key_vars)) {
+    n_dup <- 0L
+    if (!length(kmiss)) {
+      g <- dplyr::count(tbl, !!!rlang::syms(key_vars), name = ".sv_n")
+      g <- dplyr::filter(g, .sv_n > 1)
+      d <- dplyr::collect(dplyr::summarise(g, n = sum(.sv_n, na.rm = TRUE)))$n
+      n_dup <- as.integer(sv_lazy_num0(d))
+    }
+    keys <- list(variables = key_vars, missing = kmiss, n_dup_rows = n_dup)
+  }
+  sv_spec_new_result(dataset, missing, extra, ct, not_checked, keys)
+}

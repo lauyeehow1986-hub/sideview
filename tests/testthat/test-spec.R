@@ -323,9 +323,26 @@ test_that("sv_spec_findings returns a check, no_match or error per card", {
   f <- sv_spec_findings(cards, s)
   expect_identical(f$a$n_issues, 0L)
   expect_identical(f$b, list(state = "no_match"))
-  lazy <- new_sideview_card(id = "c", name = "dm", type = "grid", data = dm, is_lazy = TRUE, source = dm)
-  f2 <- sv_spec_findings(list(lazy), s)
-  expect_true(f2$c$state == "error" || !is.null(f2$c$n_issues))
+})
+
+test_that("sv_spec_findings checks a lazy card like an in-memory one", {
+  skip_if_not_installed("duckdb")
+  s <- suppressWarnings(sv_spec(spec_p21()))
+  dm <- sv_spec_dm(s$metacore)
+  dm$SEX[2] <- "Z"
+  con <- DBI::dbConnect(duckdb::duckdb())
+  withr::defer(DBI::dbDisconnect(con, shutdown = TRUE))
+  DBI::dbWriteTable(con, "dm", dm)
+  lazy <- new_sideview_card(id = "c", name = "dm", type = "grid", data = dm,
+                            is_lazy = TRUE, source = dplyr::tbl(con, "dm"))
+  mem <- new_sideview_card(id = "m", name = "dm", type = "grid", data = dm)
+  f <- sv_spec_findings(list(lazy), s)
+  expect_null(f$c$state)
+  expect_equal(f$c, sv_spec_findings(list(mem), s)$m, tolerance = 1e-12)
+  expect_gt(f$c$n_issues, 0L)
+  e <- sv_lazy_env()
+  withr::defer(sv_lazy_close(e))
+  expect_equal(sv_spec_findings(list(lazy), s, con_env = e)$c, f$c, tolerance = 1e-12)
 })
 
 test_that("REDCap data is checked with the ignore list", {
