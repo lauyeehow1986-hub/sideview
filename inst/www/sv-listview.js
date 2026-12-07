@@ -73,6 +73,7 @@
     this.tables = new Map();      // card id -> per-table state (section, rows page, unsubscribe)
     this._inspectBoxes = {};      // profile id -> the box waiting for the reply
     this._rulesHosts = {};        // profile id -> {host, table, column, profile}: a column's Rules block
+    this._specHosts = {};         // profile id -> {host, table, column}: a column's Spec block
     // The list sits inside the container, after the canvas, so it shares the toolbar and the drawer.
     engine.container.appendChild(this.el);
     this.render();
@@ -269,6 +270,7 @@
     this.tables.clear();
     this._inspectBoxes = {};
     this._rulesHosts = {};
+    this._specHosts = {};
   };
 
   /** One section per card, in card order; a card that came, went or was replaced is the only change. */
@@ -376,6 +378,7 @@
     st.heading.tabIndex = -1;
     section.appendChild(st.heading);
     this.tables.set(id, st);
+    this.refreshSpecBadge(st);
     if (!vt) { st.heading.textContent = headingText(eng, st); return st; }
 
     st.colSpans = [];
@@ -628,11 +631,45 @@
     if (sentences.length) this.engine.announce(sentences[0]);
     // the same Rules block as the Inspect tab, from the same engine data
     delete this._rulesHosts[sig];
+    delete this._specHosts[sig];
     if (data.error || !this.engine.fillRulesHost || target.table === undefined) return;
     var host = el('div', 'sideview-lv-rules');
     box.appendChild(host);
     this._rulesHosts[sig] = { host: host, table: target.table, column: target.column, profile: data };
     this.engine.fillRulesHost(host, target.table, target.column, data, 'list');
+    // the Spec block under it, as in the Inspect tab
+    if (typeof this.engine.specBlockHtml !== 'function') return;
+    var spec = { host: el('div', 'sideview-lv-spec'), table: target.table, column: target.column };
+    box.appendChild(spec.host);
+    this._specHosts[sig] = spec;
+    this.fillSpecHost(spec);
+  };
+
+  // The card's spec badge after the heading: the same button (text, name, action) as on the canvas.
+  ListView.prototype.refreshSpecBadge = function (st) {
+    var eng = this.engine;
+    if (typeof eng.specBadgeButton !== 'function') return;
+    var old = st.section.querySelector('.sideview-badge-spec');
+    var b = eng.specBadgeButton(String(st.id), old);
+    if (b && b !== old) st.section.insertBefore(b, st.heading.nextSibling);
+  };
+
+  ListView.prototype.fillSpecHost = function (h) {
+    var eng = this.engine;
+    // specBlockHtml escapes every table-derived text
+    h.host.innerHTML = eng.specBlockHtml(eng.specCardIdOf(h.table), h.column, 'list');
+  };
+
+  // Hook: R sent spec check results. Badges and Spec blocks are redrawn; a block no longer on the page is forgotten.
+  ListView.prototype.onSpecChanged = function () {
+    if (this._destroyed) return;
+    var self = this;
+    this.tables.forEach(function (st) { self.refreshSpecBadge(st); });
+    Object.keys(this._specHosts).forEach(function (sig) {
+      var h = self._specHosts[sig];
+      if (!h.host.isConnected) { delete self._specHosts[sig]; return; }
+      self.fillSpecHost(h);
+    });
   };
 
   // Hook: a rule was added, changed or removed, or a count arrived. A block no longer on the page is forgotten.

@@ -370,6 +370,21 @@ sv_spec_wire <- function(finding) {
   finding
 }
 
+# What the inspector needs to name a matched card's columns: the spec variables of
+# the dataset (as in sv_spec_check()) and, for each one with exactly one codelist,
+# that codelist (variable -> code_id). Both are JSON containers even when empty.
+sv_spec_columns_wire <- function(mc, dataset) {
+  dv <- mc$ds_vars[mc$ds_vars$dataset == dataset, , drop = FALSE]
+  vars <- unique(as.character(dv$variable[is.na(dv$supp_flag) | !dv$supp_flag]))
+  vs <- mc$value_spec[mc$value_spec$dataset == dataset, , drop = FALSE]
+  codelists <- stats::setNames(list(), character())
+  for (v in vars) {
+    ids <- unique(vs$code_id[vs$variable == v])
+    if (length(ids) == 1L && !is.na(ids)) codelists[[v]] <- as.character(ids)
+  }
+  list(vars = as.list(vars), codelists = codelists)
+}
+
 # The label of a spec the user gave but that could not be read.
 sv_spec_given_label <- function(spec) {
   if (inherits(spec, "sideview_spec")) return(spec$label)
@@ -379,9 +394,10 @@ sv_spec_given_label <- function(spec) {
 
 # The body of `sideview_spec_update` (and the gadget's embedded spec, the
 # widget's `options$spec`): list(spec = list(label, layout) | NULL,
-# cards = card id -> wire finding, code?, notice?). Match warnings are
-# collected into `notice` so a recompute does not warn again. `label` names a
-# spec that could not be used (the packages are missing).
+# cards = card id -> wire finding (a matched card adds `vars` and `codelists`),
+# code?, notice?). Match warnings are collected into `notice` so a recompute does
+# not warn again. `label` names a spec that could not be used (the packages are
+# missing).
 sv_spec_payload <- function(cards, spec, notice = NULL, code = FALSE, con_env = NULL,
                             label = NULL) {
   unavailable <- "Spec check needs the metacore and metatools packages."
@@ -402,8 +418,13 @@ sv_spec_payload <- function(cards, spec, notice = NULL, code = FALSE, con_env = 
       invokeRestart("muffleWarning")
     }
   )
+  wire <- lapply(findings, function(f) {
+    w <- sv_spec_wire(f)
+    if (is.null(f$state)) w <- c(w, sv_spec_columns_wire(spec$metacore, f$dataset))
+    w
+  })
   out <- list(spec = list(label = spec$label, layout = spec$layout),
-              cards = stats::setNames(lapply(findings, sv_spec_wire), names(findings)))
+              cards = stats::setNames(wire, names(findings)))
   # a JSON object even when no card is checked
   if (!length(out$cards)) out$cards <- stats::setNames(list(), character())
   if (isTRUE(code)) out$code <- suppressWarnings(sv_spec_code(cards, spec, findings = findings))

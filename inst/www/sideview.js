@@ -760,6 +760,12 @@ function sendToShiny(name, value) {
     this.ruleForm = null;
     this._rulesFocus = null;
     this._rulesWaiting = {};
+    // The spec check (E5, from R): the spec ({label, layout, unavailable?} | null), each card's finding
+    // by card id, the script (gadget, or the widget with spec_code = TRUE) and the last notice
+    this.spec = null;
+    this.specCards = {};
+    this.specCode = null;
+    this.specNotice = null;
     // SUPP-- merge checks by step key, the latest request id per key, and what each id asked for
     this.suppChecks = {};
     this.suppReq = {};
@@ -871,6 +877,9 @@ function sendToShiny(name, value) {
       var restoredOut = this.applyState(saved);
       if (restoredOut.missing.length) this.showToast(stateSummary(restoredOut), 'warning');
     }
+    // the spec check results R embedded (gadget) or passed (widget): badges, inspector, list view
+    var specPayload = initialSpec(this);
+    if (specPayload) this.setSpec(specPayload);
 
     // The Accessible canvas class, from the stored choice / R default (no announcement at start).
     if (this.container.classList) this.container.classList.toggle('sv-access', this.accessOn());
@@ -3587,6 +3596,7 @@ function sendToShiny(name, value) {
     };
     this.cards.set(cardId, cardMeta);
     this.renderCdiscBadge(cardMeta);
+    this.renderSpecBadge(cardMeta);
     this.syncLabelsRow(cardMeta);
 
     // Setup Drag and Drop
@@ -3808,6 +3818,7 @@ function sendToShiny(name, value) {
       };
       self.cards.set(cardId, cardMeta);
       self.renderCdiscBadge(cardMeta);
+      self.renderSpecBadge(cardMeta);
       self.syncLabelsRow(cardMeta);
       self.setupCardDrag(cardEl, cardMeta);
       self.setupScrollSync(cardMeta);
@@ -8058,6 +8069,11 @@ function sendToShiny(name, value) {
       host.parentNode.insertBefore(box, host.nextSibling);
       this.rulesAttached(box, keep, 'inspect');
     }
+    var specHtml = this.specBlockHtml(this.specCardIdOf(schema.name), column, 'inspect');
+    if (specHtml) {
+      var anchor = pane.querySelector('.sideview-rules') || pane.querySelector('.sideview-inspect-body');
+      anchor.insertAdjacentHTML('afterend', specHtml);
+    }
   };
 
   function fmtNum(v) {
@@ -8228,6 +8244,138 @@ function sendToShiny(name, value) {
     }
   };
 
+  // ---- spec check (E5) -----------------------------------------------------------
+  // R checks every card against the spec and sends the findings (sv_spec_payload()); the browser only
+  // shows them: a badge per card, the Spec block of the inspector and the list view.
+
+  function plainObject(x) {
+    return x && typeof x === 'object' && !Array.isArray(x) ? x : null;
+  }
+
+  function nWord(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+
+  /** Apply a spec payload {spec, cards, code?, notice?}: redraws every badge, the inspector and the list view. */
+  SideviewEngine.prototype.setSpec = function (payload) {
+    if (!plainObject(payload)) return;
+    var spec = plainObject(payload.spec);
+    this.spec = spec && Object.keys(spec).length ? spec : null;
+    this.specCards = plainObject(payload.cards) || {};
+    this.specCode = typeof payload.code === 'string' ? payload.code : null;
+    this.specNotice = payload.notice ? String(payload.notice) : null;
+    var self = this;
+    this.cards.forEach(function (meta) { self.renderSpecBadge(meta); });
+    // an inspector already drawn is redrawn; none is started here (it would ask R for a profile)
+    if (this.container.querySelector('[data-pane="inspect"] .sideview-inspector')) this.renderInspector();
+    this.listHook('onSpecChanged');
+    if (typeof this.renderSpecCheck === 'function') this.renderSpecCheck();
+    if (this.specNotice) this.showToast(this.specNotice, 'warning');
+  };
+
+  /** Open a card's spec issues in the drawer (the Spec check view arrives with renderSpecCheck()). */
+  SideviewEngine.prototype.openSpecCheck = function (cardId) { /* no view yet */ };
+
+  /** The id of the card with this name, or null. */
+  SideviewEngine.prototype.specCardIdOf = function (name) {
+    var id = null;
+    this.cards.forEach(function (c, k) { if (id === null && c.name === name) id = String(k); });
+    return id;
+  };
+
+  /** What a card's badge says: {text, cls, title}, or null (no spec, or no finding for the card). */
+  SideviewEngine.prototype.specBadgeInfo = function (cardId) {
+    var spec = this.spec;
+    if (!spec) return null;
+    if (spec.unavailable) return { text: 'Spec: not available', cls: 'sv-spec-none', title: this.specNotice || '' };
+    var f = plainObject(this.specCards[cardId]);
+    if (!f) return null;
+    if (f.state === 'no_match') {
+      return { text: 'Spec: no match', cls: 'sv-spec-none', title: 'No dataset in ' + (spec.label || 'the spec') + ' matches this table' };
+    }
+    if (f.state) return { text: 'Spec: not checked', cls: 'sv-spec-none', title: String(f.message || '') };
+    var n = Number(f.n_issues) || 0;
+    var title = (f.dataset ? f.dataset + ' in ' : '') + (spec.label || 'the spec');
+    if (!n) return { text: 'Spec: ok', cls: 'sv-spec-ok', title: title };
+    return { text: 'Spec: ' + nWord(n, 'issue', 'issues'), cls: 'sv-spec-issues', title: title };
+  };
+
+  /**
+   * The badge button of a card: `old` updated, or a new button (not yet on the page), or null when the
+   * card has none (`old` is then removed). The text and the title are set as text, never as markup.
+   */
+  SideviewEngine.prototype.specBadgeButton = function (cardId, old) {
+    var info = this.specBadgeInfo(cardId);
+    if (!info) {
+      if (old) old.remove();
+      return null;
+    }
+    var b = old, self = this;
+    if (!b) {
+      b = (this.container.ownerDocument || document).createElement('button');
+      b.type = 'button';
+      // Enter and Space click a button: one handler serves mouse and keyboard
+      b.addEventListener('click', function (e) {
+        e.stopPropagation();
+        self.openSpecCheck(b.getAttribute('data-spec-card'));
+      });
+    }
+    b.setAttribute('data-spec-card', String(cardId));
+    b.className = 'sideview-badge sideview-badge-spec ' + info.cls;
+    b.textContent = info.text;
+    b.title = info.title;
+    b.setAttribute('aria-label', info.text + ', open spec issues');
+    return b;
+  };
+
+  /** Create, update or remove the spec badge in a card's title bar (after the CDISC badge). */
+  SideviewEngine.prototype.renderSpecBadge = function (cardMeta) {
+    var el = cardMeta && cardMeta.element;
+    if (!el) return;
+    var old = el.querySelector('.sideview-card-header .sideview-badge-spec');
+    var b = this.specBadgeButton(cardMeta.id, old);
+    if (!b || b === old) return;
+    var titleEl = el.querySelector('.sideview-card-header .sideview-card-title');
+    var group = titleEl && titleEl.parentNode;
+    if (!group) return;
+    var after = group.querySelector('.sideview-badge-cdisc') || titleEl;
+    group.insertBefore(b, after.nextSibling);
+  };
+
+  // The Spec line of one column of a finding, or null for a column the check leaves out (ignored).
+  function specColumnText(f, column) {
+    var ct = asArray(f.ct);
+    for (var i = 0; i < ct.length; i++) {
+      if (!ct[i] || ct[i].variable !== column) continue;
+      var vals = asArray(ct[i].bad_values).map(function (v) { return '"' + String(v) + '"'; });
+      var rows = Number(ct[i].n_bad_rows) || 0;
+      return 'Codelist ' + String(ct[i].codelist) + ': ' + nWord(vals.length, 'value', 'values') +
+        ' not allowed: ' + vals.join(', ') + ' (' + nWord(rows, 'row', 'rows') + ')';
+    }
+    if (asArray(f.extra).indexOf(column) >= 0) return 'Extra (not in the spec)';
+    if (asArray(f.not_checked).indexOf(column) >= 0) return 'Several codelists (value-level), not checked';
+    var cl = plainObject(f.codelists);
+    if (cl && Object.prototype.hasOwnProperty.call(cl, column) && cl[column] !== null) {
+      return 'In the spec, codelist ' + String(cl[column]);
+    }
+    if (f.vars === undefined || asArray(f.vars).indexOf(column) >= 0) return 'In the spec';
+    return null;
+  }
+
+  /**
+   * The Spec block of one column ('inspect' or 'list'): a heading and one line, as escaped HTML;
+   * '' when there is no spec, the card has no match or no result, or the check leaves the column out.
+   */
+  SideviewEngine.prototype.specBlockHtml = function (cardId, column, where) {
+    if (!this.spec || this.spec.unavailable || cardId === null || cardId === undefined) return '';
+    var f = plainObject(this.specCards[cardId]);
+    if (!f || f.state) return '';
+    var text = specColumnText(f, column);
+    if (text === null) return '';
+    var bad = /^Codelist /.test(text);
+    return '<div class="sv-spec-block" data-spec-where="' + escapeHtml(where) + '">' +
+      '<p class="sideview-inspect-section sv-spec-head" role="heading" aria-level="' + (where === 'list' ? '4' : '3') +
+      '">Spec</p><p class="sv-spec-line' + (bad ? ' sv-spec-bad' : '') + '">' + escapeHtml(text) + '</p></div>';
+  };
+
   /** The CDISC domain tagged on the card with this name, or null. */
   SideviewEngine.prototype.cardDomain = function (name) {
     var el = this.cardElByName(name);
@@ -8281,6 +8429,18 @@ function sendToShiny(name, value) {
   function finiteOr(v, fallback) {
     var n = typeof v === 'number' ? v : parseFloat(v);
     return isFinite(n) ? n : fallback;
+  }
+
+  // The spec check payload passed by sideview_widget() (options.spec) or embedded by sideview_ui()
+  // (<script class="sideview-spec">, JSON text), or null.
+  function initialSpec(engine) {
+    var s = engine.options.spec;
+    if (!s) {
+      var tag = engine.container.querySelector('script.sideview-spec');
+      s = tag ? tag.textContent : null;
+    }
+    if (typeof s === 'string') s = parseJsonText(s);
+    return s && typeof s === 'object' ? s : null;
   }
 
   // The state embedded by sideview_ui() / passed by sideview_widget(): JSON text.
@@ -10670,6 +10830,11 @@ function sendToShiny(name, value) {
     // An id this canvas does not hold (a card since removed) is ignored without a word.
     self.onMessage('sideview_cdisc_update', function (data) {
       if (data && data.tags) self.setCdiscTags(data.tags);
+    });
+
+    // Spec check results from R (Load spec..., a module's card change): {spec, cards, code?, notice?}.
+    self.onMessage('sideview_spec_update', function (data) {
+      if (data) self.setSpec(data);
     });
 
     // Codebook written by R (reply to codebook_export)

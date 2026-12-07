@@ -383,6 +383,27 @@ test_that("sv_spec_payload sends findings with arrays and code only when asked",
   expect_identical(sv_spec_payload(cards, s, notice = "hello")$notice, "hello")
 })
 
+test_that("sv_spec_payload names each matched card's spec variables and codelists", {
+  s <- suppressWarnings(sv_spec(spec_p21()))
+  p <- sv_spec_payload(spec_wire_cards(s), s)
+  dm <- p$cards$id_dm
+  expect_true(all(c("SEX", "AGE", "USUBJID") %in% unlist(dm$vars)))
+  expect_type(dm$vars, "list")
+  expect_identical(dm$codelists$SEX, "SEX")
+  expect_identical(dm$codelists$RACE, "RACE")
+  expect_null(dm$codelists$USUBJID)
+  expect_null(p$cards$id_xx$vars)
+  txt <- as.character(jsonlite::toJSON(p, auto_unbox = TRUE, null = "null"))
+  expect_match(txt, '"vars":["', fixed = TRUE)
+  expect_match(txt, '"codelists":{"', fixed = TRUE)
+  # a dataset with no codelists still sends an object
+  mc <- s$metacore
+  w <- sv_spec_columns_wire(mc, "DM")
+  expect_identical(names(w), c("vars", "codelists"))
+  expect_match(as.character(jsonlite::toJSON(sv_spec_columns_wire(mc, "NOPE"), auto_unbox = TRUE)),
+               '{"vars":[],"codelists":{}}', fixed = TRUE)
+})
+
 test_that("sv_spec_payload puts match warnings in the notice, not out as warnings", {
   s <- sv_spec(suppressWarnings(sv_spec(spec_p21())), match = c(nope = "DM"))
   expect_no_warning(p <- sv_spec_payload(spec_wire_cards(s), s, notice = "first"))
