@@ -123,3 +123,83 @@ test_that("sv_metacore_build lets unrelated metacore warnings through", {
   expect_true(any(grepl("code ids not found", msgs)))
   expect_false(any(grepl("only contains missing values|deprecated", msgs)))
 })
+
+test_that("sv_redcap_is_dictionary spots a REDCap header", {
+  expect_true(sv_redcap_is_dictionary(c("Variable / Field Name", "Form Name", "Field Type")))
+  expect_true(sv_redcap_is_dictionary(c("field_name", "form_name")))
+  expect_false(sv_redcap_is_dictionary(c("Dataset", "Variable")))
+})
+
+test_that("sv_read_redcap reads both spellings into the same spec", {
+  f <- sv_spec_redcap(withr::local_tempdir())
+  a <- sv_read_redcap(f[["csv"]])$metacore
+  b <- sv_read_redcap(f[["api"]])$metacore
+  expect_equal(a$ds_vars, b$ds_vars)
+  expect_equal(a$value_spec, b$value_spec)
+  expect_equal(a$codelist, b$codelist)
+  expect_equal(as.vector(a$ds_vars$variable),
+               c("record_id", "sex", "consent", "race___1", "race___2", "race___3",
+                 "age", "visit_date", "ae_any"))
+  expect_false("intro" %in% a$ds_vars$variable)
+  expect_equal(as.vector(metacore::get_keys(a, "REDCAP")$variable), "record_id")
+  cl <- a$codelist
+  race3 <- a$value_spec$code_id[a$value_spec$variable == "race___3"]
+  expect_equal(cl$codes[[which(cl$code_id == race3)]]$code, c("0", "1"))
+  expect_equal(a$var_spec$type[a$var_spec$variable == "age"], "integer")
+  expect_equal(a$var_spec$type[a$var_spec$variable == "visit_date"], "date")
+})
+
+test_that("choices split at the first comma and are trimmed", {
+  ch <- sv_redcap_choices("1, White |  2 ,  Asian  | 3, Other, specify")
+  expect_equal(ch$code, c("1", "2", "3"))
+  expect_equal(ch$decode, c("White", "Asian", "Other, specify"))
+})
+
+test_that("values = 'label' uses the labels as codes", {
+  f <- sv_spec_redcap(withr::local_tempdir())
+  mc <- sv_read_redcap(f[["csv"]], values = "label")$metacore
+  codes <- function(v, ds = "REDCAP") {
+    id <- mc$value_spec$code_id[mc$value_spec$variable == v &
+                                  mc$value_spec$dataset == ds][[1]]
+    mc$codelist$codes[[which(mc$codelist$code_id == id)]]$code
+  }
+  expect_equal(codes("sex"), c("Male", "Female"))
+  expect_equal(codes("race___1"), c("Unchecked", "Checked"))
+  expect_equal(codes("consent"), c("No", "Yes"))
+  expect_equal(codes("ae_any"), c("False", "True"))
+  expect_equal(codes("enrolment_complete"), c("Incomplete", "Unverified", "Complete"))
+})
+
+test_that("forms = 'separate' makes one dataset per form", {
+  f <- sv_spec_redcap(withr::local_tempdir())
+  mc <- sv_read_redcap(f[["csv"]], forms = "separate")$metacore
+  expect_equal(sort(as.vector(mc$ds_spec$dataset)), c("enrolment", "followup"))
+  fv <- mc$ds_vars[mc$ds_vars$dataset == "followup", ]
+  expect_equal(as.vector(fv$variable), c("record_id", "visit_date", "ae_any"))
+  expect_equal(as.vector(metacore::get_keys(mc, "followup")$variable), "record_id")
+})
+
+test_that("keys = replaces the keys, in that order", {
+  f <- sv_spec_redcap(withr::local_tempdir())
+  r <- sv_read_redcap(f[["csv"]], keys = c("record_id", "redcap_event_name"))
+  expect_equal(as.vector(metacore::get_keys(r$metacore, "REDCAP")$variable),
+               c("record_id", "redcap_event_name"))
+  expect_false("redcap_event_name" %in% r$ignore)
+})
+
+test_that("a REDCap spec works with metatools on a raw export", {
+  skip_if_not_installed("metatools")
+  f <- sv_spec_redcap(withr::local_tempdir())
+  r <- sv_read_redcap(f[["csv"]])
+  ds <- metacore::select_dataset(r$metacore, "REDCAP", verbose = "silent")
+  d <- sv_spec_redcap_data()
+  expect_no_warning(
+    metatools::check_variables(dplyr::select(d, -dplyr::any_of(r$ignore)), ds)
+  )
+  w <- testthat::capture_warnings(metatools::check_ct_data(d, ds))
+  expect_true(any(grepl("sex", w)))
+  expect_false(any(grepl("enrolment_complete", w)))
+  d$enrolment_complete <- "7"
+  w2 <- testthat::capture_warnings(metatools::check_ct_data(d, ds))
+  expect_true(any(grepl("enrolment_complete", w2)))
+})
