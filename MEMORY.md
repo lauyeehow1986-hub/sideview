@@ -23,7 +23,7 @@ Other pending tasks:
   re-checked by the user.
 - 2026-12-08 (E5), reported by the user in RStudio: spec check with problem data, running the inserted
   script, and the fixed-data run all work. Load spec... showed both expected messages (company template
-  error; `p21_mock.xlsx` warning); the badge after that load is not yet confirmed.
+  error; `p21_mock.xlsx` warning); the badge shows after the load. Load spec... also works in the Viewer pane and the external browser.
 - [x] CI workflow was invalid since the a11y job (steps context in job env): fixed in PR #21 (2026-11-16).
 - [x] First real CI run on `main`: the only failure was the a11y job (drawer fade flake, fixed in PR #24). `main` was
       green after PR #28 (2026-11-17), and the arrow 26 / duckdb 2.0 `test-lazy.R:1101` failure did not show.
