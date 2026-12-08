@@ -258,10 +258,12 @@ code and buttons to use it</div>
 </div>
 <p>The <strong>Copilot</strong> tab and the AI bar at the bottom send
 your question to a local Ollama model or an OpenAI-compatible service.
-Only the table schema is sent (names, types, sizes), never the data
-rows. <strong>Replace Pipeline</strong> or <strong>Insert into
-Editor</strong> uses the answer. The copilot is optional; everything
-else works without it.</p>
+The model gets table and column names, types, labels and counts, but no
+table values unless you allow columns in R with <code>ai_values</code>.
+What you type, the chat and the pipeline code are sent as they are, and
+the code can hold values from filters and recodes. <strong>Replace
+Pipeline</strong> or <strong>Insert into Editor</strong> uses the
+answer. The copilot is optional; everything else works without it.</p>
 </div>
 <div class="section level2">
 <h2 id="dark-theme-and-keyboard-shortcuts">Dark theme and keyboard shortcuts<a class="anchor" aria-label="anchor" href="#dark-theme-and-keyboard-shortcuts"></a>

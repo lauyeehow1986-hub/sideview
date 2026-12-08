@@ -17,6 +17,9 @@ or
 What you type, the chat so far and the pipeline code are still sent as
 they are.
 
+Two module canvases on one page no longer share one Copilot chat. The
+chat list can be reached and scrolled with the keyboard.
+
 A spec that can’t be read now says “Can’t read this spec” once.
 
 ## sideview 0.15.0

@@ -448,8 +448,9 @@ Limits to know:
   several lazy cards gets slower with each verb.
 - Dataset-JSON reading was checked against `datasetjson` 0.4.1; if a
   file’s structure differs, it is skipped with a warning.
-- The Copilot gets column labels and a domain line as schema text, never
-  row data.
+- The Copilot gets column labels and a domain line as schema text, and
+  table values only for columns you allow with `ai_values`. What you
+  type and the pipeline code are sent as they are.
 - The label row is placed from one measurement of the header height, so
   it could sit off if a header grows taller later.
 - The interface was checked in headless Chrome and by hand in RStudio’s
