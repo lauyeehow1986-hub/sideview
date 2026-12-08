@@ -16,7 +16,8 @@ sideview_ui(
   state = NULL,
   view = getOption("sideview.view", "canvas"),
   access = getOption("sideview.access", FALSE),
-  code_style = c("dplyr", "pharmaverse")
+  code_style = c("dplyr", "pharmaverse"),
+  spec_payload = NULL
 )
 ```
 
@@ -70,6 +71,15 @@ sideview_ui(
   A workspace state, with or without a recorded style, sets the style,
   and one without a style loads as `"dplyr"`: `code_style` is only the
   starting style when no `state` is applied.
+
+- spec_payload:
+
+  Internal: the spec check results
+  [`sideview()`](https://lauyeehow1986-hub.github.io/sideview/reference/sideview.md)
+  embeds for the canvas (`NULL`, the default, embeds none). Pass `spec`
+  to
+  [`sideview()`](https://lauyeehow1986-hub.github.io/sideview/reference/sideview.md)
+  instead.
 
 ## Value
 

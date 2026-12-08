@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">sideview</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.13.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.15.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -35,6 +35,51 @@
       <small>Source: <a href="https://github.com/lauyeehow1986-hub/sideview/blob/HEAD/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.15.0" id="sideview-0150">sideview 0.15.0<a class="anchor" aria-label="anchor" href="#sideview-0150"></a></h2>
+<p>Spec check (E5): the tables on the canvas are compared with a dataset specification (the <code>metacore</code> package), and where they disagree is shown on the cards, in a Spec check view and in the column inspector. <code>metacore</code> and <code>metatools</code> stay optional (Suggests); they are needed to read a spec and to run the script.</p>
+<div class="section level3">
+<h3 id="giving-sideview-a-spec-0-15-0">Giving sideview a spec<a class="anchor" aria-label="anchor" href="#giving-sideview-a-spec-0-15-0"></a></h3>
+<ul><li>
+<code>sideview(spec =)</code>, <code>sideview_widget(spec =)</code>, <code><a href="../reference/save_sideview.html">save_sideview()</a></code> and <code>sideviewServer(spec =)</code> take a spec: a file path, a <code>metacore</code> object, or an <code><a href="../reference/sv_spec.html">sv_spec()</a></code> object. The gadget also has <strong>Load spec…</strong> in the drawer menu (RStudio’s file dialog). In a module use <code>sv_set_spec(proxy, spec)</code> to change it (NULL clears it). The browser never names a file; the spec is not saved in the workspace and is given again on each launch.</li>
+<li>
+<code><a href="../reference/sv_spec.html">sv_spec()</a></code> reads the P21 / pilot Excel layout, define.xml, and REDCap data dictionaries (raw codes by default, <code>values = "label"</code> for choice labels). A company template is read through <code><a href="../reference/sv_spec_map.html">sv_spec_map()</a></code>, a mapping of its sheets and columns that you write in R. A spec that cannot be read is one notice; the canvas still opens.</li>
+<li>
+<code><a href="../reference/sv_spec_check.html">sv_spec_check()</a></code> runs the check in the console and returns the issues.</li>
+</ul></div>
+<div class="section level3">
+<h3 id="what-is-checked-0-15-0">What is checked<a class="anchor" aria-label="anchor" href="#what-is-checked-0-15-0"></a></h3>
+<ul><li>The three <code>metatools</code> checks, so the canvas and the script agree: missing and extra variables, values outside a codelist, and keys that do not identify a row. Cards are matched to datasets by CDISC tag or name, or by a <code>match =</code> you give.</li>
+<li>Each matched card gets a badge with its issue count; the drawer, the list view and the Inspect tab list the issues per card and per column. Lazy (arrow, duckdb) tables are checked without collecting them. Derived cards are not checked.</li>
+<li>A codelist issue gives the number of distinct values not allowed (<code>n_bad_values</code> in <code><a href="../reference/sv_spec_check.html">sv_spec_check()</a></code>), lists the first 20, and shows a missing value as <code>NA</code>. The Spec check view names the variable of each codelist line.</li>
+<li>A spec that cannot be read is named by its file name only on the canvas; the R warning keeps the full path.</li>
+</ul></div>
+<div class="section level3">
+<h3 id="spec-check-view-and-the-script-0-15-0">Spec check view and the script<a class="anchor" aria-label="anchor" href="#spec-check-view-and-the-script-0-15-0"></a></h3>
+<ul><li>
+<strong>Spec check (metacore)</strong> in the drawer, and a section in the list view, write a plain <code>metacore</code> and <code>metatools</code> script that repeats the check on the next data cut. It prints every check, then stops once at the end if any failed.</li>
+<li>The script carries the spec path (and, for a mapped template, its sheet and column names), so it is not sent to viewers by default. <strong>Gadget:</strong> the view shows it, with Copy and Insert. <strong>Module:</strong> it stays in R, from <code>sideviewProxy()$spec_code()</code>. <strong>Widget:</strong> left out unless <code>sideview_widget(..., spec_code = TRUE)</code>; then the view shows it with Copy.</li>
+<li>The issues, the badges and the inspector block show in every mode.</li>
+</ul></div>
+</div>
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.14.0" id="sideview-0140">sideview 0.14.0<a class="anchor" aria-label="anchor" href="#sideview-0140"></a></h2>
+<p>Validation rules (E4): rules you add in the column inspector are written as a <code>pointblank</code> script in a Validation rules view. <code>pointblank</code> stays optional (Suggests); it is needed only to run the script.</p>
+<div class="section level3">
+<h3 id="rules-in-the-inspector-0-14-0">Rules in the inspector<a class="anchor" aria-label="anchor" href="#rules-in-the-inspector-0-14-0"></a></h3>
+<ul><li>The Inspect tab and the list view show a <strong>Rules</strong> block for each original table column. A rule is a range (a number or a date, one end or both), a set of allowed values, no missing values, or unique values. Each rule shows how many rows fail now, counted by R on the whole table (a preview-only or derived card says so instead).</li>
+<li>Rules are saved with the workspace state (<code>rules</code>), come back when it is opened, and are kept for a table or column that is not on the canvas yet.</li>
+</ul></div>
+<div class="section level3">
+<h3 id="validation-rules-view-0-14-0">Validation rules view<a class="anchor" aria-label="anchor" href="#validation-rules-view-0-14-0"></a></h3>
+<ul><li>
+<strong>Validation rules (pointblank)</strong> in the drawer, and a section in the list view, write the canvas as a <code>pointblank</code> script, with <strong>Copy</strong> everywhere and <strong>Insert Script</strong> in the gadget only. The module proxy has <code>pointblank_code()</code>, and <code>sideview_snapshot</code> carries it as <code>pointblank_code</code>. Like <code><a href="https://rstudio.github.io/htmltools/reference/builder.html" class="external-link">code()</a></code>, it is text from the browser: never <code><a href="https://rdrr.io/r/base/eval.html" class="external-link">eval()</a></code> it unattended.</li>
+<li>The script checks the keys the canvas knows (primary and unique keys), every foreign key (a row-count check that no child key lacks a row in its parent), and your inspector rules. A rule that repeats a key check is not written twice.</li>
+<li>The script prints every report, then stops once at the end if any check fails. A rule or key that fails on the data now is still written, with a comment line: <code># fails on this cut: n row(s)</code>. A strict join adds no check of its own.</li>
+<li>With the <code>%&gt;%</code> pipe the script attaches magrittr’s pipe itself (one line before the agents), so it runs in a fresh <code>Rscript</code>; with <code>|&gt;</code> nothing is added.</li>
+<li>The script needs <code>pointblank</code> to run; sideview does not run it. A comment line says what was left out and why (for example a table or column that is not on the canvas, or a join whose check failed).</li>
+</ul></div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.13.0" id="sideview-0130">sideview 0.13.0<a class="anchor" aria-label="anchor" href="#sideview-0130"></a></h2>
 <p><code>dm</code> support (E3): a <code>dm</code> object from the <code>dm</code> package opens as one card per table, its keys can be accepted as joins, and a Data model view writes the canvas back as <code>dm</code> code. <code>dm</code> stays optional (Suggests).</p>
@@ -71,7 +116,7 @@
 </div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.12.0" id="sideview-0120">sideview 0.12.0<a class="anchor" aria-label="anchor" href="#sideview-0120"></a></h2><p class="text-muted">CRAN release: 2026-11-30</p>
-<p>Pharmaverse code (E2): an eligible left join can be written with <code><a href="https:/pharmaverse.github.io/admiral/v1.5.0/cran-release/reference/derive_vars_merged.html">admiral::derive_vars_merged()</a></code>, and a join step has a Columns picker. Checked with unit tests, the mock-DOM tests, real-browser tests and by hand in RStudio.</p>
+<p>Pharmaverse code (E2): an eligible left join can be written with <code><a href="https:/pharmaverse.github.io/admiral/v1.6.1/cran-release/reference/derive_vars_merged.html">admiral::derive_vars_merged()</a></code>, and a join step has a Columns picker. Checked with unit tests, the mock-DOM tests, real-browser tests and by hand in RStudio.</p>
 <div class="section level3">
 <h3 id="compare-no-longer-loses-values-without-saying-so-0-12-0">Compare no longer loses values without saying so<a class="anchor" aria-label="anchor" href="#compare-no-longer-loses-values-without-saying-so-0-12-0"></a></h3>
 <ul><li>

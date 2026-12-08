@@ -17,7 +17,7 @@ read back with the reactives of the returned proxy."><meta property="og:image" c
 
     <a class="navbar-brand me-2" href="../index.html">sideview</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.13.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.15.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -72,7 +72,8 @@ read back with the reactives of the returned proxy.</p>
 <span>  state <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  llm_fn <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  cdisc <span class="op">=</span> <span class="st">"auto"</span>,</span>
-<span>  code_style <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"dplyr"</span>, <span class="st">"pharmaverse"</span><span class="op">)</span></span>
+<span>  code_style <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"dplyr"</span>, <span class="st">"pharmaverse"</span><span class="op">)</span>,</span>
+<span>  spec <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -143,16 +144,27 @@ generated code, sent to the canvas before <code>state</code>.
 A workspace state, with or without a recorded style, sets the style, and one without a style loads as <code>"dplyr"</code>: <code>code_style</code> is only the starting style when no <code>state</code> is applied.
 It changes the code the browser composes, nothing R evaluates.</p></dd>
 
+
+<dt id="arg-spec">spec<a class="anchor" aria-label="anchor" href="#arg-spec"></a></dt>
+<dd><p>Optional spec for the spec check, as for <code><a href="sideview.html">sideview()</a></code>: a path to a spec
+file, a <code>metacore</code> object or an <code><a href="sv_spec.html">sv_spec()</a></code>. It is read once, in R (never taken
+from the browser); the cards are checked again as they come and go, and
+<code><a href="sv_set_spec.html">sv_set_spec()</a></code> changes or clears it. A spec that can't be read gives a warning
+and no spec. Loading a spec from the canvas is a gadget feature: a module has none.</p></dd>
+
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
     <p><code>sideviewUI()</code> returns a <code>shiny.tag.list</code>. <code>sideviewServer()</code> returns a
 <code>sideview_proxy</code>: a list with the reactives <code><a href="https://rstudio.github.io/htmltools/reference/builder.html" class="external-link">code()</a></code> (the composed code, <code>""</code>
 for none), <code>pipeline()</code> (the typed steps as a list), <code>state()</code> (a state object,
-or <code>NULL</code> before the first change), <code>cards()</code> (the card names) and <code>dm_code()</code>
-(the R code of the Data model view, <code>""</code> before the first change), plus <code>id</code>,
-<code>ns</code> and <code>session</code>. The values update after the user's changes settle (300 ms).
-Like <code><a href="https://rstudio.github.io/htmltools/reference/builder.html" class="external-link">code()</a></code>, <code>dm_code()</code> is text from the browser: never <code><a href="https://rdrr.io/r/base/eval.html" class="external-link">eval()</a></code> it unattended.</p>
+or <code>NULL</code> before the first change), <code>cards()</code> (the card names), <code>dm_code()</code>
+(the R code of the Data model view, <code>""</code> before the first change) and
+<code>pointblank_code()</code> (the R code of the Validation rules view, <code>""</code> before the
+first change) and <code>spec_code()</code> (the spec check script, written in R from the
+spec and the cards; <code>""</code> with no spec), plus <code>id</code>, <code>ns</code> and <code>session</code>. The
+browser's values update after the user's changes settle (300 ms). Like <code><a href="https://rstudio.github.io/htmltools/reference/builder.html" class="external-link">code()</a></code>,
+<code>dm_code()</code> and <code>pointblank_code()</code> are text from the browser: show, save or review them, never <code><a href="https://rdrr.io/r/base/eval.html" class="external-link">eval()</a></code> them unattended.</p>
     </div>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>

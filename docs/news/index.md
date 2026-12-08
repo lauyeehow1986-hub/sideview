@@ -1,5 +1,108 @@
 # Changelog
 
+## sideview 0.15.0
+
+Spec check (E5): the tables on the canvas are compared with a dataset
+specification (the `metacore` package), and where they disagree is shown
+on the cards, in a Spec check view and in the column inspector.
+`metacore` and `metatools` stay optional (Suggests); they are needed to
+read a spec and to run the script.
+
+### Giving sideview a spec
+
+- `sideview(spec =)`, `sideview_widget(spec =)`,
+  [`save_sideview()`](https://lauyeehow1986-hub.github.io/sideview/reference/save_sideview.md)
+  and `sideviewServer(spec =)` take a spec: a file path, a `metacore`
+  object, or an
+  [`sv_spec()`](https://lauyeehow1986-hub.github.io/sideview/reference/sv_spec.md)
+  object. The gadget also has **Load spec…** in the drawer menu
+  (RStudio’s file dialog). In a module use `sv_set_spec(proxy, spec)` to
+  change it (NULL clears it). The browser never names a file; the spec
+  is not saved in the workspace and is given again on each launch.
+- [`sv_spec()`](https://lauyeehow1986-hub.github.io/sideview/reference/sv_spec.md)
+  reads the P21 / pilot Excel layout, define.xml, and REDCap data
+  dictionaries (raw codes by default, `values = "label"` for choice
+  labels). A company template is read through
+  [`sv_spec_map()`](https://lauyeehow1986-hub.github.io/sideview/reference/sv_spec_map.md),
+  a mapping of its sheets and columns that you write in R. A spec that
+  cannot be read is one notice; the canvas still opens.
+- [`sv_spec_check()`](https://lauyeehow1986-hub.github.io/sideview/reference/sv_spec_check.md)
+  runs the check in the console and returns the issues.
+
+### What is checked
+
+- The three `metatools` checks, so the canvas and the script agree:
+  missing and extra variables, values outside a codelist, and keys that
+  do not identify a row. Cards are matched to datasets by CDISC tag or
+  name, or by a `match =` you give.
+- Each matched card gets a badge with its issue count; the drawer, the
+  list view and the Inspect tab list the issues per card and per column.
+  Lazy (arrow, duckdb) tables are checked without collecting them.
+  Derived cards are not checked.
+- A codelist issue gives the number of distinct values not allowed
+  (`n_bad_values` in
+  [`sv_spec_check()`](https://lauyeehow1986-hub.github.io/sideview/reference/sv_spec_check.md)),
+  lists the first 20, and shows a missing value as `NA`. The Spec check
+  view names the variable of each codelist line.
+- A spec that cannot be read is named by its file name only on the
+  canvas; the R warning keeps the full path.
+
+### Spec check view and the script
+
+- **Spec check (metacore)** in the drawer, and a section in the list
+  view, write a plain `metacore` and `metatools` script that repeats the
+  check on the next data cut. It prints every check, then stops once at
+  the end if any failed.
+- The script carries the spec path (and, for a mapped template, its
+  sheet and column names), so it is not sent to viewers by default.
+  **Gadget:** the view shows it, with Copy and Insert. **Module:** it
+  stays in R, from `sideviewProxy()$spec_code()`. **Widget:** left out
+  unless `sideview_widget(..., spec_code = TRUE)`; then the view shows
+  it with Copy.
+- The issues, the badges and the inspector block show in every mode.
+
+## sideview 0.14.0
+
+Validation rules (E4): rules you add in the column inspector are written
+as a `pointblank` script in a Validation rules view. `pointblank` stays
+optional (Suggests); it is needed only to run the script.
+
+### Rules in the inspector
+
+- The Inspect tab and the list view show a **Rules** block for each
+  original table column. A rule is a range (a number or a date, one end
+  or both), a set of allowed values, no missing values, or unique
+  values. Each rule shows how many rows fail now, counted by R on the
+  whole table (a preview-only or derived card says so instead).
+- Rules are saved with the workspace state (`rules`), come back when it
+  is opened, and are kept for a table or column that is not on the
+  canvas yet.
+
+### Validation rules view
+
+- **Validation rules (pointblank)** in the drawer, and a section in the
+  list view, write the canvas as a `pointblank` script, with **Copy**
+  everywhere and **Insert Script** in the gadget only. The module proxy
+  has `pointblank_code()`, and `sideview_snapshot` carries it as
+  `pointblank_code`. Like
+  [`code()`](https://rstudio.github.io/htmltools/reference/builder.html),
+  it is text from the browser: never
+  [`eval()`](https://rdrr.io/r/base/eval.html) it unattended.
+- The script checks the keys the canvas knows (primary and unique keys),
+  every foreign key (a row-count check that no child key lacks a row in
+  its parent), and your inspector rules. A rule that repeats a key check
+  is not written twice.
+- The script prints every report, then stops once at the end if any
+  check fails. A rule or key that fails on the data now is still
+  written, with a comment line: `# fails on this cut: n row(s)`. A
+  strict join adds no check of its own.
+- With the `%>%` pipe the script attaches magrittr’s pipe itself (one
+  line before the agents), so it runs in a fresh `Rscript`; with `|>`
+  nothing is added.
+- The script needs `pointblank` to run; sideview does not run it. A
+  comment line says what was left out and why (for example a table or
+  column that is not on the canvas, or a join whose check failed).
+
 ## sideview 0.13.0
 
 `dm` support (E3): a `dm` object from the `dm` package opens as one card
@@ -89,7 +192,7 @@ writes the canvas back as `dm` code. `dm` stays optional (Suggests).
 CRAN release: 2026-11-30
 
 Pharmaverse code (E2): an eligible left join can be written with
-[`admiral::derive_vars_merged()`](https:/pharmaverse.github.io/admiral/v1.5.0/cran-release/reference/derive_vars_merged.html),
+[`admiral::derive_vars_merged()`](https:/pharmaverse.github.io/admiral/v1.6.1/cran-release/reference/derive_vars_merged.html),
 and a join step has a Columns picker. Checked with unit tests, the
 mock-DOM tests, real-browser tests and by hand in RStudio.
 
