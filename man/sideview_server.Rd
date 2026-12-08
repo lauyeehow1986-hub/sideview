@@ -13,7 +13,8 @@ sideview_server(
   gadget = FALSE,
   run_env = parent.frame(),
   cdisc = "auto",
-  state = NULL
+  state = NULL,
+  ai_values = FALSE
 )
 }
 \arguments{
@@ -46,6 +47,8 @@ codebook export. The badges on the canvas come from the cards given to
 
 \item{state}{Optional workspace state (a \code{sideview_state} list, as \code{\link[=sideview]{sideview()}} passes it). The gadget uses it
 to build, on whole tables, the derived cards that read lazy inputs; \code{sideview()} embeds the state itself.}
+
+\item{ai_values}{As for \code{\link[=sideview]{sideview()}}.}
 }
 \value{
 A Shiny server function \verb{function(input, output, session)}.

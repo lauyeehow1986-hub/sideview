@@ -1495,7 +1495,8 @@ test_that("module: a spec read error names the file, not its folder, and has a t
     sv_set_spec(px, missing_path)
     last <- session$userData$custom_messages[[length(session$userData$custom_messages)]]
     expect_identical(last$type, "sideview_toast")
-    expect_match(last$message$text, "^Can't read this spec: ")
+    expect_match(last$message$text, "^Can't read this spec as the P21 layout: ")
+    expect_false(grepl("Can't read this spec: Can't", last$message$text, fixed = TRUE))
     expect_match(last$message$text, "no-such.xlsx", fixed = TRUE)
     expect_false(grepl("secret-folder", last$message$text, fixed = TRUE))
     expect_false(grepl(basename(dir), last$message$text, fixed = TRUE))
@@ -1567,4 +1568,54 @@ test_that("module: no spec, no spec update; the browser can't load or forge one"
     session$setInputs(sideview_snapshot = list(code = "", pipeline = "[]", spec_code = "x"))
     expect_identical(px$spec_code(), code)
   })
+})
+
+test_that("a module sends no table values by default, forged input or not", {
+  cap <- ai_capture()
+  shiny::testServer(sideviewServer, args = list(id = "cv", cards = list(dm = ai_dm()), llm_fn = cap$fn), {
+    session$setInputs(sideview_ready = list(nonce = 1))
+    session$setInputs(run_ai_prompt = list(prompt = "x", ai_values = TRUE))
+    session$setInputs(send_copilot_chat = list(message = "hi", ai_values = TRUE))
+  })
+  expect_length(cap$prompts, 2L)
+  for (p in cap$prompts) {
+    expect_false(grepl("Zed Quorra", p, fixed = TRUE))
+    expect_false(grepl("34 to 71", p, fixed = TRUE))
+  }
+})
+
+test_that("a module sends the allowed columns, including a card added later", {
+  cap <- ai_capture()
+  args <- list(id = "cv", cards = list(dm = ai_dm()), llm_fn = cap$fn, ai_values = c("dm.AGE", "ae.AESEV"))
+  # "ae.AESEV" matches nothing until the card is added: that warning is expected
+  suppressWarnings(shiny::testServer(sideviewServer, args = args, {
+    session$setInputs(sideview_ready = list(nonce = 1))
+    session$setInputs(run_ai_prompt = list(prompt = "one"))
+    expect_true(grepl("[range: 34 to 71]", cap$prompts[[1]], fixed = TRUE))
+    expect_false(grepl("MILD-Q7", cap$prompts[[1]], fixed = TRUE))
+    sv_add_card(session$getReturned(), data.frame(AESEV = c("MILD-Q7", "SEVERE-Q7")), name = "ae")
+    session$setInputs(run_ai_prompt = list(prompt = "two"))
+    expect_true(grepl("MILD-Q7", cap$prompts[[2]], fixed = TRUE))
+  }))
+  expect_length(cap$prompts, 2L)
+})
+
+test_that("sideviewServer rejects a bad ai_values", {
+  expect_error(shiny::testServer(sideviewServer, args = list(id = "cv", ai_values = NA), {}),
+               "must be TRUE, FALSE, NULL")
+})
+
+test_that("two canvases on one page keep their own chat history", {
+  quoting <- function(prompt, ...) "Try filter(NAME == 'Zed Quorra')"
+  cap <- ai_capture()
+  page <- function(input, output, session) {
+    sideviewServer("a", cards = list(dm = ai_dm()), llm_fn = quoting, ai_values = TRUE)
+    sideviewServer("b", cards = list(dm = ai_dm()), llm_fn = cap$fn)
+  }
+  shiny::testServer(page, {
+    session$setInputs(`a-send_copilot_chat` = list(message = "hi"))
+    session$setInputs(`b-send_copilot_chat` = list(message = "hello"))
+  })
+  expect_length(cap$prompts, 1L)
+  expect_false(grepl("Zed Quorra", cap$prompts[[1]], fixed = TRUE))
 })

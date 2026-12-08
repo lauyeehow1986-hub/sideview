@@ -120,7 +120,9 @@ sv_as_spec <- function(x, expr, layout = "auto", map = NULL, match = NULL, ...) 
     hint <- if (auto && layout == "p21" && file.exists(x)) {
       " For a company template, use sv_spec(path, map = sv_spec_map(...)) in R."
     }
-    sv_spec_error(paste0("Can't read this spec as the ", name, " layout: ", conditionMessage(e), hint))
+    why <- conditionMessage(e)
+    if (!is.null(hint) && !grepl("[.!?][[:space:]]*$", why)) why <- paste0(why, ".")
+    sv_spec_error(paste0("Can't read this spec as the ", name, " layout: ", why, hint))
   })
   suffix <- c(p21 = "(P21)", define = "(define.xml)", redcap = "(REDCap)", map = "(template)")[[layout]]
   structure(list(
@@ -176,6 +178,16 @@ sv_spec_resolve <- function(spec, expr) {
   }
   list(spec = if (!inherits(out, "error")) out, notice = sv_spec_scrub(full, path),
        notice_full = full)
+}
+
+# The message for a spec that could not be read. The readers' own errors already
+# start by saying so: don't say it twice.
+sv_spec_fail_text <- function(notice) {
+  if (is.null(notice) || !nzchar(notice)) return("Can't read this spec.")
+  if (startsWith(notice, "Can't read this spec") || startsWith(notice, "Can't tell this spec's layout")) {
+    return(notice)
+  }
+  paste0("Can't read this spec: ", notice)
 }
 
 # Message text without the colour codes RStudio adds.

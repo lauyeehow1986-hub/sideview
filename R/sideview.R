@@ -76,6 +76,13 @@ sv_find_tables <- function(env = parent.frame()) {
 #'   default is `getOption("sideview.view", "canvas")`. A saved workspace
 #'   (`state`) that records a view wins over this argument; a state without
 #'   one leaves it as it is.
+#' @param ai_values Which table values the AI bar and the Copilot may send to the
+#'   model. By default (`FALSE`) it gets table and column names, types, labels, the
+#'   CDISC domain and counts (rows, columns, missing values, unique values, factor
+#'   levels), and no values from the tables. `TRUE` also sends ranges, factor levels
+#'   and examples of every column. A character vector of `"<card name>.<column>"`
+#'   names, such as `c("dm.SEX", "ae.AESEV")`, sends them for those columns only.
+#'   What you type, the chat so far and the pipeline code are always sent.
 #' @param env Environment where **Run in R** evaluates the generated code and
 #'   stores its result (as `sv_result` unless you name it). Defaults to the
 #'   environment `sideview()` is called from, which is your workspace when you
@@ -177,8 +184,10 @@ sv_find_tables <- function(env = parent.frame()) {
 #'   \item{`sideview.llm_think`}{`TRUE` lets Ollama reasoning models "think"
 #'     before answering. Default `FALSE`, so they answer promptly.}
 #' }
-#' Only schema summaries (column names, types and simple profiles) are sent to
-#' the model, never raw rows.
+#' By default the model gets table and column names, types, labels, dimensions and
+#' counts, but no table values; `ai_values` allows the values of named columns.
+#' What you type, the chat and the current pipeline code are always sent, and the
+#' code can hold values from filters and recodes.
 #' @export
 #' @examples
 #' if (interactive()) {
@@ -194,9 +203,11 @@ sideview <- function(...,
                      code_style = c("dplyr", "pharmaverse"),
                      view = getOption("sideview.view", "canvas"),
                      access = getOption("sideview.access", FALSE),
+                     ai_values = FALSE,
                      env = parent.frame(),
                      run = interactive()) {
   force(env) # parent.frame() is lazy: resolve it before sideview() returns
+  ai_values <- sv_ai_values_arg(ai_values)
   view <- sv_check_view(view)
   access <- sv_check_access(access)
   state <- sv_as_state(state)
@@ -272,7 +283,8 @@ sideview <- function(...,
   ui <- sideview_ui(card_list, title = title, gadget = TRUE,
                     theme = sv_resolve_theme(theme, rstudio = TRUE), state = state, view = view,
                     access = access, code_style = code_style, spec_payload = spec_payload)
-  server <- sideview_server(card_list, gadget = TRUE, run_env = env, cdisc = cdisc, state = state)
+  server <- sideview_server(card_list, gadget = TRUE, run_env = env, cdisc = cdisc, state = state,
+                            ai_values = ai_values)
   app <- shiny::shinyApp(ui = ui, server = server)
   
   # Attach cards metadata
@@ -301,12 +313,15 @@ sideview <- function(...,
 #'   (it has no dialog viewer; `"dialog"` there also opens the browser, with one
 #'   message) and `shiny::paneViewer()` elsewhere.
 #' @param run Logical indicating whether to execute the gadget. Default `interactive()`.
+#' @param ai_values As for [sideview()].
 #'
 #' @return Result of `sideview(...)`, invisibly when the gadget was run.
 #' @export
 sideview_addin <- function(env = .GlobalEnv,
                            viewer = sv_default_viewer(),
-                           run = interactive()) {
+                           run = interactive(),
+                           ai_values = FALSE) {
+  ai_values <- sv_ai_values_arg(ai_values)
   viewer <- sv_resolve_viewer(viewer, "Sideview Canvas")
 
   tables <- sv_find_tables(env)
@@ -320,7 +335,8 @@ sideview_addin <- function(env = .GlobalEnv,
     )
   }
   
-  res <- sideview(tables, title = "Sideview Canvas", viewer = viewer, env = env, run = run)
+  res <- sideview(tables, title = "Sideview Canvas", viewer = viewer, env = env, run = run,
+                  ai_values = ai_values)
   # RStudio calls the addin at top level: don't print NULL (Cancel) or the code
   # it already inserted. Without `run` the Shiny app object is returned visibly.
   if (isTRUE(run)) invisible(res) else res

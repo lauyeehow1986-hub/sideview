@@ -25,12 +25,19 @@
 #' @noRd
 sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_fn, console_fn,
                                  gadget = FALSE, lifecycle = NULL, run_env = globalenv(),
-                                 module = FALSE, cdisc = "auto", state = NULL) {
+                                 module = FALSE, cdisc = "auto", state = NULL, ai_values = FALSE) {
+  # Which values the model may see: set by the R caller only, never read from an input.
+  ai_warned <- new.env(parent = emptyenv()) # unmatched entries already warned about
+  ai_warned$entries <- character()
   # One mutable store is the single source of truth for the cards.
   card_store <- sv_card_store(sv_normalize_cards(cards))
   # The cards as they are now (a module changes them while it runs).
   current_cards <- function() unname(card_store$all())
   ns_prefix <- if (isTRUE(module)) session$ns("") else NULL
+  # The Copilot chat belongs to one canvas: modules on a page share `userData`, and a reply
+  # can quote values that only its own canvas's `ai_values` allows.
+  history_key <- paste0("copilot_history", ns_prefix)
+  session$userData[[history_key]] <- NULL
 
   # Helper to dispatch custom messages and record them for testing/audit
   dispatch_message <- function(type, message) {
@@ -660,7 +667,7 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
       grepl("Spec check needs the metacore and metatools packages.", res$notice, fixed = TRUE)
     if (is.null(res$spec) && !unavailable) {
       # the reason names the file by its basename only (sv_spec_resolve())
-      send_toast(paste0("Can't read this spec: ", res$notice %||% ""), "error")
+      send_toast(sv_spec_fail_text(res$notice), "error")
       return()
     }
     payload <- tryCatch(
@@ -836,7 +843,7 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
     evt <- input$run_ai_prompt
     if (is.null(evt) || is.null(evt$prompt) || !nzchar(evt$prompt)) return()
 
-    schema <- sv_build_schema_context(current_cards())
+    schema <- sv_ai_schema_context(current_cards(), ai_values, warned = ai_warned)
     prompt_obj <- sv_build_prompt(evt$prompt, schema_context = schema)
     # In a module the browser is untrusted: backend, model, endpoint and key come only
     # from the options / environment, never from the input.
@@ -892,13 +899,13 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
 
     if (!nzchar(trimws(user_msg))) return()
 
-    if (is.null(session$userData$copilot_history)) {
-      session$userData$copilot_history <- list()
+    if (is.null(session$userData[[history_key]])) {
+      session$userData[[history_key]] <- list()
     }
-    history <- session$userData$copilot_history
+    history <- session$userData[[history_key]]
     if (length(history) > 20L) {
       history <- utils::tail(history, 20L)
-      session$userData$copilot_history <- history
+      session$userData[[history_key]] <- history
     }
 
     current_code <- if (is.list(evt)) evt$current_code %||% evt$code %||% NULL else NULL
@@ -906,7 +913,7 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
       current_code <- NULL
     }
 
-    schema <- sv_build_schema_context(current_cards())
+    schema <- sv_ai_schema_context(current_cards(), ai_values, warned = ai_warned)
     prompt_obj <- sv_build_chat_prompt(
       user_message = user_msg,
       history = history,
@@ -944,17 +951,17 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
     extracted_code <- if (has_code_fence) sv_extract_code(reply_text) else ""
 
     # Append turns to session history
-    session$userData$copilot_history[[length(session$userData$copilot_history) + 1L]] <- list(
+    session$userData[[history_key]][[length(session$userData[[history_key]]) + 1L]] <- list(
       role = "user",
       content = user_msg
     )
-    session$userData$copilot_history[[length(session$userData$copilot_history) + 1L]] <- list(
+    session$userData[[history_key]][[length(session$userData[[history_key]]) + 1L]] <- list(
       role = "assistant",
       content = reply_text
     )
 
-    if (length(session$userData$copilot_history) > 20L) {
-      session$userData$copilot_history <- utils::tail(session$userData$copilot_history, 20L)
+    if (length(session$userData[[history_key]]) > 20L) {
+      session$userData[[history_key]] <- utils::tail(session$userData[[history_key]], 20L)
     }
 
     # Dispatch custom messages
@@ -1186,6 +1193,8 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
 #' @param state Optional workspace state (a `sideview_state` list, as [sideview()] passes it). The gadget uses it
 #'   to build, on whole tables, the derived cards that read lazy inputs; `sideview()` embeds the state itself.
 #'
+#' @param ai_values As for [sideview()].
+#'
 #' @return A Shiny server function `function(input, output, session)`.
 #' @export
 sideview_server <- function(cards = list(),
@@ -1196,8 +1205,10 @@ sideview_server <- function(cards = list(),
                             gadget = FALSE,
                             run_env = parent.frame(),
                             cdisc = "auto",
-                            state = NULL) {
+                            state = NULL,
+                            ai_values = FALSE) {
   force(run_env) # parent.frame() is lazy: resolve it while the caller is on the stack
+  ai_values <- sv_ai_values_arg(ai_values)
   cdisc <- sv_cdisc_check_arg(cdisc)
   dots <- list(...)
   # If invoked directly as sideview_server(input, output, session, ...)
@@ -1207,14 +1218,15 @@ sideview_server <- function(cards = list(),
     session <- dots[[2]]
     extra_cards <- if (length(dots) >= 3) dots[[3]] else list()
     return(sideview_server_impl(input, output, session, extra_cards, llm_fn, insert_fn, console_fn,
-                                gadget = gadget, run_env = run_env, cdisc = cdisc))
+                                gadget = gadget, run_env = run_env, cdisc = cdisc,
+                                ai_values = ai_values))
   }
 
   lifecycle <- sv_new_lifecycle()
   function(input, output, session) {
     sideview_server_impl(input, output, session, cards, llm_fn, insert_fn, console_fn,
                          gadget = gadget, lifecycle = lifecycle, run_env = run_env, cdisc = cdisc,
-                         state = state)
+                         state = state, ai_values = ai_values)
   }
 }
 

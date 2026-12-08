@@ -30,29 +30,52 @@ sv_schema_cdisc_line <- function(tag) {
 }
 
 # The "Dimensions" line of a card. A lazy card reports the table's true row count;
-# its column ranges and levels still come from the preview rows.
-sv_schema_dimensions <- function(card, nr, nc) {
+# its column details still come from the preview rows: "ranges" when a column of
+# the card sends values, "counts" when none does.
+sv_schema_dimensions <- function(card, nr, nc, ranges = TRUE) {
   total <- if (isTRUE(card$is_lazy) && length(card$dims) >= 1L) card$dims[1] else NA
   if (is.na(total) || total <= nr) {
     return(sprintf("Dimensions: %d rows x %d columns", nr, nc))
   }
-  sprintf("Dimensions: %s rows x %d columns (ranges from the first %d rows)",
-          format(total, scientific = FALSE, trim = TRUE), nc, nr)
+  sprintf("Dimensions: %s rows x %d columns (%s from the first %d rows)",
+          format(total, scientific = FALSE, trim = TRUE), nc,
+          if (ranges) "ranges" else "counts", nr)
 }
 
-#' Build a Privacy-Safe Schema Context from Sideview Cards
-#'
-#' Summarizes the metadata of sideview cards (table names, dimensions, column
-#' names, types, value ranges for numerics/dates, sample levels for factors, and
-#' unique samples for characters) without leaking full raw row data or records.
-#' Non-tabular widget cards and NULL data are handled safely.
-#'
-#' @param cards A `sideview_card`, a list of `sideview_card`s, or tabular data.
-#' @param max_categories Maximum sample unique categories to report for categorical columns. Default is 5.
-#'
-#' @return A character string containing the privacy-safe schema summary.
-#' @export
-sv_build_schema_context <- function(cards, max_categories = 5L) {
+# `ai_values` as FALSE, TRUE or a unique character vector; anything else is an error.
+sv_ai_values_arg <- function(x) {
+  if (is.null(x) || identical(x, FALSE)) return(FALSE)
+  if (identical(x, TRUE)) return(TRUE)
+  if (is.character(x) && !anyNA(x) && all(nzchar(x))) {
+    return(if (length(x)) unique(as.vector(x)) else FALSE)
+  }
+  stop('`ai_values` must be TRUE, FALSE, NULL or a character vector of "<card name>.<column>" names.',
+       call. = FALSE)
+}
+
+# Which columns of `cards` the checked `ai_values` allows. `allow` runs parallel to
+# `cards` (two cards may share an id). An entry is compared with every
+# "<card name>.<column>" as a whole string, so names may hold dots; an entry that
+# fits two columns allows neither.
+sv_ai_values_match <- function(cards, ai_values) {
+  cols <- lapply(cards, function(card) {
+    if (is.data.frame(card$data)) colnames(card$data) %||% character() else character()
+  })
+  if (isTRUE(ai_values)) return(list(allow = cols, unmatched = character(), ambiguous = character()))
+  allow <- lapply(cols, function(x) character())
+  entries <- if (is.character(ai_values)) ai_values else character()
+  at <- rep(seq_along(cards), lengths(cols))
+  column <- unlist(cols, use.names = FALSE) %||% character()
+  full <- paste0(rep(vapply(cards, function(card) card$name %||% "Table", character(1)), lengths(cols)),
+                 rep(".", length(column)), column)
+  hits <- vapply(entries, function(e) sum(full == e), integer(1))
+  for (i in which(full %in% entries[hits == 1L])) allow[[at[i]]] <- c(allow[[at[i]]], column[i])
+  list(allow = allow, unmatched = unname(entries[hits == 0L]), ambiguous = unname(entries[hits > 1L]))
+}
+
+# The schema text for a checked `ai_values`. `warned` (NULL, or an environment with a
+# character `entries`) keeps a warning about one entry to once.
+sv_ai_schema_context <- function(cards, ai_values, max_categories = 5L, warned = NULL) {
   if (is.null(cards) || (is.list(cards) && length(cards) == 0L)) {
     return("")
   }
@@ -61,14 +84,39 @@ sv_build_schema_context <- function(cards, max_categories = 5L) {
       inherits(cards, c("gt_tbl", "flextable", "table")) || !is.list(cards)) {
     cards <- list(cards)
   }
+  # Allowed columns are named by card, so a named list names its cards. Without a list of
+  # columns the names are left as they were in 0.15.0.
+  nm <- if (is.character(ai_values)) names(cards)
+  cards <- lapply(seq_along(cards), function(i) {
+    card <- cards[[i]]
+    if (inherits(card, "sideview_card")) return(card)
+    name <- if (!is.null(nm) && nzchar(nm[i])) nm[i]
+    tryCatch(sv_normalize(card, name = name), error = function(e) NULL)
+  })
+  cards <- Filter(Negate(is.null), cards)
+
+  found <- sv_ai_values_match(cards, ai_values)
+  unmatched <- found$unmatched
+  ambiguous <- found$ambiguous
+  if (!is.null(warned)) {
+    unmatched <- setdiff(unmatched, warned$entries)
+    ambiguous <- setdiff(ambiguous, warned$entries)
+    warned$entries <- c(warned$entries, unmatched, ambiguous)
+  }
+  if (length(unmatched)) {
+    warning("ai_values names no column on the canvas: ",
+            paste0('"', unmatched, '"', collapse = ", "),
+            '. Use "<card name>.<column>", e.g. "dm.SEX".', call. = FALSE)
+  }
+  for (e in ambiguous) {
+    warning('ai_values entry "', e, '" matches more than one column, so it allows none.', call. = FALSE)
+  }
 
   card_summaries <- character(0)
 
-  for (card in cards) {
-    if (!inherits(card, "sideview_card")) {
-      card <- tryCatch(sv_normalize(card), error = function(e) NULL)
-      if (is.null(card)) next
-    }
+  for (k in seq_along(cards)) {
+    card <- cards[[k]]
+    allowed <- found$allow[[k]]
 
     c_name <- card$name %||% "Table"
     c_id <- card$id %||% "card"
@@ -91,7 +139,7 @@ sv_build_schema_context <- function(cards, max_categories = 5L) {
     lines <- c(
       sprintf("Table: %s (id: %s)", c_name, c_id),
       cdisc_line,
-      sv_schema_dimensions(card, nr, nc),
+      sv_schema_dimensions(card, nr, nc, ranges = length(allowed) > 0L),
       "Columns:"
     )
 
@@ -102,9 +150,17 @@ sv_build_schema_context <- function(cards, max_categories = 5L) {
       for (col in col_names) {
         val <- df[[col]]
         col_type <- class(val)[1]
+        share <- col %in% allowed
 
         detail <- ""
-        if (is.numeric(val)) {
+        if (!share && (is.numeric(val) || inherits(val, "Date") || inherits(val, "POSIXt"))) {
+          detail <- if (all(is.na(val))) "[all NA]" else sprintf("[values not shared; %d NA]", sum(is.na(val)))
+        } else if (!share && is.factor(val)) {
+          detail <- sprintf("[%d levels; %d NA; values not shared]", nlevels(val), sum(is.na(val)))
+        } else if (!share && is.character(val)) {
+          detail <- sprintf("[%d unique values; %d NA; values not shared]",
+                            length(unique(val[!is.na(val)])), sum(is.na(val)))
+        } else if (is.numeric(val)) {
           non_na <- val[!is.na(val)]
           if (length(non_na) == 0L) {
             detail <- "[all NA]"
@@ -172,6 +228,29 @@ sv_build_schema_context <- function(cards, max_categories = 5L) {
   }
 
   paste(card_summaries, collapse = "\n\n")
+}
+
+#' Build a Privacy-Safe Schema Context from Sideview Cards
+#'
+#' Summarizes sideview cards for a language model: table and column names, types,
+#' column labels, dimensions, the CDISC domain line and, per column, counts of
+#' missing and distinct values (and TRUE/FALSE counts for logical columns). No
+#' table value is included unless `ai_values` allows its column: then numbers and
+#' dates give their range, and text and factors give sample values.
+#' Non-tabular widget cards and NULL data are handled safely.
+#'
+#' @param cards A `sideview_card`, a list of `sideview_card`s, or tabular data.
+#' @param max_categories Maximum sample unique categories to report for an allowed
+#'   categorical column. Default is 5.
+#' @param ai_values Which columns may send values: `FALSE` or `NULL` (default) none,
+#'   `TRUE` all, or a character vector of `"<card name>.<column>"`, e.g.
+#'   `c("dm.SEX", "ae.AESEV")`. Matching is exact, including case. An entry that
+#'   matches no column, or more than one, allows nothing and warns.
+#'
+#' @return A character string containing the schema summary.
+#' @export
+sv_build_schema_context <- function(cards, max_categories = 5L, ai_values = FALSE) {
+  sv_ai_schema_context(cards, sv_ai_values_arg(ai_values), max_categories)
 }
 
 #' Build Structured Prompt for Tidyverse LLM Code Generation

@@ -19,7 +19,8 @@ sideview_server(
   gadget = FALSE,
   run_env = parent.frame(),
   cdisc = "auto",
-  state = NULL
+  state = NULL,
+  ai_values = FALSE
 )
 ```
 
@@ -84,6 +85,11 @@ sideview_server(
   cards that read lazy inputs;
   [`sideview()`](https://lauyeehow1986-hub.github.io/sideview/reference/sideview.md)
   embeds the state itself.
+
+- ai_values:
+
+  As for
+  [`sideview()`](https://lauyeehow1986-hub.github.io/sideview/reference/sideview.md).
 
 ## Value
 

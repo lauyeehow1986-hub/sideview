@@ -64,7 +64,7 @@ remotes::install_github("lauyeehow1986-hub/sideview")
   - A data dictionary export (`sv_codebook()`, CSV or XLSX).
 - **Into Your Script**: Insert the generated code at the cursor in RStudio, send it to the console, or run it and keep the result.
 - **Save and Reopen Workspaces**: Card positions, zoom, joins and the pipeline (`sideview(..., state = "canvas.json")`, `sv_save_state()`, `sv_load_state()`).
-- **AI Copilot**: Ask a local **Ollama** model or any **OpenAI-compatible** endpoint for tidyverse code. Only schema summaries are sent, **never raw rows**.
+- **AI Copilot**: Ask a local **Ollama** model or any **OpenAI-compatible** endpoint for tidyverse code. The model gets table and column names, types, labels and counts, **no table values** unless you allow columns with ai_values. What you type and the pipeline code are sent as they are.
 - **Themes and Keyboard**: Light, dark or automatic (follows RStudio), `sv_theme()` or a `bslib::bs_theme()`. Press `?` on the canvas for every shortcut.
 
 ## Quick Start

@@ -21,7 +21,8 @@ sideviewServer(
   llm_fn = NULL,
   cdisc = "auto",
   code_style = c("dplyr", "pharmaverse"),
-  spec = NULL
+  spec = NULL,
+  ai_values = FALSE
 )
 }
 \arguments{
@@ -72,6 +73,8 @@ file, a \code{metacore} object or an \code{\link[=sv_spec]{sv_spec()}}. It is re
 from the browser); the cards are checked again as they come and go, and
 \code{\link[=sv_set_spec]{sv_set_spec()}} changes or clears it. A spec that can't be read gives a warning
 and no spec. Loading a spec from the canvas is a gadget feature: a module has none.}
+
+\item{ai_values}{As for \code{\link[=sideview]{sideview()}}. Set in R only: the browser cannot change it.}
 }
 \value{
 \code{sideviewUI()} returns a \code{shiny.tag.list}. \code{sideviewServer()} returns a

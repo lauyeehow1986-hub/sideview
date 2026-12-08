@@ -17,6 +17,14 @@ list view and the console, not only on the canvas.
 | E | Order agreed 2026-11-22: **E1** `metatools::combine_supp()` code style for SUPP merges; **E2** ADSL merges written with `admiral::derive_vars_merged()`; then `dm` import and export; `pointblank` export; `metacore` spec check (labelled "spec check") | **E1 design approved 2026-11-22**: `plans/2026-11-22-e1-combine-supp-design.md`; plan `plans/2026-11-22-e1-combine-supp-implementation.md` (7 tasks); **E1 done (0.11.0): PR #37 merged 2026-11-29 (b805d63, head 1667433, CI green); RStudio check steps 1-7 passed (user, 2026-11-29)**; **E2 done (0.12.0): PR #39 merged 2026-11-29 (c56e4db); RStudio check steps 1-8 passed (user, 2026-11-29; dialog, and step 8 also pane and browser)**; Copy button fix: PR #40 merged 2026-11-29 (d0eb152), all RStudio checks passed (user). **E3 (`dm` import and export, 0.13.0) done: PR #43 merged 2026-12-06 (e810f6a); RStudio checks passed in all three viewers (user, 2026-12-06)**; spec `plans/2026-11-30-e3-dm-design.md`, plan `plans/2026-11-30-e3-dm-implementation.md`. **E4 (`pointblank` export, 0.14.0) done: PR #44 merged 2026-12-06 (8ecf3bd); RStudio checks passed in the dialog, the Viewer pane and the external browser (user, 2026-12-07)**; spec `plans/2026-12-06-e4-pointblank-design.md`. **E5 (`metacore` spec check, 0.15.0) done: PR #46 merged 2026-12-08 (9ac421c, CI green); RStudio checks passed in the dialog, the Viewer pane and the external browser (user, 2026-12-08)**; spec `plans/2026-12-07-e5-spec-check-design.md`, plan `plans/2026-12-07-e5-spec-check-implementation.md` (11 tasks). |
 
 Other pending tasks:
+- 2026-12-08 (0.16.0 `ai_values`), reported by the user in RStudio: all steps passed (default sends no values;
+  listed columns, `TRUE` and a mistyped entry; keyboard scroll of the chat; `sideview()` in the dialog, Viewer
+  pane and external browser; the spec message once). The missing full stop before the template hint, seen in
+  that check, was fixed afterwards (unit test only). Next: push and PR, merge, then CRAN in January.
+- 2026-12-08 (0.16.0 whole-branch review): module canvases shared `session$userData$copilot_history`, so one
+  canvas's allowed values could reach another's model; the history key now carries the module `ns`. The longer
+  greeting made the chat list scroll at 375 px (axe `scrollable-region-focusable`): it is now `tabindex="0"`
+  `role="log"`. Run a11y tests after changing UI copy.
 - 2026-12-08 (E5, found in the user's RStudio check): RStudio colours cli messages, so the
   benign-warning filters never matched and `problems` held escape codes. Messages are now stripped before
   matching or showing; the script's `select_dataset()` uses `verbose = "silent"`. Unit tests with colour on;
@@ -45,6 +53,18 @@ Other pending tasks:
       in the user's folder.
 - [ ] Unscheduled backlog (see "Backlog" below): validation rules (pointblank) built in E4 (0.14.0, `e/pointblank`); PHI/PII column tagging; Quarto/R-script pipeline export; very wide tables (column virtualisation untested).
 
+
+### 2026-12-08 - 0.16.0: the AI sees no table values unless ai_values allows them
+- **Change:** the AI schema text drops values (ranges, factor levels, example values) by default; `ai_values`
+  (FALSE, TRUE or "<card>.<column>" names) on sideview(), sideview_addin(), sideview_server() and sideviewServer(),
+  never read from the browser. sv_build_schema_context() has the same argument. Copilot greeting, README, help and
+  NEWS say what is sent. A spec that can't be read says so once.
+- **Why:** earlier versions, including 0.12.0 on CRAN, sent table values to the model. Design and plan:
+  `plans/2026-12-08-ai-values-design.md`, `plans/2026-12-08-ai-values-implementation.md`.
+- **Verification:** llm, app, module, e2e, features-verification, lifecycle and cdisc tests pass; greeting checked
+  in headless Chrome at 1400 and 700 px wide (wraps inside the drawer, no overflow).
+- **Pending:** RStudio check of the gadget Copilot greeting and an AI call with and without ai_values (user, late
+  December); then submit 0.16.0 to CRAN in January.
 
 ### 2026-11-17 - D1 manual checks and the a11y CI fix
 - **Change:** D1 manual checks run with the user in RStudio (R 4.5.1), Viewer pane, Edge (external browser), the built-in browser, and a saved widget page. PR #24: the derive-offers axe test waited for nothing while the drawer faded in (200 ms), so axe read contrast against partial opacity; the test now waits for opacity 1 and no running animations. The a11y CI job had been failing on `main` since 0.9.0 (3 then 4 failures); only 1 reproduced locally, the other 3 were CI-only: the column inspector selects had no colour rules, so Linux Chrome rendered them light in the dark theme (axe color-contrast, module mode, drawer inspect). Fixed in PR #27; PR #26 (merged) makes the CI a11y script print each failing test. The a11y job is green on #27.

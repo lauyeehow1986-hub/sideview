@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">sideview</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.15.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.16.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -35,6 +35,12 @@
       <small>Source: <a href="https://github.com/lauyeehow1986-hub/sideview/blob/HEAD/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.16.0" id="sideview-0160">sideview 0.16.0<a class="anchor" aria-label="anchor" href="#sideview-0160"></a></h2>
+<p>The AI bar and the Copilot no longer send table values to the model. Earlier versions, including 0.12.0 on CRAN, sent up to five values of each text column, factor levels, and the range of each number and date column. Now the model gets table and column names, types, labels and counts. <code>ai_values = TRUE</code> brings the old behaviour back, or name the columns whose values may be sent, such as <code>ai_values = c("dm.SEX", "ae.AESEV")</code>, in <code><a href="../reference/sideview.html">sideview()</a></code>, <code><a href="../reference/sideview_addin.html">sideview_addin()</a></code>, <code><a href="../reference/sideview_server.html">sideview_server()</a></code> or <code><a href="../reference/sideviewUI.html">sideviewServer()</a></code>. What you type, the chat so far and the pipeline code are still sent as they are.</p>
+<p>Two module canvases on one page no longer share one Copilot chat. The chat list can be reached and scrolled with the keyboard.</p>
+<p>A spec that can’t be read now says “Can’t read this spec” once, with the template hint as its own sentence.</p>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.15.0" id="sideview-0150">sideview 0.15.0<a class="anchor" aria-label="anchor" href="#sideview-0150"></a></h2>
 <p>Spec check (E5): the tables on the canvas are compared with a dataset specification (the <code>metacore</code> package), and where they disagree is shown on the cards, in a Spec check view and in the column inspector. <code>metacore</code> and <code>metatools</code> stay optional (Suggests); they are needed to read a spec and to run the script.</p>

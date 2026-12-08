@@ -1,3 +1,17 @@
+# sideview 0.16.0
+
+The AI bar and the Copilot no longer send table values to the model. Earlier versions, including 0.12.0 on CRAN,
+sent up to five values of each text column, factor levels, and the range of each number and date column. Now the
+model gets table and column names, types, labels and counts. `ai_values = TRUE` brings the old behaviour back, or
+name the columns whose values may be sent, such as `ai_values = c("dm.SEX", "ae.AESEV")`, in `sideview()`,
+`sideview_addin()`, `sideview_server()` or `sideviewServer()`. What you type, the chat so far and the pipeline code
+are still sent as they are.
+
+Two module canvases on one page no longer share one Copilot chat. The chat list can be reached and scrolled with
+the keyboard.
+
+A spec that can't be read now says "Can't read this spec" once, with the template hint as its own sentence.
+
 # sideview 0.15.0
 
 Spec check (E5): the tables on the canvas are compared with a dataset specification (the `metacore` package), and

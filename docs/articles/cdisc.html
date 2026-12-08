@@ -28,7 +28,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">sideview</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.15.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.16.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -788,8 +788,9 @@ cards still run detection when they are built. A named
 each verb.</li>
 <li>Dataset-JSON reading was checked against <code>datasetjson</code>
 0.4.1; if a file’s structure differs, it is skipped with a warning.</li>
-<li>The Copilot gets column labels and a domain line as schema text,
-never row data.</li>
+<li>The Copilot gets column labels and a domain line as schema text, and
+table values only for columns you allow with <code>ai_values</code>.
+What you type and the pipeline code are sent as they are.</li>
 <li>The label row is placed from one measurement of the header height,
 so it could sit off if a header grows taller later.</li>
 <li>The interface was checked in headless Chrome and by hand in

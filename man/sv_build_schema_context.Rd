@@ -4,19 +4,27 @@
 \alias{sv_build_schema_context}
 \title{Build a Privacy-Safe Schema Context from Sideview Cards}
 \usage{
-sv_build_schema_context(cards, max_categories = 5L)
+sv_build_schema_context(cards, max_categories = 5L, ai_values = FALSE)
 }
 \arguments{
 \item{cards}{A \code{sideview_card}, a list of \code{sideview_card}s, or tabular data.}
 
-\item{max_categories}{Maximum sample unique categories to report for categorical columns. Default is 5.}
+\item{max_categories}{Maximum sample unique categories to report for an allowed
+categorical column. Default is 5.}
+
+\item{ai_values}{Which columns may send values: \code{FALSE} or \code{NULL} (default) none,
+\code{TRUE} all, or a character vector of \code{"<card name>.<column>"}, e.g.
+\code{c("dm.SEX", "ae.AESEV")}. Matching is exact, including case. An entry that
+matches no column, or more than one, allows nothing and warns.}
 }
 \value{
-A character string containing the privacy-safe schema summary.
+A character string containing the schema summary.
 }
 \description{
-Summarizes the metadata of sideview cards (table names, dimensions, column
-names, types, value ranges for numerics/dates, sample levels for factors, and
-unique samples for characters) without leaking full raw row data or records.
+Summarizes sideview cards for a language model: table and column names, types,
+column labels, dimensions, the CDISC domain line and, per column, counts of
+missing and distinct values (and TRUE/FALSE counts for logical columns). No
+table value is included unless \code{ai_values} allows its column: then numbers and
+dates give their range, and text and factors give sample values.
 Non-tabular widget cards and NULL data are handled safely.
 }
