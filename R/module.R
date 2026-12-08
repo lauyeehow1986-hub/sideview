@@ -50,6 +50,7 @@
 #'   from the browser); the cards are checked again as they come and go, and
 #'   [sv_set_spec()] changes or clears it. A spec that can't be read gives a warning
 #'   and no spec. Loading a spec from the canvas is a gadget feature: a module has none.
+#' @param ai_values As for [sideview()]. Set in R only: the browser cannot change it.
 #'
 #' @return `sideviewUI()` returns a `shiny.tag.list`. `sideviewServer()` returns a
 #'   `sideview_proxy`: a list with the reactives `code()` (the composed code, `""`
@@ -89,7 +90,8 @@ sideviewUI <- function(id, height = "600px", title = NULL, theme = "auto",
 #' @rdname sideviewUI
 #' @export
 sideviewServer <- function(id, cards = list(), state = NULL, llm_fn = NULL, cdisc = "auto",
-                          code_style = c("dplyr", "pharmaverse"), spec = NULL) {
+                          code_style = c("dplyr", "pharmaverse"), spec = NULL, ai_values = FALSE) {
+  ai_values <- sv_ai_values_arg(ai_values)
   force(cards)
   cdisc <- sv_cdisc_check_arg(cdisc)
   code_style <- match.arg(code_style)
@@ -113,7 +115,7 @@ sideviewServer <- function(id, cards = list(), state = NULL, llm_fn = NULL, cdis
       sv_cdisc_finalize(initial, cdisc)
     }
     impl <- sideview_server_impl(input, output, session, initial, llm, NULL, NULL, module = TRUE,
-                                cdisc = cdisc)
+                                cdisc = cdisc, ai_values = ai_values)
     ctl <- impl$ctl
     ctl$forget <- impl$forget
     ctl$cdisc <- cdisc

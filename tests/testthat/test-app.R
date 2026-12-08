@@ -1260,3 +1260,75 @@ test_that("view = sets data-sv-view on the container and is validated", {
   expect_error(sideview(mtcars, view = "grid", run = FALSE), "should be one of")
   expect_s3_class(sideview(mtcars, view = "list", run = FALSE), "shiny.appobj")
 })
+
+test_that("the gadget sends no table values to the model by default", {
+  cap <- ai_capture()
+  shiny::testServer(sideview_server(list(dm = ai_dm()), llm_fn = cap$fn), {
+    session$setInputs(run_ai_prompt = list(prompt = "count rows", ai_values = TRUE))
+    session$setInputs(send_copilot_chat = list(message = "hi", ai_values = TRUE))
+  })
+  expect_length(cap$prompts, 2L)
+  for (p in cap$prompts) {
+    expect_false(grepl("Zed Quorra", p, fixed = TRUE))
+    expect_false(grepl("34 to 71", p, fixed = TRUE))
+    expect_true(grepl("NAME", p, fixed = TRUE))
+    expect_true(grepl("AGE", p, fixed = TRUE))
+  }
+})
+
+test_that("the gadget sends the allowed columns", {
+  cap <- ai_capture()
+  shiny::testServer(sideview_server(list(dm = ai_dm()), llm_fn = cap$fn, ai_values = "dm.AGE"), {
+    session$setInputs(run_ai_prompt = list(prompt = "count rows"))
+    session$setInputs(send_copilot_chat = list(message = "hi"))
+  })
+  expect_length(cap$prompts, 2L)
+  for (p in cap$prompts) {
+    expect_true(grepl("[range: 34 to 71]", p, fixed = TRUE))
+    expect_false(grepl("Zed Quorra", p, fixed = TRUE))
+  }
+})
+
+test_that("an unmatched ai_values entry warns once per session", {
+  cap <- ai_capture()
+  warns <- character()
+  withCallingHandlers(
+    shiny::testServer(sideview_server(list(dm = ai_dm()), llm_fn = cap$fn, ai_values = "dm.SEXX"), {
+      session$setInputs(run_ai_prompt = list(prompt = "one"))
+      session$setInputs(run_ai_prompt = list(prompt = "two"))
+    }),
+    warning = function(w) {
+      warns <<- c(warns, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    }
+  )
+  expect_length(cap$prompts, 2L)
+  expect_identical(sum(grepl("dm.SEXX", warns, fixed = TRUE)), 1L)
+})
+
+test_that("sideview() and sideview_addin() check and pass ai_values on", {
+  e <- new.env()
+  e$dm <- ai_dm()
+  expect_error(sideview(dm = ai_dm(), ai_values = 1, run = FALSE), "must be TRUE, FALSE, NULL")
+  expect_error(sideview_addin(env = e, ai_values = 1, run = FALSE), "must be TRUE, FALSE, NULL")
+  cap <- ai_capture()
+  testthat::local_mocked_bindings(sv_call_llm = cap$fn)
+  app <- sideview_addin(env = e, ai_values = "dm.AGE", run = FALSE)
+  shiny::testServer(app, {
+    session$setInputs(run_ai_prompt = list(prompt = "x"))
+  })
+  expect_length(cap$prompts, 1L)
+  expect_true(grepl("[range: 34 to 71]", cap$prompts[[1]], fixed = TRUE))
+})
+
+test_that("the direct sideview_server(input, output, session) form takes ai_values", {
+  cap <- ai_capture()
+  server <- function(input, output, session) {
+    sideview_server(input, output, session, list(dm = ai_dm()), llm_fn = cap$fn, ai_values = "dm.AGE")
+  }
+  shiny::testServer(server, {
+    session$setInputs(run_ai_prompt = list(prompt = "x"))
+  })
+  expect_length(cap$prompts, 1L)
+  expect_true(grepl("[range: 34 to 71]", cap$prompts[[1]], fixed = TRUE))
+})

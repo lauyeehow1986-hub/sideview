@@ -25,7 +25,10 @@
 #' @noRd
 sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_fn, console_fn,
                                  gadget = FALSE, lifecycle = NULL, run_env = globalenv(),
-                                 module = FALSE, cdisc = "auto", state = NULL) {
+                                 module = FALSE, cdisc = "auto", state = NULL, ai_values = FALSE) {
+  # Which values the model may see: set by the R caller only, never read from an input.
+  ai_warned <- new.env(parent = emptyenv()) # unmatched entries already warned about
+  ai_warned$entries <- character()
   # One mutable store is the single source of truth for the cards.
   card_store <- sv_card_store(sv_normalize_cards(cards))
   # The cards as they are now (a module changes them while it runs).
@@ -836,7 +839,7 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
     evt <- input$run_ai_prompt
     if (is.null(evt) || is.null(evt$prompt) || !nzchar(evt$prompt)) return()
 
-    schema <- sv_build_schema_context(current_cards())
+    schema <- sv_ai_schema_context(current_cards(), ai_values, warned = ai_warned)
     prompt_obj <- sv_build_prompt(evt$prompt, schema_context = schema)
     # In a module the browser is untrusted: backend, model, endpoint and key come only
     # from the options / environment, never from the input.
@@ -906,7 +909,7 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
       current_code <- NULL
     }
 
-    schema <- sv_build_schema_context(current_cards())
+    schema <- sv_ai_schema_context(current_cards(), ai_values, warned = ai_warned)
     prompt_obj <- sv_build_chat_prompt(
       user_message = user_msg,
       history = history,
@@ -1186,6 +1189,8 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
 #' @param state Optional workspace state (a `sideview_state` list, as [sideview()] passes it). The gadget uses it
 #'   to build, on whole tables, the derived cards that read lazy inputs; `sideview()` embeds the state itself.
 #'
+#' @param ai_values As for [sideview()].
+#'
 #' @return A Shiny server function `function(input, output, session)`.
 #' @export
 sideview_server <- function(cards = list(),
@@ -1196,8 +1201,10 @@ sideview_server <- function(cards = list(),
                             gadget = FALSE,
                             run_env = parent.frame(),
                             cdisc = "auto",
-                            state = NULL) {
+                            state = NULL,
+                            ai_values = FALSE) {
   force(run_env) # parent.frame() is lazy: resolve it while the caller is on the stack
+  ai_values <- sv_ai_values_arg(ai_values)
   cdisc <- sv_cdisc_check_arg(cdisc)
   dots <- list(...)
   # If invoked directly as sideview_server(input, output, session, ...)
@@ -1207,14 +1214,15 @@ sideview_server <- function(cards = list(),
     session <- dots[[2]]
     extra_cards <- if (length(dots) >= 3) dots[[3]] else list()
     return(sideview_server_impl(input, output, session, extra_cards, llm_fn, insert_fn, console_fn,
-                                gadget = gadget, run_env = run_env, cdisc = cdisc))
+                                gadget = gadget, run_env = run_env, cdisc = cdisc,
+                                ai_values = ai_values))
   }
 
   lifecycle <- sv_new_lifecycle()
   function(input, output, session) {
     sideview_server_impl(input, output, session, cards, llm_fn, insert_fn, console_fn,
                          gadget = gadget, lifecycle = lifecycle, run_env = run_env, cdisc = cdisc,
-                         state = state)
+                         state = state, ai_values = ai_values)
   }
 }
 
