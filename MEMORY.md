@@ -20,7 +20,7 @@ Other pending tasks:
 - 2026-12-08 (0.16.0 `ai_values`), reported by the user in RStudio: all steps passed (default sends no values;
   listed columns, `TRUE` and a mistyped entry; keyboard scroll of the chat; `sideview()` in the dialog, Viewer
   pane and external browser; the spec message once). The missing full stop before the template hint, seen in
-  that check, was fixed afterwards (unit test only). Next: push and PR, merge, then CRAN in January.
+  that check, was fixed afterwards (unit test only). Merged as PR #48 on 2026-12-08 (77e935e). Next: CRAN in January.
 - 2026-12-08 (0.16.0 whole-branch review): module canvases shared `session$userData$copilot_history`, so one
   canvas's allowed values could reach another's model; the history key now carries the module `ns`. The longer
   greeting made the chat list scroll at 375 px (axe `scrollable-region-focusable`): it is now `tabindex="0"`
@@ -46,12 +46,12 @@ Other pending tasks:
       suggestions button and Esc.)
 - [x] E3: RStudio checks by the user (dialog, Viewer pane and external browser passed 2026-12-06)
 - [x] E3: pushed and merged (PR #43).
-- [ ] CRAN: 0.13.0 to 0.15.0 are not released (CRAN has 0.12.0). Suggested: submit in January 2027.
-- [ ] Cleanup (only when the user asks): local branches already merged into `main` (`d/d2-stack`, `d2/plan`,
-      `docs/d2-rstudio-checks`, `docs/d2-stack-spec`, `docs/e1-notes`, `docs/news-rstudio-done`, `docs/roadmap-d2-done`,
-      `docs/roadmap-d3-done`, `e/derive-vars-merged`, `fix/copy-clipboard`). Keep `docs/readme-cran`: it is checked out
-      in the user's folder.
-- [ ] Unscheduled backlog (see "Backlog" below): validation rules (pointblank) built in E4 (0.14.0, `e/pointblank`); PHI/PII column tagging; Quarto/R-script pipeline export; very wide tables (column virtualisation untested).
+- [ ] CRAN: 0.13.0 to 0.16.0 are not released. CRAN has 0.12.0 (accepted; confirmed by the user, 2026-12-08). Submit
+      0.16.0 in January 2027: update `cran-comments.md`, run `--as-cran` and win-builder, then tag and release.
+- [x] Cleanup (asked by the user, 2026-12-08): 19 local branches already merged into `main` deleted. Kept:
+      `docs/readme-cran` (checked out in the user's folder), and `d/d3-compare`, `docs/memory-d1-done`,
+      `e/combine-supp`, which hold commits that are not in `main`.
+- [ ] Unscheduled backlog (see "Backlog" below): validation rules (pointblank) built in E4 (0.14.0, `e/pointblank`); PHI/PII column tagging (the AI side is covered by `ai_values`, 0.16.0); Quarto/R-script pipeline export; very wide tables (column virtualisation untested).
 
 
 ### 2026-12-08 - 0.16.0: the AI sees no table values unless ai_values allows them
@@ -63,8 +63,8 @@ Other pending tasks:
   `plans/2026-12-08-ai-values-design.md`, `plans/2026-12-08-ai-values-implementation.md`.
 - **Verification:** llm, app, module, e2e, features-verification, lifecycle and cdisc tests pass; greeting checked
   in headless Chrome at 1400 and 700 px wide (wraps inside the drawer, no overflow).
-- **Pending:** RStudio check of the gadget Copilot greeting and an AI call with and without ai_values (user, late
-  December); then submit 0.16.0 to CRAN in January.
+- **Checked and merged:** the user's RStudio checks passed and PR #48 is merged (2026-12-08). Submit to CRAN in
+  January.
 
 ### 2026-11-17 - D1 manual checks and the a11y CI fix
 - **Change:** D1 manual checks run with the user in RStudio (R 4.5.1), Viewer pane, Edge (external browser), the built-in browser, and a saved widget page. PR #24: the derive-offers axe test waited for nothing while the drawer faded in (200 ms), so axe read contrast against partial opacity; the test now waits for opacity 1 and no running animations. The a11y CI job had been failing on `main` since 0.9.0 (3 then 4 failures); only 1 reproduced locally, the other 3 were CI-only: the column inspector selects had no colour rules, so Linux Chrome rendered them light in the dark theme (axe color-contrast, module mode, drawer inspect). Fixed in PR #27; PR #26 (merged) makes the CI a11y script print each failing test. The a11y job is green on #27.
