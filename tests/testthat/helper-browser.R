@@ -177,10 +177,14 @@ sv_stk_app <- paste0(
 sv_stk_total_rows <- function() nrow(eval(parse(text = sv_stk_wave1))) + nrow(eval(parse(text = sv_stk_wave2)))
 
 # Real mouse click on the centre of the first element matching `sel`.
+# The target must also hold still: opening the drawer slides the toolbar for ~160 ms,
+# and a press or release sent in that time lands on whatever is behind.
 sv_stk_click <- function(b, sel) {
   q <- as.character(jsonlite::toJSON(sel, auto_unbox = TRUE))
-  ok <- sv_wait_js(b, sprintf("(() => { const x = document.querySelector(%s); if (!x || x.disabled) return false;
+  ok <- sv_wait_js(b, sprintf("(async () => { const x = document.querySelector(%s); if (!x || x.disabled) return false;
     x.scrollIntoView({block: 'center'}); const r = x.getBoundingClientRect();
+    await new Promise(done => setTimeout(done, 60));
+    const now = x.getBoundingClientRect(); if (now.left !== r.left || now.top !== r.top) return false;
     const h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
     return !!h && (h === x || x.contains(h) || (!!h.closest('label') && h.closest('label').contains(x))); })()", q), timeout = 30)
   testthat::expect_true(ok, info = sel)
