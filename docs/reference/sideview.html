@@ -11,7 +11,7 @@ discrepancy recoding, and LLM-assisted tidyverse code generation."><meta propert
 
     <a class="navbar-brand me-2" href="../index.html">sideview</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.15.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.16.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -59,6 +59,7 @@ discrepancy recoding, and LLM-assisted tidyverse code generation.</p>
 <span>  code_style <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"dplyr"</span>, <span class="st">"pharmaverse"</span><span class="op">)</span>,</span>
 <span>  view <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/options.html" class="external-link">getOption</a></span><span class="op">(</span><span class="st">"sideview.view"</span>, <span class="st">"canvas"</span><span class="op">)</span>,</span>
 <span>  access <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/options.html" class="external-link">getOption</a></span><span class="op">(</span><span class="st">"sideview.access"</span>, <span class="cn">FALSE</span><span class="op">)</span>,</span>
+<span>  ai_values <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  env <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/sys.parent.html" class="external-link">parent.frame</a></span><span class="op">(</span><span class="op">)</span>,</span>
 <span>  run <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/interactive.html" class="external-link">interactive</a></span><span class="op">(</span><span class="op">)</span></span>
 <span><span class="op">)</span></span></code></pre></div>
@@ -136,6 +137,16 @@ one leaves it as it is.</p></dd>
 <dd><p><code>TRUE</code> starts with the Accessible canvas switch on. The default is
 <code>getOption("sideview.access", FALSE)</code>; the switch in the <code>?</code> list is remembered in
 the browser and wins.</p></dd>
+
+
+<dt id="arg-ai-values">ai_values<a class="anchor" aria-label="anchor" href="#arg-ai-values"></a></dt>
+<dd><p>Which table values the AI bar and the Copilot may send to the
+model. By default (<code>FALSE</code>) it gets table and column names, types, labels, the
+CDISC domain and counts (rows, columns, missing values, unique values, factor
+levels), and no values from the tables. <code>TRUE</code> also sends ranges, factor levels
+and examples of every column. A character vector of <code>"&lt;card name&gt;.&lt;column&gt;"</code>
+names, such as <code>c("dm.SEX", "ae.AESEV")</code>, sends them for those columns only.
+What you type, the chat so far and the pipeline code are always sent.</p></dd>
 
 
 <dt id="arg-env">env<a class="anchor" aria-label="anchor" href="#arg-env"></a></dt>
@@ -268,8 +279,10 @@ or <code>"llama3.2"</code> for Ollama, and <code>SIDEVIEW_OPENAI_MODEL</code> or
 before answering. Default <code>FALSE</code>, so they answer promptly.</p></dd>
 
 
-</dl><p>Only schema summaries (column names, types and simple profiles) are sent to
-the model, never raw rows.</p>
+</dl><p>By default the model gets table and column names, types, labels, dimensions and
+counts, but no table values; <code>ai_values</code> allows the values of named columns.
+What you type, the chat and the current pipeline code are always sent, and the
+code can hold values from filters and recodes.</p>
     </div>
 
     <div class="section level2">

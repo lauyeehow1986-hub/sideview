@@ -28,7 +28,7 @@
 
     <a class="navbar-brand me-2" href="index.html">sideview</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.15.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.16.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -137,7 +137,7 @@
 <li>
 <strong>Save and Reopen Workspaces</strong>: Card positions, zoom, joins and the pipeline (<code>sideview(..., state = "canvas.json")</code>, <code><a href="reference/sv_save_state.html">sv_save_state()</a></code>, <code><a href="reference/sv_load_state.html">sv_load_state()</a></code>).</li>
 <li>
-<strong>AI Copilot</strong>: Ask a local <strong>Ollama</strong> model or any <strong>OpenAI-compatible</strong> endpoint for tidyverse code. Only schema summaries are sent, <strong>never raw rows</strong>.</li>
+<strong>AI Copilot</strong>: Ask a local <strong>Ollama</strong> model or any <strong>OpenAI-compatible</strong> endpoint for tidyverse code. The model gets table and column names, types, labels and counts, <strong>no table values</strong> unless you allow columns with ai_values. What you type and the pipeline code are sent as they are.</li>
 <li>
 <strong>Themes and Keyboard</strong>: Light, dark or automatic (follows RStudio), <code><a href="reference/sv_theme.html">sv_theme()</a></code> or a <code><a href="https://rstudio.github.io/bslib/reference/bs_theme.html" class="external-link">bslib::bs_theme()</a></code>. Press <code>?</code> on the canvas for every shortcut.</li>
 </ul>

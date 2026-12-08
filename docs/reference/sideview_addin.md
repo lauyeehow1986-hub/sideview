@@ -10,7 +10,8 @@ gadget.
 sideview_addin(
   env = .GlobalEnv,
   viewer = sv_default_viewer(),
-  run = interactive()
+  run = interactive(),
+  ai_values = FALSE
 )
 ```
 
@@ -37,6 +38,11 @@ sideview_addin(
 
   Logical indicating whether to execute the gadget. Default
   [`interactive()`](https://rdrr.io/r/base/interactive.html).
+
+- ai_values:
+
+  As for
+  [`sideview()`](https://lauyeehow1986-hub.github.io/sideview/reference/sideview.md).
 
 ## Value
 

@@ -31,7 +31,8 @@ sideviewServer(
   llm_fn = NULL,
   cdisc = "auto",
   code_style = c("dplyr", "pharmaverse"),
-  spec = NULL
+  spec = NULL,
+  ai_values = FALSE
 )
 ```
 
@@ -126,6 +127,12 @@ sideviewServer(
   changes or clears it. A spec that can't be read gives a warning and no
   spec. Loading a spec from the canvas is a gadget feature: a module has
   none.
+
+- ai_values:
+
+  As for
+  [`sideview()`](https://lauyeehow1986-hub.github.io/sideview/reference/sideview.md).
+  Set in R only: the browser cannot change it.
 
 ## Value
 

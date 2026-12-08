@@ -19,6 +19,7 @@ sideview(
   code_style = c("dplyr", "pharmaverse"),
   view = getOption("sideview.view", "canvas"),
   access = getOption("sideview.access", FALSE),
+  ai_values = FALSE,
   env = parent.frame(),
   run = interactive()
 )
@@ -113,6 +114,17 @@ sideview(
   `TRUE` starts with the Accessible canvas switch on. The default is
   `getOption("sideview.access", FALSE)`; the switch in the `?` list is
   remembered in the browser and wins.
+
+- ai_values:
+
+  Which table values the AI bar and the Copilot may send to the model.
+  By default (`FALSE`) it gets table and column names, types, labels,
+  the CDISC domain and counts (rows, columns, missing values, unique
+  values, factor levels), and no values from the tables. `TRUE` also
+  sends ranges, factor levels and examples of every column. A character
+  vector of `"<card name>.<column>"` names, such as
+  `c("dm.SEX", "ae.AESEV")`, sends them for those columns only. What you
+  type, the chat so far and the pipeline code are always sent.
 
 - env:
 
@@ -274,8 +286,11 @@ zoom to that card.
   `TRUE` lets Ollama reasoning models "think" before answering. Default
   `FALSE`, so they answer promptly.
 
-Only schema summaries (column names, types and simple profiles) are sent
-to the model, never raw rows.
+By default the model gets table and column names, types, labels,
+dimensions and counts, but no table values; `ai_values` allows the
+values of named columns. What you type, the chat and the current
+pipeline code are always sent, and the code can hold values from filters
+and recodes.
 
 ## Examples
 

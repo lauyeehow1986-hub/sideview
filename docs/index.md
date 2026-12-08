@@ -138,8 +138,10 @@ Or install the development version from GitHub:
   [`sv_save_state()`](https://lauyeehow1986-hub.github.io/sideview/reference/sv_save_state.md),
   [`sv_load_state()`](https://lauyeehow1986-hub.github.io/sideview/reference/sv_load_state.md)).
 - **AI Copilot**: Ask a local **Ollama** model or any
-  **OpenAI-compatible** endpoint for tidyverse code. Only schema
-  summaries are sent, **never raw rows**.
+  **OpenAI-compatible** endpoint for tidyverse code. The model gets
+  table and column names, types, labels and counts, **no table values**
+  unless you allow columns with ai_values. What you type and the
+  pipeline code are sent as they are.
 - **Themes and Keyboard**: Light, dark or automatic (follows RStudio),
   [`sv_theme()`](https://lauyeehow1986-hub.github.io/sideview/reference/sv_theme.md)
   or a
