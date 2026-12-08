@@ -572,3 +572,14 @@ test_that("sideview_widget says a match warning once, as the notice", {
   expect_identical(w, "match names no card: nope")
   expect_identical(x$x$options$spec$notice, "match names no card: nope")
 })
+
+test_that("a template read as P21 by auto layout points to sv_spec_map()", {
+  skip_if_not_installed("metacore")
+  skip_if_not_installed("metatools")
+  skip_if_not_installed("writexl")
+  files <- sv_spec_template(withr::local_tempdir())
+  expect_error(sv_spec(files[["xlsx"]]), "For a company template, use sv_spec(path, map = sv_spec_map(...))",
+               fixed = TRUE)
+  err <- tryCatch(sv_spec(files[["xlsx"]], layout = "p21"), error = conditionMessage)
+  expect_false(grepl("company template", err))
+})

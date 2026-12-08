@@ -98,7 +98,8 @@ sv_as_spec <- function(x, expr, layout = "auto", map = NULL, match = NULL, ...) 
          call. = FALSE)
   }
   dots <- list(...)
-  if (identical(layout, "auto")) layout <- sv_spec_detect(x, map)
+  auto <- identical(layout, "auto")
+  if (auto) layout <- sv_spec_detect(x, map)
   if (identical(layout, "map") && is.null(map)) {
     stop("layout = \"map\" needs `map = sv_spec_map(...)`.", call. = FALSE)
   }
@@ -115,7 +116,11 @@ sv_as_spec <- function(x, expr, layout = "auto", map = NULL, match = NULL, ...) 
     )
   }
   res <- tryCatch(read(), error = function(e) {
-    sv_spec_error(paste0("Can't read this spec as the ", name, " layout: ", conditionMessage(e)))
+    # auto takes any other .xlsx for P21, so a company template ends up here
+    hint <- if (auto && layout == "p21" && file.exists(x)) {
+      " For a company template, use sv_spec(path, map = sv_spec_map(...)) in R."
+    }
+    sv_spec_error(paste0("Can't read this spec as the ", name, " layout: ", conditionMessage(e), hint))
   })
   suffix <- c(p21 = "(P21)", define = "(define.xml)", redcap = "(REDCap)", map = "(template)")[[layout]]
   structure(list(
