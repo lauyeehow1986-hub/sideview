@@ -28,7 +28,7 @@
 
     <a class="navbar-brand me-2" href="index.html">sideview</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.13.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.15.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -106,9 +106,13 @@
 <li>
 <strong>Pharmaverse Code</strong>: <code>code_style = "pharmaverse"</code> (or the Code select in the pipeline bar) writes a SUPP– merge with <code><a href="https://pharmaverse.github.io/metatools/reference/combine_supp.html" class="external-link">metatools::combine_supp()</a></code> when its result equals the <code>dplyr</code> code’s, and says why when it does not. Running that code needs <code>metatools</code> 0.3.0 or later.</li>
 <li>
-<strong>Join Columns and <code>admiral</code></strong>: a join step has a <strong>Columns</strong> picker to bring in only some of the right table’s columns, and in the pharmaverse style an eligible left join is written with <code><a href="https:/pharmaverse.github.io/admiral/v1.5.0/cran-release/reference/derive_vars_merged.html">admiral::derive_vars_merged()</a></code> when its result equals the <code>dplyr</code> code’s, and says why when it does not. Running that code needs <code>admiral</code> 1.1.0 or later.</li>
+<strong>Join Columns and <code>admiral</code></strong>: a join step has a <strong>Columns</strong> picker to bring in only some of the right table’s columns, and in the pharmaverse style an eligible left join is written with <code><a href="https:/pharmaverse.github.io/admiral/v1.6.1/cran-release/reference/derive_vars_merged.html">admiral::derive_vars_merged()</a></code> when its result equals the <code>dplyr</code> code’s, and says why when it does not. Running that code needs <code>admiral</code> 1.1.0 or later.</li>
 <li>
 <strong><code>dm</code> Objects</strong>: open a <code>dm</code> object (the <code>dm</code> package) as one card per table, accept its keys, drawn as dashed lines, as joins, and copy the canvas back out as <code>dm</code> code from the <strong>Data model</strong> view.</li>
+<li>
+<strong>Validation Rules</strong>: add range, allowed-values, no-missing and unique rules in the column inspector, and copy them out, with the keys and foreign keys of the canvas, as a <code>pointblank</code> script from the <strong>Validation rules</strong> view. The script prints every report and stops once at the end if a check fails.</li>
+<li>
+<strong>Spec Check</strong>: pass <code>spec =</code> (a P21 / pilot Excel, define.xml or REDCap file, a <code>metacore</code> object, or a company template read through <code><a href="reference/sv_spec_map.html">sv_spec_map()</a></code>) to see missing and extra variables, values outside a codelist and keys that do not identify a row, on the cards and in the <strong>Spec check</strong> view. The view writes a <code>metacore</code> and <code>metatools</code> script that repeats the check and stops once at the end if a check fails. The gadget shows it; a module keeps it in R (the proxy’s <code>spec_code()</code>) and never sends it to the browser; a widget shows it only with <code>spec_code = TRUE</code>.</li>
 <li>
 <strong>Date-Window Joins</strong>: Click the calendar on a join step to join on a date rule (a window of days, between, nearest before or after, overlaps). The join check shows the rows the rule dropped, and <strong>Strict</strong> adds dplyr’s <code>relationship</code> and <code>unmatched</code> checks.</li>
 <li>

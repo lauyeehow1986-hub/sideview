@@ -16,6 +16,8 @@ save_sideview(
   cdisc = "auto",
   view = getOption("sideview.view", "canvas"),
   code_style = NULL,
+  spec = NULL,
+  spec_code = FALSE,
   ...
 )
 ```
@@ -71,6 +73,12 @@ save_sideview(
   [`sideview_widget()`](https://lauyeehow1986-hub.github.io/sideview/reference/sideview_widget.md)).
   A workspace the widget carries that records a style still wins in the
   browser.
+
+- spec, spec_code:
+
+  Spec check when `widget` is table data (see
+  [`sideview_widget()`](https://lauyeehow1986-hub.github.io/sideview/reference/sideview_widget.md)).
+  A widget you built yourself keeps its own.
 
 - ...:
 

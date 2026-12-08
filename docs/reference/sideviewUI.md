@@ -30,7 +30,8 @@ sideviewServer(
   state = NULL,
   llm_fn = NULL,
   cdisc = "auto",
-  code_style = c("dplyr", "pharmaverse")
+  code_style = c("dplyr", "pharmaverse"),
+  spec = NULL
 )
 ```
 
@@ -113,6 +114,19 @@ sideviewServer(
   no `state` is applied. It changes the code the browser composes,
   nothing R evaluates.
 
+- spec:
+
+  Optional spec for the spec check, as for
+  [`sideview()`](https://lauyeehow1986-hub.github.io/sideview/reference/sideview.md):
+  a path to a spec file, a `metacore` object or an
+  [`sv_spec()`](https://lauyeehow1986-hub.github.io/sideview/reference/sv_spec.md).
+  It is read once, in R (never taken from the browser); the cards are
+  checked again as they come and go, and
+  [`sv_set_spec()`](https://lauyeehow1986-hub.github.io/sideview/reference/sv_set_spec.md)
+  changes or clears it. A spec that can't be read gives a warning and no
+  spec. Loading a spec from the canvas is a gadget feature: a module has
+  none.
+
 ## Value
 
 `sideviewUI()` returns a `shiny.tag.list`. `sideviewServer()` returns a
@@ -120,12 +134,16 @@ sideviewServer(
 [`code()`](https://rstudio.github.io/htmltools/reference/builder.html)
 (the composed code, `""` for none), `pipeline()` (the typed steps as a
 list), `state()` (a state object, or `NULL` before the first change),
-`cards()` (the card names) and `dm_code()` (the R code of the Data model
-view, `""` before the first change), plus `id`, `ns` and `session`. The
+`cards()` (the card names), `dm_code()` (the R code of the Data model
+view, `""` before the first change) and `pointblank_code()` (the R code
+of the Validation rules view, `""` before the first change) and
+`spec_code()` (the spec check script, written in R from the spec and the
+cards; `""` with no spec), plus `id`, `ns` and `session`. The browser's
 values update after the user's changes settle (300 ms). Like
 [`code()`](https://rstudio.github.io/htmltools/reference/builder.html),
-`dm_code()` is text from the browser: never
-[`eval()`](https://rdrr.io/r/base/eval.html) it unattended.
+`dm_code()` and `pointblank_code()` are text from the browser: show,
+save or review them, never [`eval()`](https://rdrr.io/r/base/eval.html)
+them unattended.
 
 ## Details
 

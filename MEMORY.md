@@ -3,7 +3,7 @@
 Running log of what changed, why, and how it was verified. Newest entries first.
 Each entry: **date — change — why — verification**. Keep the "Open issues" table current.
 
-## Roadmap and task list (keep current; updated 2026-12-05)
+## Roadmap and task list (keep current; updated 2026-12-08)
 
 Agreed 2026-11-13: five sub-projects, each with its own spec, plan and PR. D and E must also work in the
 list view and the console, not only on the canvas.
@@ -14,7 +14,7 @@ list view and the console, not only on the canvas.
 | C | Accessibility testing (axe-core, AX-tree tests, NVDA script, CI a11y job) | done, 0.8.0 (PR #12, NVDA fixes #19) |
 | B | Keyboard and low vision (access switch) | done, 0.9.0 (PR #20, version bump #22) |
 | D | Unmatched / dropped rows as cards; stack two tables and compare columns; compare data cuts by key | **D1 done, on `main` (42256d2; docs PR #23, a11y test fix PR #24)**; **D2 (stack) done, on `main` (PR #31; all RStudio checks confirmed by the user: gadget, duckdb, Arrow, widget, list view)**; build notes `plans/2026-11-17-d2-stack-design.md`, plan `plans/2026-11-17-d2-stack-implementation.md`; **D3 (compare data cuts) done, on `main` (PR #34; docs PR #35; all RStudio checks confirmed by the user; version 0.10.0 in DESCRIPTION)**; spec `plans/2026-11-16-derived-cards-design.md`, D1 plan `plans/2026-11-16-derived-cards-d1-implementation.md`; version bumped to 0.10.0 with D3 |
-| E | Order agreed 2026-11-22: **E1** `metatools::combine_supp()` code style for SUPP merges; **E2** ADSL merges written with `admiral::derive_vars_merged()`; then `dm` import and export; `pointblank` export; `metacore` spec check (labelled "spec check") | **E1 design approved 2026-11-22**: `plans/2026-11-22-e1-combine-supp-design.md`; plan `plans/2026-11-22-e1-combine-supp-implementation.md` (7 tasks); **E1 done (0.11.0): PR #37 merged 2026-11-29 (b805d63, head 1667433, CI green); RStudio check steps 1-7 passed (user, 2026-11-29)**; **E2 done (0.12.0): PR #39 merged 2026-11-29 (c56e4db); RStudio check steps 1-8 passed (user, 2026-11-29; dialog, and step 8 also pane and browser)**; Copy button fix: PR #40 merged 2026-11-29 (d0eb152), all RStudio checks passed (user). **E3 (`dm` import and export, 0.13.0) built on branch `e/dm`, not pushed; final-review fixes done 2026-12-05; the user's RStudio checks pending**; spec `plans/2026-11-30-e3-dm-design.md`, plan `plans/2026-11-30-e3-dm-implementation.md`. **E4 (`pointblank` export, 0.14.0) done: PR #44 merged 2026-12-06 (8ecf3bd); RStudio checks passed in the dialog, the Viewer pane and the external browser (user, 2026-12-07)**; spec `plans/2026-12-06-e4-pointblank-design.md`. **E5 (`metacore` spec check, 0.15.0) built on branch `e/spec-check`, not pushed; final whole-branch review and the user's RStudio checks pending**; spec `plans/2026-12-07-e5-spec-check-design.md`, plan `plans/2026-12-07-e5-spec-check-implementation.md` (11 tasks). |
+| E | Order agreed 2026-11-22: **E1** `metatools::combine_supp()` code style for SUPP merges; **E2** ADSL merges written with `admiral::derive_vars_merged()`; then `dm` import and export; `pointblank` export; `metacore` spec check (labelled "spec check") | **E1 design approved 2026-11-22**: `plans/2026-11-22-e1-combine-supp-design.md`; plan `plans/2026-11-22-e1-combine-supp-implementation.md` (7 tasks); **E1 done (0.11.0): PR #37 merged 2026-11-29 (b805d63, head 1667433, CI green); RStudio check steps 1-7 passed (user, 2026-11-29)**; **E2 done (0.12.0): PR #39 merged 2026-11-29 (c56e4db); RStudio check steps 1-8 passed (user, 2026-11-29; dialog, and step 8 also pane and browser)**; Copy button fix: PR #40 merged 2026-11-29 (d0eb152), all RStudio checks passed (user). **E3 (`dm` import and export, 0.13.0) done: PR #43 merged 2026-12-06 (e810f6a); RStudio checks passed in all three viewers (user, 2026-12-06)**; spec `plans/2026-11-30-e3-dm-design.md`, plan `plans/2026-11-30-e3-dm-implementation.md`. **E4 (`pointblank` export, 0.14.0) done: PR #44 merged 2026-12-06 (8ecf3bd); RStudio checks passed in the dialog, the Viewer pane and the external browser (user, 2026-12-07)**; spec `plans/2026-12-06-e4-pointblank-design.md`. **E5 (`metacore` spec check, 0.15.0) done: PR #46 merged 2026-12-08 (9ac421c, CI green); RStudio checks passed in the dialog, the Viewer pane and the external browser (user, 2026-12-08)**; spec `plans/2026-12-07-e5-spec-check-design.md`, plan `plans/2026-12-07-e5-spec-check-implementation.md` (11 tasks). |
 
 Other pending tasks:
 - 2026-12-08 (E5, found in the user's RStudio check): RStudio colours cli messages, so the
@@ -32,12 +32,13 @@ Other pending tasks:
 - [x] CRAN update: 0.12.0 is on CRAN (page checked 2026-11-30; before it, 0.3.0). Release fixes in PR #41, submission
       records in PR #42. Submitted 2026-11-30 13:10 UTC from 26022cc; tag `v0.12.0` and the GitHub release are on that
       commit.
-- [ ] Manual-script gaps for B: checks 2 and 14-19 not walked one by one; High Contrast Night sky not confirmed.
-- [ ] Backlog for B: visible hint/toast when `C` starts a connect. (The "dismiss suggestions" control is built in E3 on
-      `e/dm`: Hide suggestions button and Esc; not on `main` yet.)
+- [x] Manual-script gaps for B closed (reported by the user, 2026-12-08): checks 2 and 14-19 walked one by one; High
+      Contrast Night sky confirmed.
+- [ ] Backlog for B: visible hint/toast when `C` starts a connect. (The "dismiss suggestions" control came with E3: Hide
+      suggestions button and Esc.)
 - [x] E3: RStudio checks by the user (dialog, Viewer pane and external browser passed 2026-12-06)
-- [ ] E3: push and PR (waiting for the user's choice)
-      when asked.
+- [x] E3: pushed and merged (PR #43).
+- [ ] CRAN: 0.13.0 to 0.15.0 are not released (CRAN has 0.12.0). Suggested: submit in January 2027.
 - [ ] Cleanup (only when the user asks): local branches already merged into `main` (`d/d2-stack`, `d2/plan`,
       `docs/d2-rstudio-checks`, `docs/d2-stack-spec`, `docs/e1-notes`, `docs/news-rstudio-done`, `docs/roadmap-d2-done`,
       `docs/roadmap-d3-done`, `e/derive-vars-merged`, `fix/copy-clipboard`). Keep `docs/readme-cran`: it is checked out
@@ -504,24 +505,16 @@ Each sub-project gets its own spec, plan and build, in this order:
   `$spec_code()` in a module, and to a widget only with `spec_code = TRUE`. Message `sideview_spec_update`. DESCRIPTION
   Suggests: `metacore (>= 0.3.0)`, `readxl`. Version 0.15.0; four new exports.
 - **Verification (2026-12-07):** `NOT_CRAN=true` suite of 49 files (`test-lazy.R` excluded: over 10 minutes, run separately): 30050 passed, 0 skipped, 3 failures, all in `test-layout-browser.R` ("a window rule edits from the join step and shows in code and panel", a timing flake); the file alone afterwards: 1267 passed, 0 failed. `devtools::check(args = c("--no-manual", "--no-tests"))` (tests were run above): 0 errors, 0 warnings, 1 NOTE (`''NULL''` in the check directory, as on main). A first check found a WARNING, `tibble::` and `codetools::` used but not declared; both are now in Suggests. `devtools::document()` done; `pkgdown::check_pkgdown()`: no problems. **No RStudio check has been done**: the user has not run them yet.
-- **E5 open items:**
-  - RStudio check pending (the user; dialog, Viewer pane, external browser): pass a spec, read the issues (badge,
-    drawer, inspector), Load spec..., Insert the script, run it (it should report every check, then stop once), fix the
-    data, re-run clean. **No RStudio result is recorded.**
-  - Final whole-branch review pending.
-  - Deferred minors from the task reviews (ledger: `.superpowers/sdd/2026-12-07-e5-spec-check-implementation/progress.md`);
-    the final fix wave decides which to do:
-    - T1: unknown codelist name in a CT column silently gives `code_id` NA; CSV BOM header; non-integer key truncated.
-    - T2: no test of the `.xlsx` REDCap path or a BOM CSV; no `expect_no_warning` on `sv_read_redcap`; blank form name; negative checkbox codes.
-    - T3: a missing `.csv` is guessed as REDCap; an `.xlsx` REDCap without `readxl` falls to p21 (no `requireNamespace` check); duplicate assertion in test-spec.R.
-    - T4: `sv_spec_findings` re-runs `sv_spec_match`, so its warnings repeat per recompute; the findings test's last assertion is near-vacuous; the match test hand-sets `card$cdisc`; a match naming a derived card warns "no card".
-    - T5: duckdb connection closed by hand in the test loop (leaks on error); lazy findings test covers duckdb only; `own_env` true for a user duckdb tbl (as the sibling functions).
-    - T6: script variable names (`spec`, `ignore`, `problems`, `map`, `spec_check`) can shadow a card `code_ref`; a relative spec path is written as given (cwd dependent); `sv_spec_code_str`/`value` duplicate; `sv_spec_code_fn` uses `asNamespace('sideview')`; the Needs line omits dplyr/tibble.
-    - T7: the `sideview_server` direct branch omits `spec=` to the impl; `spec_rv` is write-only; `sv_spec_payload` has a trailing `label` argument.
-    - T8 (fix wave): gate `sv_module_spec_emit` in `sv_sync_cards` on `changed` (a lazy card re-queries the DB on each reactive sync); reset `ctl$spec_notices_sent` in `sv_set_spec`; remove or read `spec_rv`; the toast `res$notice` could be NULL.
-    - T9: `specColumnText` "n values" counts shown values (cap 20): use "20+" or an `n_bad_values` field.
-    - T10: the gadget "Pass spec =" text shows in a module (gate on `ns`); drop the `typeof` guard for `renderSpecCheck` in sv-listview.js; "No issues" with "No keys in the spec" reads oddly; codelist lines omit the variable name.
-    - `test-lazy.R` (slow, over 10 minutes) is run once by the controller in the final check.
+- **E5 open items** (updated 2026-12-08; the final review, its fix wave and the RStudio checks are done, PR #46):
+  - known limits: the inserted script's names (`spec`, `map`, `ignore`, `problems`, `spec_check`) can overwrite the
+    user's own objects; a failed Load spec message says "Can't read this spec" twice.
+  - deferred minors from the task reviews, not fixed by the fix wave (check against the code before acting):
+    unknown codelist name in a CT column gives `code_id` NA silently; non-integer key truncated; REDCap reader tests
+    (`.xlsx` path, BOM CSV, no warning), blank form name, negative checkbox codes; a missing `.csv` is guessed as
+    REDCap; an `.xlsx` REDCap without `readxl` falls to p21; match warnings repeat per recompute; a match naming a
+    derived card warns "no card"; weak assertions and a duckdb connection closed by hand in the tests; lazy findings
+    tested on duckdb only; a relative spec path is written to the script as given; the script's Needs line omits
+    dplyr and tibble.
 
 ### 2026-12-06 - E4: validation rules and `pointblank` export, version 0.14.0 (branch `e/pointblank`, not pushed)
 - **Change:** a Rules block in the Inspect tab and the list view (range, allowed values, no missing values, unique), each

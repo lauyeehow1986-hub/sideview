@@ -15,6 +15,7 @@ sideview(
   theme = "auto",
   state = NULL,
   cdisc = "auto",
+  spec = NULL,
   code_style = c("dplyr", "pharmaverse"),
   view = getOption("sideview.view", "canvas"),
   access = getOption("sideview.access", FALSE),
@@ -76,6 +77,19 @@ sideview(
   SEND or ADaM datasets; `FALSE` turns it off; a named character vector
   such as `c(my_ae = "AE")` sets a table's domain by name (other tables
   are still detected).
+
+- spec:
+
+  A dataset specification to check the tables against: a path to a spec
+  file (Pinnacle 21 workbook, define.xml, REDCap data dictionary), a
+  `metacore` object or an
+  [`sv_spec()`](https://lauyeehow1986-hub.github.io/sideview/reference/sv_spec.md).
+  Tables are matched to spec datasets by
+  [`sv_spec()`](https://lauyeehow1986-hub.github.io/sideview/reference/sv_spec.md)'s
+  `match`, then their CDISC domain, then their name. The checks run in R
+  on the whole tables; a spec that can't be read is reported on the
+  canvas and the canvas opens without it. Needs the metacore and
+  metatools packages.
 
 - code_style:
 

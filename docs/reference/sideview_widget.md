@@ -20,7 +20,9 @@ sideview_widget(
   cdisc = "auto",
   code_style = c("dplyr", "pharmaverse"),
   max_rows = 5000,
-  view = getOption("sideview.view", "canvas")
+  view = getOption("sideview.view", "canvas"),
+  spec = NULL,
+  spec_code = FALSE
 )
 ```
 
@@ -101,6 +103,19 @@ sideview_widget(
   the tables. Default `getOption("sideview.view", "canvas")`. A saved
   workspace (`options = list(state = )`) that records a view wins over
   this argument; a state without one leaves it as it is.
+
+- spec:
+
+  A dataset specification to check the tables against (see
+  [`sideview()`](https://lauyeehow1986-hub.github.io/sideview/reference/sideview.md)).
+  The checks run in R on the whole tables, before `max_rows` cuts them,
+  and only the findings are embedded. A spec that can't be read gives a
+  warning, and the widget says so.
+
+- spec_code:
+
+  `TRUE` also embeds the spec check script (as R code that reads the
+  spec from its path). Default `FALSE`.
 
 ## Value
 

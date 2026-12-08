@@ -102,3 +102,5 @@ switch off, then on.
 | RStudio dialog | 2026-11-16 | pass | reported OK by the user |
 | RStudio Viewer | 2026-11-16 | pass | reported OK by the user |
 | Alt+Left in RStudio dialog and Viewer | 2026-11-16 | pass | reported OK by the user |
+| Checks 2 and 14 to 19, one by one | 2026-12-08 (reported) | walked through | reported by the user |
+| High Contrast Night sky | 2026-12-08 (reported) | confirmed | reported by the user |

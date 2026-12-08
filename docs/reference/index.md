@@ -113,6 +113,21 @@ values, data-quality flags) and export a data dictionary.
 - [`sv_describe()`](https://lauyeehow1986-hub.github.io/sideview/reference/sv_describe.md)
   : Describe tables as plain text
 
+## Spec Check (metacore)
+
+Compare the tables on the canvas with a dataset specification and write
+a script that repeats the check.
+
+- [`sv_spec()`](https://lauyeehow1986-hub.github.io/sideview/reference/sv_spec.md)
+  : Read a dataset specification for a spec check
+- [`sv_spec_map()`](https://lauyeehow1986-hub.github.io/sideview/reference/sv_spec_map.md)
+  : Describe where a spec template keeps its variables, codelists and
+  datasets
+- [`sv_spec_check()`](https://lauyeehow1986-hub.github.io/sideview/reference/sv_spec_check.md)
+  : Check a table against a dataset specification
+- [`sv_set_spec()`](https://lauyeehow1986-hub.github.io/sideview/reference/sv_set_spec.md)
+  : Set or clear the spec of a module canvas
+
 ## Canvas State Persistence & Cloud Sharing
 
 Serialize complete canvas topologies, card positions, splines, and
