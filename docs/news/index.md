@@ -20,7 +20,8 @@ they are.
 Two module canvases on one page no longer share one Copilot chat. The
 chat list can be reached and scrolled with the keyboard.
 
-A spec that can’t be read now says “Can’t read this spec” once.
+A spec that can’t be read now says “Can’t read this spec” once, with the
+template hint as its own sentence.
 
 ## sideview 0.15.0
 
