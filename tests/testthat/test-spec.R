@@ -593,3 +593,12 @@ test_that("sv_spec_fail_text says it once", {
   expect_identical(sv_spec_fail_text(""), "Can't read this spec.")
   expect_identical(sv_spec_fail_text("Spec check needs y"), "Can't read this spec: Spec check needs y")
 })
+
+test_that("the company template hint starts a new sentence", {
+  skip_if_not_installed("metacore")
+  f <- withr::local_tempfile(fileext = ".xlsx")
+  writeLines("not a spec", f)
+  err <- expect_error(suppressWarnings(sv_spec(f)))
+  expect_match(conditionMessage(err), "[.!?] For a company template")
+  expect_false(grepl("..", sub("sv_spec_map(...)", "", conditionMessage(err), fixed = TRUE), fixed = TRUE))
+})

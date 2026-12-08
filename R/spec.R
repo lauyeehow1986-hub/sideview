@@ -120,7 +120,9 @@ sv_as_spec <- function(x, expr, layout = "auto", map = NULL, match = NULL, ...) 
     hint <- if (auto && layout == "p21" && file.exists(x)) {
       " For a company template, use sv_spec(path, map = sv_spec_map(...)) in R."
     }
-    sv_spec_error(paste0("Can't read this spec as the ", name, " layout: ", conditionMessage(e), hint))
+    why <- conditionMessage(e)
+    if (!is.null(hint) && !grepl("[.!?][[:space:]]*$", why)) why <- paste0(why, ".")
+    sv_spec_error(paste0("Can't read this spec as the ", name, " layout: ", why, hint))
   })
   suffix <- c(p21 = "(P21)", define = "(define.xml)", redcap = "(REDCap)", map = "(template)")[[layout]]
   structure(list(
