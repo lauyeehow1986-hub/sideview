@@ -628,6 +628,15 @@
         if (me._menu && !(a && me._menu.el.contains(a))) me.closeMenu(false);
       }, 0);
     }
+    // focus that leaves the canvas ends a keyboard connect: Esc no longer reaches it there
+    // (checked after the move; switching window leaves activeElement where it was)
+    if (this._connect) {
+      var self = this;
+      setTimeout(function () {
+        var a = global.document ? global.document.activeElement : null;
+        if (self._connect && !(a && self.container.contains(a))) self.cancelConnect();
+      }, 0);
+    }
     var card = t && t.closest ? t.closest('.sideview-card') : null;
     if (!card) return;
     var next = e.relatedTarget;

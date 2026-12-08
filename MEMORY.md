@@ -88,6 +88,10 @@ Other pending tasks:
   the toolbar was still sliding after the drawer opened (about 160 ms). It now waits for the target to hold still
   for 60 ms. The same sequence failed 2 of 20 runs before and 0 of 40 after; the spec, dm, pointblank, rules, a11y
   and layout browser tests pass.
+- **Opus review of the branch (2026-12-09):** the connect hint stayed up after focus left the canvas, and after a
+  join made with the mouse. Both now end the keyboard connect (two new tests in test-access-browser.R). Deferred:
+  a lazy card's note can say "counts" while preview sample values are sent; a zero-row allowed text column
+  says "[all NA]".
 
 ### 2026-11-17 - D1 manual checks and the a11y CI fix
 - **Change:** D1 manual checks run with the user in RStudio (R 4.5.1), Viewer pane, Edge (external browser), the built-in browser, and a saved widget page. PR #24: the derive-offers axe test waited for nothing while the drawer faded in (200 ms), so axe read contrast against partial opacity; the test now waits for opacity 1 and no running animations. The a11y CI job had been failing on `main` since 0.9.0 (3 then 4 failures); only 1 reproduced locally, the other 3 were CI-only: the column inspector selects had no colour rules, so Linux Chrome rendered them light in the dark theme (axe color-contrast, module mode, drawer inspect). Fixed in PR #27; PR #26 (merged) makes the CI a11y script print each failing test. The a11y job is green on #27.

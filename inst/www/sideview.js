@@ -3116,6 +3116,8 @@ function sendToShiny(name, value) {
 
     function startConnection(port, cardEl) {
       cleanupDraft();
+      // a keyboard connect in progress gives way to the mouse
+      if (self.access) self.access.cancelConnect(true);
       var cardId = cardEl.dataset.cardId;
       var cardName = cardEl.dataset.cardName;
       var colName = port.dataset.colName;
