@@ -552,7 +552,7 @@ sv_ui_build <- function(cards = list(), title = "Sideview Canvas", gadget = FALS
           class = "sideview-chat-messages",
           htmltools::tags$div(
             class = "sideview-chat-bubble sideview-chat-assistant",
-            htmltools::tags$div(class = "sideview-chat-bubble-text", "Hello! I am your AI Copilot. Ask me questions about your tables, request tidyverse code, or refine an existing pipeline.")
+            htmltools::tags$div(class = "sideview-chat-bubble-text", "Hello! I am your AI Copilot. Ask me questions about your tables, request tidyverse code, or refine an existing pipeline. I see table and column names and types, not table values (unless allowed in R with ai_values). What you type and the pipeline code are sent to the model.")
           )
         ),
         htmltools::tags$div(

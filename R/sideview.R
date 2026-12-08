@@ -184,8 +184,10 @@ sv_find_tables <- function(env = parent.frame()) {
 #'   \item{`sideview.llm_think`}{`TRUE` lets Ollama reasoning models "think"
 #'     before answering. Default `FALSE`, so they answer promptly.}
 #' }
-#' What the model gets is described under the `ai_values` argument: never raw
-#' rows, and no table values unless you allow them.
+#' By default the model gets table and column names, types, labels, dimensions and
+#' counts, but no table values; `ai_values` allows the values of named columns.
+#' What you type, the chat and the current pipeline code are always sent, and the
+#' code can hold values from filters and recodes.
 #' @export
 #' @examples
 #' if (interactive()) {

@@ -46,6 +46,18 @@ Other pending tasks:
 - [ ] Unscheduled backlog (see "Backlog" below): validation rules (pointblank) built in E4 (0.14.0, `e/pointblank`); PHI/PII column tagging; Quarto/R-script pipeline export; very wide tables (column virtualisation untested).
 
 
+### 2026-12-08 - 0.16.0: the AI sees no table values unless ai_values allows them
+- **Change:** the AI schema text drops values (ranges, factor levels, example values) by default; `ai_values`
+  (FALSE, TRUE or "<card>.<column>" names) on sideview(), sideview_addin(), sideview_server() and sideviewServer(),
+  never read from the browser. sv_build_schema_context() has the same argument. Copilot greeting, README, help and
+  NEWS say what is sent. A spec that can't be read says so once.
+- **Why:** earlier versions, including 0.12.0 on CRAN, sent table values to the model. Design and plan:
+  `plans/2026-12-08-ai-values-design.md`, `plans/2026-12-08-ai-values-implementation.md`.
+- **Verification:** llm, app, module, e2e, features-verification, lifecycle and cdisc tests pass; greeting checked
+  in headless Chrome at 1400 and 700 px wide (wraps inside the drawer, no overflow).
+- **Pending:** RStudio check of the gadget Copilot greeting and an AI call with and without ai_values (user, late
+  December); then submit 0.16.0 to CRAN in January.
+
 ### 2026-11-17 - D1 manual checks and the a11y CI fix
 - **Change:** D1 manual checks run with the user in RStudio (R 4.5.1), Viewer pane, Edge (external browser), the built-in browser, and a saved widget page. PR #24: the derive-offers axe test waited for nothing while the drawer faded in (200 ms), so axe read contrast against partial opacity; the test now waits for opacity 1 and no running animations. The a11y CI job had been failing on `main` since 0.9.0 (3 then 4 failures); only 1 reproduced locally, the other 3 were CI-only: the column inspector selects had no colour rules, so Linux Chrome rendered them light in the dark theme (axe color-contrast, module mode, drawer inspect). Fixed in PR #27; PR #26 (merged) makes the CI a11y script print each failing test. The a11y job is green on #27.
 - **Verified (passed):** dialog: join check, both offers (singular and plural), derived card, pipeline derive step and code, undo/redo, state Save then Open restores the derived card and clears undo, Cancel, Done (returns the code string, runs). Viewer pane: narrow layout, bottom-sheet drawer, offers and derive. External browser (Edge): derive works, Cancel ends the app. Widget with no R: opening a state with a derive step shows the info toast "Derived tables are not shown in a saved page; their steps stay in the generated code.", no derived card, step kept, no offers. Lazy duckdb inputs in the gadget: join check, both offers, derived card (S9/c, S9/d), restore from state resolves the derive step, no console errors. Local a11y suite 1083 passed, 0 failed after the fix.

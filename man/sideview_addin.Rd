@@ -7,7 +7,8 @@
 sideview_addin(
   env = .GlobalEnv,
   viewer = sv_default_viewer(),
-  run = interactive()
+  run = interactive(),
+  ai_values = FALSE
 )
 }
 \arguments{
@@ -21,6 +22,8 @@ its result (defaults to \code{.GlobalEnv}, where RStudio addins run).}
 message) and \code{shiny::paneViewer()} elsewhere.}
 
 \item{run}{Logical indicating whether to execute the gadget. Default \code{interactive()}.}
+
+\item{ai_values}{As for \code{\link[=sideview]{sideview()}}.}
 }
 \value{
 Result of \code{sideview(...)}, invisibly when the gadget was run.

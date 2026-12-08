@@ -15,6 +15,7 @@ sideview(
   code_style = c("dplyr", "pharmaverse"),
   view = getOption("sideview.view", "canvas"),
   access = getOption("sideview.access", FALSE),
+  ai_values = FALSE,
   env = parent.frame(),
   run = interactive()
 )
@@ -69,6 +70,14 @@ one leaves it as it is.}
 \item{access}{\code{TRUE} starts with the Accessible canvas switch on. The default is
 \code{getOption("sideview.access", FALSE)}; the switch in the \verb{?} list is remembered in
 the browser and wins.}
+
+\item{ai_values}{Which table values the AI bar and the Copilot may send to the
+model. By default (\code{FALSE}) it gets table and column names, types, labels, the
+CDISC domain and counts (rows, columns, missing values, unique values, factor
+levels), and no values from the tables. \code{TRUE} also sends ranges, factor levels
+and examples of every column. A character vector of \code{"<card name>.<column>"}
+names, such as \code{c("dm.SEX", "ae.AESEV")}, sends them for those columns only.
+What you type, the chat so far and the pipeline code are always sent.}
 
 \item{env}{Environment where \strong{Run in R} evaluates the generated code and
 stores its result (as \code{sv_result} unless you name it). Defaults to the
@@ -185,8 +194,10 @@ or \code{"llama3.2"} for Ollama, and \code{SIDEVIEW_OPENAI_MODEL} or
 \item{\code{sideview.llm_think}}{\code{TRUE} lets Ollama reasoning models "think"
 before answering. Default \code{FALSE}, so they answer promptly.}
 }
-Only schema summaries (column names, types and simple profiles) are sent to
-the model, never raw rows.
+By default the model gets table and column names, types, labels, dimensions and
+counts, but no table values; \code{ai_values} allows the values of named columns.
+What you type, the chat and the current pipeline code are always sent, and the
+code can hold values from filters and recodes.
 }
 
 \examples{

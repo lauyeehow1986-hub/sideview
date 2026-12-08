@@ -1332,3 +1332,8 @@ test_that("the direct sideview_server(input, output, session) form takes ai_valu
   expect_length(cap$prompts, 1L)
   expect_true(grepl("[range: 34 to 71]", cap$prompts[[1]], fixed = TRUE))
 })
+
+test_that("the Copilot greeting says values are not sent", {
+  expect_match(as.character(sideview_ui(list(a = mtcars))),
+               "not table values (unless allowed in R with ai_values)", fixed = TRUE)
+})

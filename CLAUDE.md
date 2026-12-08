@@ -268,7 +268,7 @@ rstudio bridge: R/rstudio.R
   Tags are derived in R (`R/cdisc.R`, catalogue in `inst/extdata/cdisc_catalogue.csv`) and are **never saved in
   state**; they are re-derived on load. `domain` is a codebook twin column (R and `codebookRow()` in JS, byte-equal
   CSV). `workspace state` carries one optional field, `view.labels_row` (the `L` toggle), without a schema bump. So is `rules` (the validation rules, `{table, column | columns, kind, left?, right?, set?}`; omitted when empty, kept when their table or column is not on the canvas; a one-element `set` and a null `left` stay as they are).
-  Only column labels and a domain line reach the LLM schema text, never rows.
+  Only column labels and a domain line reach the LLM schema text, never rows. Values only for columns allowed by ai_values.
 - **"No code"** is `""` on the wire. The drawer placeholder (`# Connect two columns ...`) is display text only;
   test with `sv_is_no_code()` (R) / `isNoCode()` (JS). Done with no code returns `NULL`.
 - **Gadget lifecycle:** `sv_new_lifecycle()` counts sessions; the app stops only after
@@ -416,7 +416,7 @@ rstudio bridge: R/rstudio.R
 - JS: escape any user/table-derived text before `innerHTML`; use `CSS.escape` for attribute selectors;
   batch connector redraws with `requestAnimationFrame`; every global listener must be removed in `destroy()`.
 - Generated R code must `parse()` — add a test for every new code generator.
-- Privacy: only schema summaries go to the LLM, never raw rows.
+- Privacy: only schema summaries go to the LLM, never raw rows, and no table values unless the user allows columns with ai_values (R/llm.R, sv_ai_schema_context()).
 
 ## Verification rule (important)
 `tests/testthat/gui-test-runner.js` runs against a **mock DOM** and cannot catch layout bugs.
