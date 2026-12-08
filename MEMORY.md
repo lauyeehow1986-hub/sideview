@@ -51,7 +51,7 @@ Other pending tasks:
 - [x] Cleanup (asked by the user, 2026-12-08): 19 local branches already merged into `main` deleted. Kept:
       `docs/readme-cran` (checked out in the user's folder), and `d/d3-compare`, `docs/memory-d1-done`,
       `e/combine-supp`, which hold commits that are not in `main`.
-- [ ] Unscheduled backlog (see "Backlog" below): validation rules (pointblank) built in E4 (0.14.0, `e/pointblank`); PHI/PII column tagging (the AI side is covered by `ai_values`, 0.16.0); Quarto/R-script pipeline export; very wide tables (column virtualisation untested).
+- [ ] Unscheduled backlog (see "Backlog" below): validation rules (pointblank) built in E4 (0.14.0, `e/pointblank`); PHI/PII column tagging (the AI side is covered by `ai_values`, 0.16.0); Quarto/R-script pipeline export; column virtualisation for very wide tables (measured 2026-12-09, see the log).
 
 
 ### 2026-12-08 - 0.16.0: the AI sees no table values unless ai_values allows them
@@ -65,6 +65,16 @@ Other pending tasks:
   in headless Chrome at 1400 and 700 px wide (wraps inside the drawer, no overflow).
 - **Checked and merged:** the user's RStudio checks passed and PR #48 is merged (2026-12-08). Submit to CRAN in
   January.
+
+### 2026-12-09 - very wide tables (0.16.0, not released)
+- **Found:** the gadget's server-rendered cards made one htmltools tag per cell; `renderTags()` took 3 s at 50
+  columns, 23 s at 200 and 90 s at 400 (500 rows). The widget and module send JSON and were not measured.
+- **Change:** `sv_rows_html()` (R/app_ui.R) writes the body rows as one escaped HTML string. Now 0.3 s at 50
+  and 1.5 s at 400.
+- **Measured in headless Chrome after the fix** (500 rows, one wide card plus one small one): opens at 200, 500,
+  1000 and 2000 columns (7 to 30 s) with no JS errors. One redraw while scrolling rows: 0.04 s at 50 columns,
+  0.15 s at 200, 0.4 s at 500, 0.7 s at 1000, 2 s at 2000.
+- **Open:** columns are not virtualised; smooth scrolling beyond about 200 columns would need it.
 
 ### 2026-12-08 - review minors after 0.16.0 (still 0.16.0, not released)
 - **Change:** keyboard connect shows a toast that stays until the join is made or cancelled

@@ -196,6 +196,31 @@ sv_attr_json <- function(x) as.character(jsonlite::toJSON(x, auto_unbox = TRUE, 
 # A row count as plain digits: 200000 must not become "2e+05" (the browser would read 2).
 plain_count <- function(n) format(n, scientific = FALSE, trim = TRUE)
 
+# The body rows as one block of HTML. A tag per cell makes htmltools slow down
+# out of proportion as columns are added (a 400-column table took 90 s).
+sv_rows_html <- function(df, col_names, n) {
+  rows <- seq_len(n)
+  cells <- lapply(col_names, function(col) {
+    values <- df[[col]]
+    text <- vapply(rows, function(r) {
+      val <- values[r]
+      if (is.null(val) || length(val) == 0L) {
+        ""
+      } else if (is.list(val) || length(val) > 1L) {
+        "[list]"
+      } else if (is.na(val)) {
+        "NA"
+      } else {
+        as.character(val)
+      }
+    }, character(1))
+    open <- if (is.numeric(values)) "<td class=\"is-number\">" else "<td>"
+    paste0(open, htmltools::htmlEscape(text), "</td>", recycle0 = TRUE)
+  })
+  if (!n || !length(cells)) return(htmltools::HTML(strrep("<tr></tr>", n)))
+  htmltools::HTML(paste0("<tr>", do.call(paste0, cells), "</tr>", collapse = "\n"))
+}
+
 #' Render a Single Card to Shiny HTML Tags
 #'
 #' @param card A `sideview_card` object.
@@ -310,33 +335,12 @@ render_card_tag <- function(card, index = 1L) {
       )
     })
     # Table rows (virtualized preview up to 500 rows)
-    max_preview <- min(nrow(df), 500L)
-    row_tags <- vector("list", max_preview)
-    for (r in seq_len(max_preview)) {
-      td_tags <- lapply(col_names, function(col) {
-        val <- df[[col]][r]
-        val_str <- if (is.null(val) || length(val) == 0L) {
-          ""
-        } else if (is.list(val) || length(val) > 1L) {
-          "[list]"
-        } else if (is.na(val)) {
-          "NA"
-        } else {
-          as.character(val)
-        }
-        is_num <- is.numeric(df[[col]])
-        htmltools::tags$td(
-          class = if (is_num) "is-number" else NULL,
-          val_str
-        )
-      })
-      row_tags[[r]] <- htmltools::tags$tr(td_tags)
-    }
+    body_rows <- sv_rows_html(df, col_names, min(nrow(df), 500L))
     
     body_content <- htmltools::tags$table(
       class = "sideview-table",
       htmltools::tags$thead(htmltools::tags$tr(th_tags)),
-      htmltools::tags$tbody(row_tags)
+      htmltools::tags$tbody(body_rows)
     )
   } else if (!is.null(card$widget)) {
     body_content <- htmltools::as.tags(card$widget)

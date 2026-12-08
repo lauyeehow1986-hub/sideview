@@ -1376,3 +1376,28 @@ test_that("an allowed column on a derived card sends its values", {
   expect_false(grepl("[categories: Zed Quorra]", p, fixed = TRUE))
   expect_false(grepl("34 to 71", p, fixed = TRUE))
 })
+
+test_that("card cells keep their text, escaping and number class", {
+  df <- data.frame(n = c(1.5, NA), s = c("<b>&\"x\"", "caf\u00e9"), f = factor(c("lo", NA)),
+                   d = as.Date(c("2026-01-02", NA)))
+  df$l <- list(1:2, "a")
+  html <- as.character(render_card_tag(sv_normalize(df, name = "p")))
+  body <- sub("</tbody>.*", "", sub(".*<tbody>", "", html))
+  rows <- regmatches(body, gregexpr("(?s)<tr>.*?</tr>", body, perl = TRUE))[[1]]
+  cells <- lapply(rows, function(r) {
+    regmatches(r, gregexpr("(?s)<td[^>]*>.*?</td>", r, perl = TRUE))[[1]]
+  })
+  expect_identical(cells[[1]], c('<td class="is-number">1.5</td>', "<td>&lt;b&gt;&amp;\"x\"</td>",
+                                 "<td>lo</td>", "<td>2026-01-02</td>", "<td>[list]</td>"))
+  expect_identical(cells[[2]], c('<td class="is-number">NA</td>', "<td>caf\u00e9</td>",
+                                 "<td>NA</td>", "<td>NA</td>", "<td>[list]</td>"))
+})
+
+test_that("a wide table builds its page without slowing down badly", {
+  skip_on_cran()
+  df <- as.data.frame(matrix(seq_len(500 * 200) / 7, 500, 200))
+  card <- sv_normalize(df, name = "wide")
+  # about 25 s when every cell is its own tag; 15 s leaves room for a slow machine
+  elapsed <- system.time(htmltools::renderTags(render_card_tag(card)))[["elapsed"]]
+  expect_lt(elapsed, 15)
+})

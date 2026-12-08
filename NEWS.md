@@ -12,6 +12,10 @@ the keyboard.
 
 A spec that can't be read now says "Can't read this spec" once, with the template hint as its own sentence.
 
+The gadget opens wide tables much sooner. Building the page for a 400-column table took about a minute and a
+half and now takes under two seconds. Scrolling and sorting still slow down as columns are added, since every
+column of the rows on screen is drawn.
+
 With `access = TRUE`, pressing `C` on a column header now also shows a hint on screen: which column the join
 starts from, and that Alt+arrows reach another table, Enter joins and Esc cancels. It stays until the join is made
 or cancelled.
