@@ -62,6 +62,7 @@ sv_spec_code_check_fn <- function() {
     "    },",
     "    message = function(m) invokeRestart(\"muffleMessage\")",
     "  )",
+    "  msgs <- gsub(\"\\033[[][0-9;]*m\", \"\", msgs)  # drop colour codes",
     "  if (length(msgs)) {",
     "    problems <<- c(problems, paste0(what, \": \", paste(msgs, collapse = \"\\n\")))",
     "    cat(what, \": FAILED\\n\", paste0(\"  \", msgs, \"\\n\"), sep = \"\")",
@@ -82,7 +83,7 @@ sv_spec_code_card <- function(card, ds, f, x, has_ignore) {
   name <- as.character(card$name)
   out <- paste0("# ", sv_spec_code_comment(name), " -> ", sv_spec_code_comment(ds))
   out <- c(out, paste0(x, "_spec <- metacore::select_dataset(spec, ",
-                       sv_spec_code_str(ds), ", verbose = \"warn\")"))
+                       sv_spec_code_str(ds), ", verbose = \"silent\")"))
   tbl <- as.character(card$code_ref)
   if (isTRUE(card$is_lazy)) {
     out <- c(out, "# reads the whole table into memory",

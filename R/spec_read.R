@@ -112,7 +112,9 @@ sv_metacore_build <- function(ds_spec, ds_vars, var_spec, value_spec, codelist) 
                        value_spec = value_spec, derivations = derivations,
                        codelist = codelist, supp = supp, verbose = "warn"),
     warning = function(w) {
-      if (grepl(benign, conditionMessage(w))) invokeRestart("muffleWarning")
+      # RStudio colours the message: drop the codes before matching.
+      msg <- gsub("\033[[][0-9;]*m", "", conditionMessage(w))
+      if (grepl(benign, msg)) invokeRestart("muffleWarning")
     }
   )
 }
@@ -399,8 +401,10 @@ sv_read_redcap <- function(path, values = c("raw", "label"),
   mc <- withCallingHandlers(
     sv_metacore_build(ds_spec, ds_vars, var_spec, value_spec, cl_tab),
     warning = function(w) {
-      if (grepl("have value specifications, but aren.t in the ds_vars table",
-                conditionMessage(w))) invokeRestart("muffleWarning")
+      msg <- gsub("\033[[][0-9;]*m", "", conditionMessage(w))
+      if (grepl("have value specifications, but aren.t in the ds_vars table", msg)) {
+        invokeRestart("muffleWarning")
+      }
     }
   )
   ignore <- c("redcap_event_name", "redcap_repeat_instrument", "redcap_repeat_instance",

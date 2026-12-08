@@ -158,20 +158,23 @@ sv_spec_resolve <- function(spec, expr) {
     withCallingHandlers(
       sv_as_spec(spec, expr),
       warning = function(w) {
-        warns <<- c(warns, conditionMessage(w))
+        warns <<- c(warns, sv_spec_plain(conditionMessage(w)))
         invokeRestart("muffleWarning")
       }
     ),
     error = function(e) e
   )
   full <- if (inherits(out, "error")) {
-    paste(c(conditionMessage(out), warns), collapse = "; ")
+    paste(c(sv_spec_plain(conditionMessage(out)), warns), collapse = "; ")
   } else if (length(warns)) {
     paste(unique(warns), collapse = "; ")
   }
   list(spec = if (!inherits(out, "error")) out, notice = sv_spec_scrub(full, path),
        notice_full = full)
 }
+
+# Message text without the colour codes RStudio adds.
+sv_spec_plain <- function(x) gsub("\033[[][0-9;]*m", "", x)
 
 # ---- matching cards to spec datasets -------------------------------------
 
@@ -374,7 +377,7 @@ sv_spec_findings <- function(cards, spec, con_env = NULL) {
       } else {
         sv_spec_check(if (!is.null(card$source)) card$source else card$data, spec, ds)
       }
-    }, error = function(e) list(state = "error", message = conditionMessage(e)))
+    }, error = function(e) list(state = "error", message = sv_spec_plain(conditionMessage(e))))
   }
   out
 }
@@ -442,7 +445,7 @@ sv_spec_payload <- function(cards, spec, notice = NULL, code = FALSE, con_env = 
   findings <- withCallingHandlers(
     sv_spec_findings(cards, spec, con_env = con_env),
     warning = function(w) {
-      warns <<- c(warns, conditionMessage(w))
+      warns <<- c(warns, sv_spec_plain(conditionMessage(w)))
       invokeRestart("muffleWarning")
     }
   )

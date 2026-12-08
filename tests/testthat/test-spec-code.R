@@ -71,7 +71,7 @@ test_that("the P21 script reads, checks and stops once", {
   code <- sv_spec_code(list(code_card("dm", sv_spec_dm(s$metacore))), s)
   expect_match(code, "^# Spec check: p21_mock[.]xlsx [(]P21[)]\n# Needs metacore and metatools\n")
   expect_match(code, "spec <- metacore::spec_to_metacore(", fixed = TRUE)
-  expect_match(code, 'dm_spec <- metacore::select_dataset(spec, "DM", verbose = "warn")', fixed = TRUE)
+  expect_match(code, 'dm_spec <- metacore::select_dataset(spec, "DM", verbose = "silent")', fixed = TRUE)
   expect_match(code, 'spec_check("dm: variables", metatools::check_variables(dm, dm_spec))', fixed = TRUE)
   expect_match(code, 'spec_check("dm: keys", metatools::check_unique_keys(dm, dm_spec))', fixed = TRUE)
   expect_match(code, "if (length(problems)) stop(", fixed = TRUE)
@@ -301,4 +301,22 @@ test_that("a path with spaces, a quote, a non-ASCII letter and backslashes reads
   code <- sv_spec_code(list(code_card("adsl", code_adsl())), s)
   expect_silent(parse(text = code))
   expect_identical(run_script(code, list(adsl = code_adsl())), "clean")
+})
+
+test_that("coloured metacore messages (RStudio) are filtered and stored plain", {
+  skip_if_not_installed("metacore")
+  skip_if_not_installed("readxl")
+  skip_if_not_installed("writexl")
+  withr::local_options(cli.num_colors = 256, crayon.enabled = TRUE)
+  files <- sv_spec_template(withr::local_tempdir())
+  map <- sv_spec_map(
+    variables = list(sheet = "Vars", dataset = "Domain", variable = "Var Name",
+                     codelist = "CT", key = "Key Order"),
+    codelists = list(sheet = "Terms", codelist = "List", code = "Value"))
+  expect_no_warning(sv_spec(files[["xlsx"]], layout = "map", map = map))
+
+  env <- new.env()
+  eval(parse(text = sv_spec_code_check_fn()), env)
+  capture.output(env$spec_check("x", warning("\033[31mred\033[39m text")))
+  expect_equal(env$problems, "x: red text")
 })
