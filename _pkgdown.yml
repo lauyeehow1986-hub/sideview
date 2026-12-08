@@ -78,6 +78,14 @@ reference:
       - sv_codebook
       - sv_describe
 
+  - title: "Spec Check (metacore)"
+    desc: "Compare the tables on the canvas with a dataset specification and write a script that repeats the check."
+    contents:
+      - sv_spec
+      - sv_spec_map
+      - sv_spec_check
+      - sv_set_spec
+
   - title: "Canvas State Persistence & Cloud Sharing"
     desc: "Serialize complete canvas topologies, card positions, splines, and pipelines to JSON or RDS."
     contents:

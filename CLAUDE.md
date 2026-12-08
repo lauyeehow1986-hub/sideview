@@ -31,6 +31,8 @@ accessible canvas: inst/www/sv-access.js (`SideviewAccess`, owned by the engine 
           `sideview.js`): keyboard on cards and column headers, reading order, focus following. Switch, zoom floor
           and the `?` rows live in sideview.js; low-vision rules in sideview.css under `.sv-access`
 llm/copilot: R/llm.R, R/copilot.R              pan/zoom: inst/www/sv-panzoom.js (small in-house impl)
+spec: R/spec.R (sv_spec, sv_spec_map, sv_spec_check, matching and findings, the metacore build), R/spec_read.R
+          (readers: P21, define.xml, REDCap, mapped template), R/spec_code.R (the script); `metacore`/`metatools` in Suggests
 dm: R/dm.R (sv_dm_cards, sv_dm_mapping_rows, sv_data_source; `dm` is in Suggests)
 state: R/state.R (sv_save_state/sv_load_state) styles: inst/www/sideview.css (--sv-* tokens)
 rstudio bridge: R/rstudio.R
@@ -40,7 +42,7 @@ rstudio bridge: R/rstudio.R
   `apply_auto_clean`, `run_ai_prompt`, `send_copilot_chat`, `inject_script`, `send_console`,
   `send_console_and_exit`, `eval_env`, `sideview_card_moved`, `sideview_highlight_changed`,
   `sideview_rows_request`, `join_diagnostics_request`, `derive_request` (`{id, op, inputs, args, name?}`: validated by `sv_derive_clean()`, inputs are store names, args off the allowlist dropped, the SUPP plan is R's own), `derive_forget` (`{name}`: only a card with `derived`), `stack_check_request` (`{id, tables, fixes?}`: `tables` are 2 to 8 store names, each once; cleaned with `derive_request`'s stack rules by one helper, `sv_stack_clean()`; a refusal changes nothing), `compare_request` (`{id, old, new, by?}`: `old` and `new` are store names, `by` is 1 to 20 column names the same in both; cleaned by `sv_compare_clean()`, which `derive_request`'s compare ops use too; with no `by` R suggests one from the cards' CDISC tags; a refusal changes nothing), `column_profile_request`, `rule_check_request` (`{id, table, columns, rule: {kind, left, right, set}, seen?}`: R validates the rule shape and the card, reads only the R store, and a lazy card that is only a preview answers `not checked: preview only`), `supp_check_request` (`{id, parent, supp, plan?, rdomain?}`; `rdomain` is a hint R takes only if it is in the SUPP card's tag `rdomains` or the card has no tags; module: routed by `ns`, the client only names cards in the R store), `codebook_export`,
-  `state_save`, `state_open_request`, `sideview_ready` (module: the canvas is on the page, R sends its cards),
+  `state_save`, `state_open_request`, `spec_load_request` (gadget only, registered only when not a module: R picks the file with `sv_choose_spec_path()`), `sideview_ready` (module: the canvas is on the page, R sends its cards),
   `sideview_snapshot` (module: `{code, dm_code, pointblank_code, pipeline, state, cards}`, pipeline/state as JSON text, debounced 300 ms; `dm_code` is the Data model code and `pointblank_code` the Validation rules code, from the counts in hand (a snapshot asks for none); R keeps each only when it is text),
   `sideview_done`, `sideview_cancel`,
   `cancel` (miniUI dialog close).
@@ -49,6 +51,7 @@ rstudio bridge: R/rstudio.R
   `sideview_console_result`, `sideview_eval_result`, `sideview_rows`, `sideview_ai_status`,
   `sideview_join_diagnostics` (the R reply of a non-error check also has the R-only `admiral_installed`: TRUE when admiral >= 1.1.0 is installed; the widget never has it), `sideview_derive_result` (`{id, error}`: a refused `derive_request`; success is a `sideview_card_add` with `request_id`), `sideview_stack_check` (`{id, columns, n_rows, id_col, name, open_label, code_preview, text}` from `sv_stack_plan()`, each column with a `table` cell per input; or `{id, error}`; carries `ns` in module mode), `sideview_compare` (`{id, old_name, new_name, by, n_old, n_new, added, removed, changed, same, repeated_*, compared, type_changed, only_old, only_new, per_column, changed_values, text, open, code_preview}`: the counts and lines of `sv_compare_finish()`, `by` an array and `per_column` an object, `open` the three button labels, `code_preview` `{added, removed, changed}`; or `{id, error}`, with `by: []` when no key could be suggested; carries `ns` in module mode), `sideview_column_profile`, `sideview_rule_check` (`{id, n, n_fail, seen?}` or `{id, error}`; carries `ns` in module mode), `sideview_supp_check` (`{id, ...check}` from `sv_supp_check()`, or `{id, error}`; carries `ns` in module mode; the check has a `combine_supp` field `{ok, reason, prep: {rdomain, idvar_na}, installed}`, where `installed` is `null` from the browser and TRUE/FALSE (metatools >= 0.3.0) from the R handler), `sideview_codebook_saved` (module: carries `csv`, the file text, plus `filename`; the browser downloads it),
   `sideview_state_saved`, `sideview_state_loaded`,
+  `sideview_spec_update` (`{spec: {label, layout} | null, cards: {<card_id>: findings | {state}}, code?, notice?}`, from `sv_spec_payload()`; `code` only in the gadget, never in a module; `sideview(spec =)` embeds the same body in `<script class="sideview-spec">`, the widget in `options$spec`). The spec never comes from the browser: R reads it from the `spec` argument or the file its own dialog picks. Module: `sideviewServer(spec =)` / `sv_set_spec(proxy, spec)` (NULL clears; a read error is a `sideview_toast`, the old spec stays) put the spec in `ctl$spec`; `sv_module_spec_emit(ctl)` recomputes after `sv_add/replace/remove_card()`, a reactive `cards` sync and `sv_set_spec()`, sets `$spec_code()` (R's own `sv_spec_code()`, never from a snapshot) and sends the update without `code`; a queued update is dropped at `sideview_ready` and one fresh update follows the cards; a notice reaches the canvas once per spec (`sv_set_spec()` resets the record); a reactive `cards` sync that changes nothing does not re-check. A notice or toast about a spec file names it by its basename (`sv_spec_resolve()`'s `notice`; `notice_full`, with the path, is only for an R `warning()`). A codelist issue carries `n_bad_values` (distinct bad values; `bad_values` lists the first 20).
   `sideview_cdisc_update` (module: `{tags: {<card_id>: tag | null}}`, the badges only; an unknown card id is ignored quietly),
   `sideview_card_add` (the first population on `sideview_ready` carries `initial: true`; a derived card's payload carries `derived: {op, inputs, args}` and the message `request_id`, the id of the `derive_request` it answers), `sideview_card_replace`, `sideview_card_remove`, `sideview_state_set`, `sideview_highlight`,
   `sideview_code_style` (`{style, ns}`: `dplyr`/`pharmaverse`, display and codegen only; sent before `sideview_state_set`, whose pipeline `style` wins),
@@ -67,7 +70,8 @@ rstudio bridge: R/rstudio.R
   `send_console_and_exit`, `eval_env`, `sideview_done`, `sideview_cancel`) are refused (handlers not registered)
   and their buttons not rendered, and the LLM backend, endpoint and key are never taken from the browser (only
   `llm_fn`). `$code()`, `$dm_code()` and `$pointblank_code()` are composed in the browser: show, save or review
-  them, never `eval()` them unattended. Clients
+  them, never `eval()` them unattended. `$spec_code()` is written in R from the R-side spec; `spec_load_request` is
+  not registered in a module. Clients
   only name cards in the R store, so a forged input cannot make R read another object. A verb updates the R
   store first, then tells the browser (queued until `sideview_ready`); verbs return the proxy invisibly.
 - **Lazy (arrow / duckdb) cards:** `new_sideview_card()` keeps the user's object as `source` (plus `code_ref`,
@@ -102,6 +106,13 @@ rstudio bridge: R/rstudio.R
   the synthetic step `{table: child, right: parent, by}`. Those join checks go through `joinDiagFor(s, {quiet: true})`:
   they fill `joinDiag` only (no `setJoinFacts`, no `setJoinCheck`, no `announceJoinDiag`; `joinDiagQuiet` marks them);
   a pipeline join that later reads one applies the facts then. Insert only where `canInsertCode()`.
+- **Spec check (0.15.0), computed in R only:** there is no JS twin. `sv_spec_check()` / `sv_spec_findings()` (R/spec.R) are the single source of the issues for the gadget, module and widget; they mirror the three `metatools` checks the script runs (`check_variables`, `check_ct_data`, `check_unique_keys`), and a lazy card is checked by `sv_lazy_spec_check()` (R/lazy.R) without collecting. The spec comes from R only (argument, `sv_set_spec()` or the gadget's own file dialog), never from the browser. The script (`sv_spec_code()`, R/spec_code.R) carries the spec path and mapped column names, so it goes only to the gadget view, to `$spec_code()` in a module, and to a widget built with `spec_code = TRUE`. Reader functions the script uses are self-contained (`sv_spec_script_fns`): keep them free of internal helpers.
+- **Spec check view:** `renderSpecCheck()` (sideview.js) fills the drawer item "Spec check (metacore)" (after
+  "Validation rules (pointblank)"; shown when there is a spec or in the gadget) and the list view's "Spec check" section
+  from `this.spec` / `specCards` / `specCode`: one section per checked card (`<card> -> <DATASET>`), the unmatched cards
+  in one line, and the script with Copy (Insert only where `canInsertCode()`) only when the payload had `code`. Codelist
+  lines come from `specCtText()`, shared with the inspector's Spec block. `openSpecCheck(cardId)` (badge click) opens
+  the view and focuses that card's heading. Load spec... (gadget with `data-sv-file-dialog="r"`) sends `spec_load_request`.
 - **Sentences:** `sv_say_join` / `sv_say_supp` / `sv_say_profile` (R/say.R) and `sayJoin` / `saySupp` / `sayProfile` (sv-pipeline.js) are twins (test-say.R, byte-equal). Change them together. `sv_describe()` (R/describe.R) is R only.
 - **Codebook:** `sv_codebook()` has a `rows_profiled` column after `n` (`n` = true row count, `rows_profiled` =
   rows profiled; equal except for a preview-only card). `SideviewPipeline.codebookRow()`/`codebookCsv()` write the

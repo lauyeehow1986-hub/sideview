@@ -19,9 +19,9 @@
 #' @param module If `TRUE`, the canvas is a Shiny module (`sideviewServer()`): every
 #'   message carries `ns`, the code-running inputs are refused, cards are sent on
 #'   `sideview_ready`, and snapshots from the browser feed the read-back reactives.
-#' @return Invisibly `list(store, send, forget, ctl)`: the card store, the message sender,
-#'   a function that drops the caches of a card id, and (module only) the control
-#'   environment of the proxy.
+#' @return Invisibly `list(store, send, forget, ctl, derive_build, con_env)`: the card store, the
+#'   message sender, a function that drops the caches of a card id, (module only) the control
+#'   environment of the proxy, the derived-card builder and the session's lazy connection env.
 #' @noRd
 sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_fn, console_fn,
                                  gadget = FALSE, lifecycle = NULL, run_env = globalenv(),
@@ -649,6 +649,28 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
   # Workspace Save/Open go through R's file dialog in the gadget only; a module's
   # browser saves and opens files itself.
   if (!isTRUE(module)) {
+  # Load spec: R's file dialog, then the findings (and the check script) go to the canvas.
+  # The spec never comes from the browser: R reads the file its own dialog picks.
+  shiny::observeEvent(input$spec_load_request, {
+    if (is.null(input$spec_load_request)) return()
+    path <- tryCatch(sv_choose_spec_path(), error = function(e) NULL)
+    if (is.null(path)) return()
+    res <- sv_spec_resolve(path, path)
+    unavailable <- !is.null(res$notice) &&
+      grepl("Spec check needs the metacore and metatools packages.", res$notice, fixed = TRUE)
+    if (is.null(res$spec) && !unavailable) {
+      # the reason names the file by its basename only (sv_spec_resolve())
+      send_toast(paste0("Can't read this spec: ", res$notice %||% ""), "error")
+      return()
+    }
+    payload <- tryCatch(
+      sv_spec_payload(current_cards(), res$spec, notice = res$notice, code = TRUE,
+                      con_env = con_env, label = basename(path)),
+      error = function(e) list(spec = NULL, cards = stats::setNames(list(), character()),
+                               notice = conditionMessage(e)))
+    dispatch_message("sideview_spec_update", payload)
+  }, ignoreInit = FALSE)
+
   # Workspace Save: the canvas sends its state as JSON text; R writes the file.
   shiny::observeEvent(input$state_save, {
     evt <- input$state_save
@@ -1131,7 +1153,7 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
     }
   }
   invisible(list(store = card_store, send = dispatch_message, forget = forget, ctl = ctl,
-                 derive_build = derive_build))
+                 derive_build = derive_build, con_env = con_env))
 }
 
 #' Sideview Server Logic

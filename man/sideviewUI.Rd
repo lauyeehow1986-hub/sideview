@@ -20,7 +20,8 @@ sideviewServer(
   state = NULL,
   llm_fn = NULL,
   cdisc = "auto",
-  code_style = c("dplyr", "pharmaverse")
+  code_style = c("dplyr", "pharmaverse"),
+  spec = NULL
 )
 }
 \arguments{
@@ -65,6 +66,12 @@ character vector of domain codes. Tags are kept current as cards come and go.}
 generated code, sent to the canvas before \code{state}.
 A workspace state, with or without a recorded style, sets the style, and one without a style loads as \code{"dplyr"}: \code{code_style} is only the starting style when no \code{state} is applied.
 It changes the code the browser composes, nothing R evaluates.}
+
+\item{spec}{Optional spec for the spec check, as for \code{\link[=sideview]{sideview()}}: a path to a spec
+file, a \code{metacore} object or an \code{\link[=sv_spec]{sv_spec()}}. It is read once, in R (never taken
+from the browser); the cards are checked again as they come and go, and
+\code{\link[=sv_set_spec]{sv_set_spec()}} changes or clears it. A spec that can't be read gives a warning
+and no spec. Loading a spec from the canvas is a gadget feature: a module has none.}
 }
 \value{
 \code{sideviewUI()} returns a \code{shiny.tag.list}. \code{sideviewServer()} returns a
@@ -73,9 +80,10 @@ for none), \code{pipeline()} (the typed steps as a list), \code{state()} (a stat
 or \code{NULL} before the first change), \code{cards()} (the card names), \code{dm_code()}
 (the R code of the Data model view, \code{""} before the first change) and
 \code{pointblank_code()} (the R code of the Validation rules view, \code{""} before the
-first change), plus \code{id}, \code{ns} and \code{session}. The values update after the user's
-changes settle (300 ms). Like \code{code()}, \code{dm_code()} and \code{pointblank_code()} are
-text from the browser: show, save or review them, never \code{eval()} them unattended.
+first change) and \code{spec_code()} (the spec check script, written in R from the
+spec and the cards; \code{""} with no spec), plus \code{id}, \code{ns} and \code{session}. The
+browser's values update after the user's changes settle (300 ms). Like \code{code()},
+\code{dm_code()} and \code{pointblank_code()} are text from the browser: show, save or review them, never \code{eval()} them unattended.
 }
 \description{
 \code{sideviewUI()} and \code{sideviewServer()} put an R-backed sideview canvas into your

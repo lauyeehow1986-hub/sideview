@@ -15,7 +15,9 @@ sideview_widget(
   cdisc = "auto",
   code_style = c("dplyr", "pharmaverse"),
   max_rows = 5000,
-  view = getOption("sideview.view", "canvas")
+  view = getOption("sideview.view", "canvas"),
+  spec = NULL,
+  spec_code = FALSE
 )
 }
 \arguments{
@@ -60,6 +62,14 @@ only a preview and are not affected.}
 of the tables. Default \code{getOption("sideview.view", "canvas")}. A saved
 workspace (\code{options = list(state = )}) that records a view wins over this
 argument; a state without one leaves it as it is.}
+
+\item{spec}{A dataset specification to check the tables against (see
+\code{\link[=sideview]{sideview()}}). The checks run in R on the whole tables, before \code{max_rows}
+cuts them, and only the findings are embedded. A spec that can't be read
+gives a warning, and the widget says so.}
+
+\item{spec_code}{\code{TRUE} also embeds the spec check script (as R code that
+reads the spec from its path). Default \code{FALSE}.}
 }
 \value{
 An S3 object of class \code{c("sideview", "htmlwidget")}.

@@ -14,9 +14,16 @@ list view and the console, not only on the canvas.
 | C | Accessibility testing (axe-core, AX-tree tests, NVDA script, CI a11y job) | done, 0.8.0 (PR #12, NVDA fixes #19) |
 | B | Keyboard and low vision (access switch) | done, 0.9.0 (PR #20, version bump #22) |
 | D | Unmatched / dropped rows as cards; stack two tables and compare columns; compare data cuts by key | **D1 done, on `main` (42256d2; docs PR #23, a11y test fix PR #24)**; **D2 (stack) done, on `main` (PR #31; all RStudio checks confirmed by the user: gadget, duckdb, Arrow, widget, list view)**; build notes `plans/2026-11-17-d2-stack-design.md`, plan `plans/2026-11-17-d2-stack-implementation.md`; **D3 (compare data cuts) done, on `main` (PR #34; docs PR #35; all RStudio checks confirmed by the user; version 0.10.0 in DESCRIPTION)**; spec `plans/2026-11-16-derived-cards-design.md`, D1 plan `plans/2026-11-16-derived-cards-d1-implementation.md`; version bumped to 0.10.0 with D3 |
-| E | Order agreed 2026-11-22: **E1** `metatools::combine_supp()` code style for SUPP merges; **E2** ADSL merges written with `admiral::derive_vars_merged()`; then `dm` import and export; `pointblank` export; `metacore` spec check (labelled "spec check") | **E1 design approved 2026-11-22**: `plans/2026-11-22-e1-combine-supp-design.md`; plan `plans/2026-11-22-e1-combine-supp-implementation.md` (7 tasks); **E1 done (0.11.0): PR #37 merged 2026-11-29 (b805d63, head 1667433, CI green); RStudio check steps 1-7 passed (user, 2026-11-29)**; **E2 done (0.12.0): PR #39 merged 2026-11-29 (c56e4db); RStudio check steps 1-8 passed (user, 2026-11-29; dialog, and step 8 also pane and browser)**; Copy button fix: PR #40 merged 2026-11-29 (d0eb152), all RStudio checks passed (user). **E3 (`dm` import and export, 0.13.0) built on branch `e/dm`, not pushed; final-review fixes done 2026-12-05; the user's RStudio checks pending**; spec `plans/2026-11-30-e3-dm-design.md`, plan `plans/2026-11-30-e3-dm-implementation.md`. **E4 (`pointblank` export, 0.14.0) done: PR #44 merged 2026-12-06 (8ecf3bd); RStudio checks passed in the dialog, the Viewer pane and the external browser (user, 2026-12-07)**; spec `plans/2026-12-06-e4-pointblank-design.md`. **Still to design:** E5 `metacore` spec check |
+| E | Order agreed 2026-11-22: **E1** `metatools::combine_supp()` code style for SUPP merges; **E2** ADSL merges written with `admiral::derive_vars_merged()`; then `dm` import and export; `pointblank` export; `metacore` spec check (labelled "spec check") | **E1 design approved 2026-11-22**: `plans/2026-11-22-e1-combine-supp-design.md`; plan `plans/2026-11-22-e1-combine-supp-implementation.md` (7 tasks); **E1 done (0.11.0): PR #37 merged 2026-11-29 (b805d63, head 1667433, CI green); RStudio check steps 1-7 passed (user, 2026-11-29)**; **E2 done (0.12.0): PR #39 merged 2026-11-29 (c56e4db); RStudio check steps 1-8 passed (user, 2026-11-29; dialog, and step 8 also pane and browser)**; Copy button fix: PR #40 merged 2026-11-29 (d0eb152), all RStudio checks passed (user). **E3 (`dm` import and export, 0.13.0) built on branch `e/dm`, not pushed; final-review fixes done 2026-12-05; the user's RStudio checks pending**; spec `plans/2026-11-30-e3-dm-design.md`, plan `plans/2026-11-30-e3-dm-implementation.md`. **E4 (`pointblank` export, 0.14.0) done: PR #44 merged 2026-12-06 (8ecf3bd); RStudio checks passed in the dialog, the Viewer pane and the external browser (user, 2026-12-07)**; spec `plans/2026-12-06-e4-pointblank-design.md`. **E5 (`metacore` spec check, 0.15.0) built on branch `e/spec-check`, not pushed; final whole-branch review and the user's RStudio checks pending**; spec `plans/2026-12-07-e5-spec-check-design.md`, plan `plans/2026-12-07-e5-spec-check-implementation.md` (11 tasks). |
 
 Other pending tasks:
+- 2026-12-08 (E5, found in the user's RStudio check): RStudio colours cli messages, so the
+  benign-warning filters never matched and `problems` held escape codes. Messages are now stripped before
+  matching or showing; the script's `select_dataset()` uses `verbose = "silent"`. Unit tests with colour on;
+  re-checked by the user.
+- 2026-12-08 (E5), reported by the user in RStudio: spec check with problem data, running the inserted
+  script, and the fixed-data run all work. Load spec... showed both expected messages (company template
+  error; `p21_mock.xlsx` warning); the badge shows after the load. Load spec... also works in the Viewer pane and the external browser.
 - [x] CI workflow was invalid since the a11y job (steps context in job env): fixed in PR #21 (2026-11-16).
 - [x] First real CI run on `main`: the only failure was the a11y job (drawer fade flake, fixed in PR #24). `main` was
       green after PR #28 (2026-11-17), and the arrow 26 / duckdb 2.0 `test-lazy.R:1101` failure did not show.
@@ -473,6 +480,48 @@ Each sub-project gets its own spec, plan and build, in this order:
 
 
 ## Log
+
+### 2026-12-07 - E5 final-review fix wave (branch `e/spec-check`, not pushed)
+- **Change:** `sideview_server()` loses the write-only `spec =` (new on this branch; `spec_rv` gone; `sideviewServer(spec =)`
+  unchanged). `sv_spec_resolve()` returns `notice` (the spec file by basename, for payloads and toasts) and
+  `notice_full` (for R warnings); the gadget's Load spec failure toast gives the reason. `sv_spec_read_sheet()` reads
+  CSV as UTF-8-BOM. `n_bad_values` (distinct bad values before the cap of 20) in `sv_spec_check()` /
+  `sv_lazy_spec_check()` (shared `sv_spec_ct_entry()`), the wire, `specCtBody()` (true count, `...` past the list, NA
+  unquoted) and the script's fails-on-this-cut comment. The view's codelist lines read `<VAR> (codelist <CL>): ...`;
+  "No issues" only when there is no other line. The no-spec advice and toggle need `data-sv-file-dialog="r"`
+  (`specCanLoad()`). Script stems are unique against every card `code_ref` name and the script's own names
+  (`sv_spec_code_var()`). `sv_sync_cards()` re-checks only when a card changed; `sv_set_spec()` resets the sent notices
+  and uses `%||% ""`. Dead guards removed (`exists("sv_lazy_spec_check")`, `typeof renderSpecCheck`).
+- **Verification:** see `.superpowers/sdd/2026-12-07-e5-spec-check-implementation/fix-wave-report.md`. No RStudio check.
+
+### 2026-12-07 - E5: `metacore` spec check, version 0.15.0 (branch `e/spec-check`, not pushed)
+- **Change:** `sv_spec()` (readers in R/spec_read.R: P21 / pilot Excel, define.xml, REDCap with `values = "raw"|"label"`,
+  a company template through `sv_spec_map()`), `sv_spec_check()`, `sv_set_spec()`; `spec =` on `sideview()`,
+  `sideview_widget()`, `save_sideview()` and `sideviewServer()`. The check is the three `metatools` checks
+  (variables, codelists, unique keys), computed in R only (no JS twin; lazy cards by `sv_lazy_spec_check()`). Canvas: a
+  spec badge per card, a drawer and list-view **Spec check (metacore)** view, an inspector Spec block, **Load spec...**
+  in the gadget (`spec_load_request`, gadget only). The script (R/spec_code.R) goes to the gadget view, to
+  `$spec_code()` in a module, and to a widget only with `spec_code = TRUE`. Message `sideview_spec_update`. DESCRIPTION
+  Suggests: `metacore (>= 0.3.0)`, `readxl`. Version 0.15.0; four new exports.
+- **Verification (2026-12-07):** `NOT_CRAN=true` suite of 49 files (`test-lazy.R` excluded: over 10 minutes, run separately): 30050 passed, 0 skipped, 3 failures, all in `test-layout-browser.R` ("a window rule edits from the join step and shows in code and panel", a timing flake); the file alone afterwards: 1267 passed, 0 failed. `devtools::check(args = c("--no-manual", "--no-tests"))` (tests were run above): 0 errors, 0 warnings, 1 NOTE (`''NULL''` in the check directory, as on main). A first check found a WARNING, `tibble::` and `codetools::` used but not declared; both are now in Suggests. `devtools::document()` done; `pkgdown::check_pkgdown()`: no problems. **No RStudio check has been done**: the user has not run them yet.
+- **E5 open items:**
+  - RStudio check pending (the user; dialog, Viewer pane, external browser): pass a spec, read the issues (badge,
+    drawer, inspector), Load spec..., Insert the script, run it (it should report every check, then stop once), fix the
+    data, re-run clean. **No RStudio result is recorded.**
+  - Final whole-branch review pending.
+  - Deferred minors from the task reviews (ledger: `.superpowers/sdd/2026-12-07-e5-spec-check-implementation/progress.md`);
+    the final fix wave decides which to do:
+    - T1: unknown codelist name in a CT column silently gives `code_id` NA; CSV BOM header; non-integer key truncated.
+    - T2: no test of the `.xlsx` REDCap path or a BOM CSV; no `expect_no_warning` on `sv_read_redcap`; blank form name; negative checkbox codes.
+    - T3: a missing `.csv` is guessed as REDCap; an `.xlsx` REDCap without `readxl` falls to p21 (no `requireNamespace` check); duplicate assertion in test-spec.R.
+    - T4: `sv_spec_findings` re-runs `sv_spec_match`, so its warnings repeat per recompute; the findings test's last assertion is near-vacuous; the match test hand-sets `card$cdisc`; a match naming a derived card warns "no card".
+    - T5: duckdb connection closed by hand in the test loop (leaks on error); lazy findings test covers duckdb only; `own_env` true for a user duckdb tbl (as the sibling functions).
+    - T6: script variable names (`spec`, `ignore`, `problems`, `map`, `spec_check`) can shadow a card `code_ref`; a relative spec path is written as given (cwd dependent); `sv_spec_code_str`/`value` duplicate; `sv_spec_code_fn` uses `asNamespace('sideview')`; the Needs line omits dplyr/tibble.
+    - T7: the `sideview_server` direct branch omits `spec=` to the impl; `spec_rv` is write-only; `sv_spec_payload` has a trailing `label` argument.
+    - T8 (fix wave): gate `sv_module_spec_emit` in `sv_sync_cards` on `changed` (a lazy card re-queries the DB on each reactive sync); reset `ctl$spec_notices_sent` in `sv_set_spec`; remove or read `spec_rv`; the toast `res$notice` could be NULL.
+    - T9: `specColumnText` "n values" counts shown values (cap 20): use "20+" or an `n_bad_values` field.
+    - T10: the gadget "Pass spec =" text shows in a module (gate on `ns`); drop the `typeof` guard for `renderSpecCheck` in sv-listview.js; "No issues" with "No keys in the spec" reads oddly; codelist lines omit the variable name.
+    - `test-lazy.R` (slow, over 10 minutes) is run once by the controller in the final check.
 
 ### 2026-12-06 - E4: validation rules and `pointblank` export, version 0.14.0 (branch `e/pointblank`, not pushed)
 - **Change:** a Rules block in the Inspect tab and the list view (range, allowed values, no missing values, unique), each

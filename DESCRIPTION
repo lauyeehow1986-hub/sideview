@@ -1,6 +1,6 @@
 Package: sideview
 Title: Explore and Join Many Tables on a Zoomable Canvas
-Version: 0.14.0
+Version: 0.15.0
 Authors@R: c(
     person("Yee How", "Lau", email = "lauyeehow1986@gmail.com", role = c("aut", "cre", "cph"))
   )
@@ -57,6 +57,10 @@ Suggests:
     pkgload,
     lubridate,
     tidyr,
+    codetools,
+    metacore (>= 0.3.0),
     metatools (>= 0.3.0),
-    pointblank
+    pointblank,
+    readxl,
+    tibble
 Config/testthat/edition: 3

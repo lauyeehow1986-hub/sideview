@@ -1,3 +1,42 @@
+# sideview 0.15.0
+
+Spec check (E5): the tables on the canvas are compared with a dataset specification (the `metacore` package), and
+where they disagree is shown on the cards, in a Spec check view and in the column inspector. `metacore` and
+`metatools` stay optional (Suggests); they are needed to read a spec and to run the script.
+
+## Giving sideview a spec
+
+* `sideview(spec =)`, `sideview_widget(spec =)`, `save_sideview()` and `sideviewServer(spec =)` take a spec: a file
+  path, a `metacore` object, or an `sv_spec()` object. The gadget also has **Load spec...** in the drawer menu
+  (RStudio's file dialog). In a module use `sv_set_spec(proxy, spec)` to change it (NULL clears it). The browser never
+  names a file; the spec is not saved in the workspace and is given again on each launch.
+* `sv_spec()` reads the P21 / pilot Excel layout, define.xml, and REDCap data dictionaries (raw codes by default,
+  `values = "label"` for choice labels). A company template is read through `sv_spec_map()`, a mapping of its sheets
+  and columns that you write in R. A spec that cannot be read is one notice; the canvas still opens.
+* `sv_spec_check()` runs the check in the console and returns the issues.
+
+## What is checked
+
+* The three `metatools` checks, so the canvas and the script agree: missing and extra variables, values outside a
+  codelist, and keys that do not identify a row. Cards are matched to datasets by CDISC tag or name, or by a `match =`
+  you give.
+* Each matched card gets a badge with its issue count; the drawer, the list view and the Inspect tab list the issues
+  per card and per column. Lazy (arrow, duckdb) tables are checked without collecting them. Derived cards are not
+  checked.
+* A codelist issue gives the number of distinct values not allowed (`n_bad_values` in `sv_spec_check()`), lists the
+  first 20, and shows a missing value as `NA`. The Spec check view names the variable of each codelist line.
+* A spec that cannot be read is named by its file name only on the canvas; the R warning keeps the full path.
+
+## Spec check view and the script
+
+* **Spec check (metacore)** in the drawer, and a section in the list view, write a plain `metacore` and `metatools`
+  script that repeats the check on the next data cut. It prints every check, then stops once at the end if any failed.
+* The script carries the spec path (and, for a mapped template, its sheet and column names), so it is not sent to
+  viewers by default. **Gadget:** the view shows it, with Copy and Insert. **Module:** it stays in R, from
+  `sideviewProxy()$spec_code()`. **Widget:** left out unless `sideview_widget(..., spec_code = TRUE)`; then the view
+  shows it with Copy.
+* The issues, the badges and the inspector block show in every mode.
+
 # sideview 0.14.0
 
 Validation rules (E4): rules you add in the column inspector are written as a `pointblank` script in a Validation

@@ -405,18 +405,20 @@ render_card_tag <- function(card, index = 1L) {
 #' @param access `TRUE` starts with the Accessible canvas switch on (default
 #'   `getOption("sideview.access", FALSE)`); the switch in the `?` list is remembered in
 #'   the browser and wins.
+#' @param spec_payload Internal: the spec check results [sideview()] embeds for the
+#'   canvas (`NULL`, the default, embeds none). Pass `spec` to [sideview()] instead.
 #'
 #' @return A `shiny.tag.list` UI definition.
 #' @export
 sideview_ui <- function(cards = list(), title = "Sideview Canvas", gadget = FALSE, theme = "auto",
                         state = NULL, view = getOption("sideview.view", "canvas"),
                         access = getOption("sideview.access", FALSE),
-                        code_style = c("dplyr", "pharmaverse")) {
+                        code_style = c("dplyr", "pharmaverse"), spec_payload = NULL) {
   view <- sv_check_view(view)
   access <- sv_check_access(access)
   code_style <- match.arg(code_style)
   sv_ui_build(cards = cards, title = title, gadget = gadget, theme = theme, state = state, view = view,
-              access = access, code_style = code_style)
+              access = access, code_style = code_style, spec_payload = spec_payload)
 }
 
 # The chrome (toolbar, canvas, drawer, AI bar) behind sideview_ui() and sideviewUI().
@@ -424,7 +426,8 @@ sideview_ui <- function(cards = list(), title = "Sideview Canvas", gadget = FALS
 # no page-level rules, no buttons that run code, `data-sv-ns` and a per-container init script.
 sv_ui_build <- function(cards = list(), title = "Sideview Canvas", gadget = FALSE, theme = "auto",
                         state = NULL, ns = NULL, height = NULL, view = "canvas",
-                        access = getOption("sideview.access", FALSE), code_style = "dplyr") {
+                        access = getOption("sideview.access", FALSE), code_style = "dplyr",
+                        spec_payload = NULL) {
   access <- sv_check_access(access)
   module <- !is.null(ns)
   normalized_cards <- if (module) list() else sv_normalize_cards(cards)
@@ -636,6 +639,12 @@ sv_ui_build <- function(cards = list(), title = "Sideview Canvas", gadget = FALS
     htmltools::tags$script(type = "application/json", class = "sideview-state",
                            htmltools::HTML(gsub("</", "<\\/", sv_state_json(state), fixed = TRUE)))
   }
+  # Spec check results (sideview(spec =)), escaped the same way.
+  spec_tag <- if (!is.null(spec_payload)) {
+    spec_json <- as.character(jsonlite::toJSON(spec_payload, auto_unbox = TRUE, null = "null"))
+    htmltools::tags$script(type = "application/json", class = "sideview-spec",
+                           htmltools::HTML(gsub("</", "<\\/", spec_json, fixed = TRUE)))
+  }
 
   # Complete container
   theme <- sv_resolve_theme(theme)
@@ -660,6 +669,7 @@ sv_ui_build <- function(cards = list(), title = "Sideview Canvas", gadget = FALS
       sv_theme_style(theme)
     },
     state_tag,
+    spec_tag,
     canvas_tag,
     htmltools::tags$div(class = "sideview-topbar", toolbar_tag, palette_tag),
     drawer_tag,

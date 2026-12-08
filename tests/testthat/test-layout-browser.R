@@ -3663,7 +3663,8 @@ test_that("gadget: the Code select writes combine_supp(), the step line and the 
   sv_set_viewport(b, 560, 520)
   expect_true(sv_wait_js(b, "document.querySelector('.sideview-container').classList.contains('sv-narrow')", 15))
   g <- sv_js(b, "(() => { const bar = document.querySelector('.sideview-pipeline-bar');
-    const kids = [...bar.children].map(k => ({ cls: k.className, r: k.getBoundingClientRect() }));
+    // a hidden control (the Spec check toggle with no spec and no RStudio dialog) has no box
+    const kids = [...bar.children].filter(k => k.getClientRects().length > 0).map(k => ({ cls: k.className, r: k.getBoundingClientRect() }));
     const sels = ['.sideview-pipe-select', '.sideview-code-select'].map(q => bar.querySelector(q).getBoundingClientRect());
     const hit = (a, c) => a.left < c.right && c.left < a.right && a.top < c.bottom && c.top < a.bottom;
     const all = kids.map(k => k.r).concat(sels);

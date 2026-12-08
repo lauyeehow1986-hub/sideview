@@ -12,7 +12,8 @@ sideview_ui(
   state = NULL,
   view = getOption("sideview.view", "canvas"),
   access = getOption("sideview.access", FALSE),
-  code_style = c("dplyr", "pharmaverse")
+  code_style = c("dplyr", "pharmaverse"),
+  spec_payload = NULL
 )
 }
 \arguments{
@@ -37,6 +38,9 @@ the browser and wins.}
 \item{code_style}{\code{"dplyr"} (default) or \code{"pharmaverse"}: the starting style of the
 generated code (see \code{\link[=sideview]{sideview()}}).
 A workspace state, with or without a recorded style, sets the style, and one without a style loads as \code{"dplyr"}: \code{code_style} is only the starting style when no \code{state} is applied.}
+
+\item{spec_payload}{Internal: the spec check results \code{\link[=sideview]{sideview()}} embeds for the
+canvas (\code{NULL}, the default, embeds none). Pass \code{spec} to \code{\link[=sideview]{sideview()}} instead.}
 }
 \value{
 A \code{shiny.tag.list} UI definition.

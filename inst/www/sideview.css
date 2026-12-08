@@ -1520,7 +1520,8 @@ html.sv-standalone body {
 
 /* ---- the Data model and Validation rules views ---- */
 .sideview-container .sideview-pipeline-bar .sideview-dm-toggle,
-.sideview-container .sideview-pipeline-bar .sideview-pb-toggle {
+.sideview-container .sideview-pipeline-bar .sideview-pb-toggle,
+.sideview-container .sideview-pipeline-bar .sideview-spec-toggle {
   height: auto;
   min-height: 26px;
   padding: 2px 8px;
@@ -1528,7 +1529,8 @@ html.sv-standalone body {
 }
 
 .sideview-container .sideview-pipeline-bar .sideview-dm-toggle[aria-expanded="true"],
-.sideview-container .sideview-pipeline-bar .sideview-pb-toggle[aria-expanded="true"] {
+.sideview-container .sideview-pipeline-bar .sideview-pb-toggle[aria-expanded="true"],
+.sideview-container .sideview-pipeline-bar .sideview-spec-toggle[aria-expanded="true"] {
   border-color: var(--sv-primary);
   color: var(--sv-primary-text);
 }
@@ -1571,8 +1573,84 @@ html.sv-standalone body {
 .sideview-container .sideview-listview .sideview-dm-toggle,
 .sideview-container .sideview-listview .sideview-dm-panel,
 .sideview-container .sideview-listview .sideview-pb-toggle,
-.sideview-container .sideview-listview .sideview-pb-panel {
+.sideview-container .sideview-listview .sideview-pb-panel,
+.sideview-container .sideview-listview .sideview-spec-toggle,
+.sideview-container .sideview-listview .sv-spec-panel {
   display: none;
+}
+
+/* ---- the Spec check view (metacore) ---- */
+.sideview-container .sideview-pipeline-bar .sideview-spec-toggle[hidden] {
+  display: none;
+}
+
+.sideview-container .sv-spec-check {
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: var(--sv-text);
+}
+
+.sideview-container .sv-spec-check-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.sideview-container .sv-spec-check-label,
+.sideview-container .sv-spec-empty,
+.sideview-container .sv-spec-notice,
+.sideview-container .sv-spec-unmatched {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.sideview-container .sv-spec-check-label {
+  font-weight: 600;
+}
+
+.sideview-container .sv-spec-empty,
+.sideview-container .sv-spec-unmatched {
+  color: var(--sv-text-muted);
+}
+
+.sideview-container .sv-spec-card {
+  margin: 0 0 8px;
+}
+
+.sideview-container .sv-spec-card-head {
+  margin: 0 0 2px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.sideview-container .sv-spec-card-head:focus-visible,
+.sideview-container .sv-spec-check [tabindex="-1"]:focus-visible {
+  outline: 2px solid var(--sv-focus-ring);
+  outline-offset: 1px;
+}
+
+.sideview-container .sv-spec-lines {
+  margin: 0;
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}
+
+.sideview-container .sv-spec-lines .sv-spec-bad {
+  color: var(--sv-danger-text);
+}
+
+.sideview-container .sv-spec-pre {
+  margin: 8px 0 6px;
+  overflow-wrap: anywhere;
+}
+
+.sideview-container .sv-spec-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .sideview-container .sideview-step-count {
@@ -3767,6 +3845,43 @@ html.sv-standalone body {
 .sideview-container .sideview-badge-cdisc.sv-cdisc-sdtm { background: var(--sv-cdisc-sdtm); color: var(--sv-cdisc-sdtm-text); }
 .sideview-container .sideview-badge-cdisc.sv-cdisc-send { background: var(--sv-cdisc-send); color: var(--sv-cdisc-send-text); }
 .sideview-container .sideview-badge-cdisc.sv-cdisc-adam { background: var(--sv-cdisc-adam); color: var(--sv-cdisc-adam-text); }
+
+/* Spec check badge (a button: opens the card's spec issues) and the Spec block of the inspector / list view. */
+.sideview-container .sideview-badge-spec {
+  border: 1px solid var(--sv-border);
+  background: var(--sv-surface-secondary);
+  color: var(--sv-text);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.sideview-container .sideview-badge-spec.sv-spec-ok { color: var(--sv-text); }
+.sideview-container .sideview-badge-spec.sv-spec-issues { color: var(--sv-danger-text); border-color: var(--sv-danger-text); }
+.sideview-container .sideview-badge-spec.sv-spec-none { color: var(--sv-text-muted); font-weight: 500; }
+.sideview-container .sideview-badge-spec:hover { border-color: var(--sv-text-muted); }
+.sideview-container .sideview-badge-spec.sv-spec-issues:hover { border-color: var(--sv-danger-text); }
+.sideview-container .sideview-badge-spec:focus-visible {
+  outline: 2px solid var(--sv-focus-ring);
+  outline-offset: 1px;
+}
+.sideview-container .sideview-lv-table > .sideview-badge-spec { margin: 0 0 6px; }
+.sideview-container .sv-spec-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+  color: var(--sv-text);
+}
+.sideview-container .sv-spec-block .sv-spec-head { margin: 8px 0 0; }
+.sideview-container .sv-spec-line {
+  margin: 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.sideview-container .sv-spec-line.sv-spec-bad { color: var(--sv-danger-text); }
 .sideview-container .sideview-inspect-dataset {
   margin: 0 0 8px;
   font-size: 12px;

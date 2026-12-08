@@ -45,6 +45,11 @@
 #'   generated code, sent to the canvas before `state`.
 #'   A workspace state, with or without a recorded style, sets the style, and one without a style loads as `"dplyr"`: `code_style` is only the starting style when no `state` is applied.
 #'   It changes the code the browser composes, nothing R evaluates.
+#' @param spec Optional spec for the spec check, as for [sideview()]: a path to a spec
+#'   file, a `metacore` object or an [sv_spec()]. It is read once, in R (never taken
+#'   from the browser); the cards are checked again as they come and go, and
+#'   [sv_set_spec()] changes or clears it. A spec that can't be read gives a warning
+#'   and no spec. Loading a spec from the canvas is a gadget feature: a module has none.
 #'
 #' @return `sideviewUI()` returns a `shiny.tag.list`. `sideviewServer()` returns a
 #'   `sideview_proxy`: a list with the reactives `code()` (the composed code, `""`
@@ -52,9 +57,10 @@
 #'   or `NULL` before the first change), `cards()` (the card names), `dm_code()`
 #'   (the R code of the Data model view, `""` before the first change) and
 #'   `pointblank_code()` (the R code of the Validation rules view, `""` before the
-#'   first change), plus `id`, `ns` and `session`. The values update after the user's
-#'   changes settle (300 ms). Like `code()`, `dm_code()` and `pointblank_code()` are
-#'   text from the browser: show, save or review them, never `eval()` them unattended.
+#'   first change) and `spec_code()` (the spec check script, written in R from the
+#'   spec and the cards; `""` with no spec), plus `id`, `ns` and `session`. The
+#'   browser's values update after the user's changes settle (300 ms). Like `code()`,
+#'   `dm_code()` and `pointblank_code()` are text from the browser: show, save or review them, never `eval()` them unattended.
 #' @examples
 #' if (interactive()) {
 #'   library(shiny)
@@ -83,12 +89,17 @@ sideviewUI <- function(id, height = "600px", title = NULL, theme = "auto",
 #' @rdname sideviewUI
 #' @export
 sideviewServer <- function(id, cards = list(), state = NULL, llm_fn = NULL, cdisc = "auto",
-                          code_style = c("dplyr", "pharmaverse")) {
+                          code_style = c("dplyr", "pharmaverse"), spec = NULL) {
   force(cards)
   cdisc <- sv_cdisc_check_arg(cdisc)
   code_style <- match.arg(code_style)
   force(state)
   force(llm_fn)
+  # read once, here (substitute() needs this frame); a spec that can't be read is a warning and a notice
+  spec_given <- !is.null(spec)
+  spec_label <- if (spec_given) sv_spec_given_label(spec)
+  spec_res <- sv_spec_resolve(spec, substitute(spec))
+  if (!is.null(spec_res$notice) && is.null(spec_res$spec)) warning(spec_res$notice_full, call. = FALSE)
   shiny::moduleServer(id, function(input, output, session) {
     initial <- if (is.function(cards)) sv_initial_cards(cards, id) else sv_module_cards(cards)
     llm <- llm_fn %||% function(...) stop("No llm_fn was given to sideviewServer().", call. = FALSE)
@@ -107,7 +118,12 @@ sideviewServer <- function(id, cards = list(), state = NULL, llm_fn = NULL, cdis
     ctl$forget <- impl$forget
     ctl$cdisc <- cdisc
     ctl$derive_build <- impl$derive_build
+    ctl$con_env <- impl$con_env
     ctl$warned_reads <- start_error
+    ctl$spec <- spec_res$spec
+    ctl$spec_on <- spec_given
+    ctl$spec_label <- spec_label
+    ctl$spec_notice <- spec_res$notice
 
     ns <- session$ns("")
     proxy <- structure(
@@ -115,7 +131,7 @@ sideviewServer <- function(id, cards = list(), state = NULL, llm_fn = NULL, cdis
         id = id, ns = ns, session = session, ctl = ctl,
         code = ctl$code_rv, pipeline = ctl$pipeline_rv,
         state = ctl$state_rv, cards = ctl$cards_rv, dm_code = ctl$dm_code_rv,
-        pointblank_code = ctl$pointblank_code_rv
+        pointblank_code = ctl$pointblank_code_rv, spec_code = ctl$spec_code_rv
       ),
       class = "sideview_proxy"
     )
@@ -130,6 +146,8 @@ sideviewServer <- function(id, cards = list(), state = NULL, llm_fn = NULL, cdis
       state <- sv_module_add_derived(proxy, state)
       ctl$emit("sideview_state_set", list(state = sv_state_json(state)))
     }
+    # sets spec_code() now; the canvas gets its own update after its cards (sideview_ready)
+    sv_module_spec_emit(ctl)
     if (is.function(cards)) {
       shiny::observe({
         raw <- cards()
@@ -228,6 +246,7 @@ sv_add_card <- function(proxy, x, name) {
   }
   card <- sv_make_card(x, name)
   sv_follow_dm_keys(proxy$ctl, sv_proxy_add(proxy, card))
+  sv_module_spec_emit(proxy$ctl)
   invisible(proxy)
 }
 
@@ -239,6 +258,7 @@ sv_replace_card <- function(proxy, name, x) {
   sv_check_known(proxy, name)
   card <- sv_make_card(x, name, id = proxy$ctl$store$get(name)$id)
   sv_follow_dm_keys(proxy$ctl, sv_proxy_replace(proxy, card))
+  sv_module_spec_emit(proxy$ctl)
   invisible(proxy)
 }
 
@@ -249,6 +269,7 @@ sv_remove_card <- function(proxy, name) {
   sv_check_name(name)
   sv_check_known(proxy, name)
   sv_follow_dm_keys(proxy$ctl, sv_proxy_remove(proxy, name))
+  sv_module_spec_emit(proxy$ctl)
   invisible(proxy)
 }
 
@@ -270,6 +291,49 @@ sv_highlight <- function(proxy, name, cols) {
   sv_check_name(name)
   if (!is.character(cols)) stop("'cols' must be a character vector", call. = FALSE)
   proxy$ctl$emit("sideview_highlight", list(name = name, cols = as.list(unname(cols))))
+  invisible(proxy)
+}
+
+#' Set or clear the spec of a module canvas
+#'
+#' Checks the cards of a canvas started with [sideviewServer()] against a new spec,
+#' as `sideviewServer(spec =)` does: the findings go to the canvas and the check
+#' script to `proxy$spec_code()`. The spec is read in R, never taken from the browser.
+#'
+#' @param proxy A `sideview_proxy` from [sideviewServer()] or [sideviewProxy()].
+#' @param spec A path to a spec file, a `metacore` object or an [sv_spec()]; `NULL`
+#'   clears the spec (the badges go and `spec_code()` becomes `""`). A spec that
+#'   can't be read is shown as an error toast on the canvas, and the spec it had stays.
+#' @return `proxy`, invisibly.
+#' @examples
+#' if (interactive()) {
+#'   # px <- sideviewProxy("review")
+#'   # sv_set_spec(px, sv_spec("define.xml")); sv_set_spec(px, NULL)
+#' }
+#' @seealso [sideviewServer()], [sv_spec()]
+#' @export
+sv_set_spec <- function(proxy, spec) {
+  sv_check_proxy(proxy)
+  ctl <- proxy$ctl
+  if (is.null(spec)) {
+    ctl$spec <- NULL
+    ctl$spec_notice <- NULL
+    ctl$spec_label <- NULL
+  } else {
+    res <- sv_spec_resolve(spec, substitute(spec))
+    if (is.null(res$spec)) {
+      ctl$emit("sideview_toast", list(text = paste0("Can't read this spec: ", res$notice %||% ""),
+                                      type = "error"))
+      return(invisible(proxy))
+    }
+    ctl$spec <- res$spec
+    ctl$spec_notice <- res$notice
+    ctl$spec_label <- sv_spec_given_label(spec)
+  }
+  # a new spec (or none): its notices are new to the canvas, even if the text is the same
+  ctl$spec_notices_sent <- character()
+  ctl$spec_on <- TRUE
+  sv_module_spec_emit(ctl)
   invisible(proxy)
 }
 
@@ -474,6 +538,29 @@ sv_emit_cdisc <- function(ctl, tags) {
   invisible(NULL)
 }
 
+# Recompute the spec findings for the cards in the store: `spec_code()` gets the check script,
+# the canvas a `sideview_spec_update` without it (a module's browser never gets code). Nothing
+# happens while no spec was ever given. A notice (the spec's own, or match warnings, which the
+# payload collects) reaches the canvas once; an update queued before ready is replaced there.
+sv_module_spec_emit <- function(ctl) {
+  if (!isTRUE(ctl$spec_on)) return(invisible(NULL))
+  spec <- ctl$spec
+  payload <- tryCatch(
+    sv_spec_payload(unname(ctl$store$all()), spec, notice = if (is.null(spec)) ctl$spec_notice,
+                    code = TRUE, con_env = ctl$con_env, label = ctl$spec_label),
+    error = function(e) list(spec = NULL, cards = stats::setNames(list(), character()),
+                             notice = conditionMessage(e)))
+  # the script is sv_spec_code() on the same findings; it stays in R
+  ctl$spec_code_rv(payload$code %||% "")
+  payload$code <- NULL
+  notice <- c(if (!is.null(spec)) ctl$spec_notice, payload$notice)
+  notice <- setdiff(notice, ctl$spec_notices_sent)
+  payload$notice <- NULL
+  if (length(notice)) payload$notice <- paste(notice, collapse = "; ")
+  if (isTRUE(ctl$ready)) ctl$spec_notices_sent <- c(ctl$spec_notices_sent, notice)
+  ctl$emit("sideview_spec_update", payload)
+}
+
 # Tags are resolved across the canvas, so a re-firing reactive is compared without them.
 sv_without_cdisc <- function(card) {
   card$cdisc <- NULL
@@ -485,21 +572,33 @@ sv_sync_cards <- function(proxy, new_cards, keep = character()) {
   store <- proxy$ctl$store
   new_names <- vapply(new_cards, function(cd) cd$name, "")
   # the keys are compared once, when the whole canvas has followed `cards`
+  changed <- FALSE
   sv_follow_dm_keys(proxy$ctl, {
     for (card in new_cards) {
       if (!store$has(card$name)) next
       old <- store$get(card$name)
       card$id <- old$id
-      if (!identical(sv_without_cdisc(card), sv_without_cdisc(old))) sv_proxy_replace(proxy, card)
+      if (!identical(sv_without_cdisc(card), sv_without_cdisc(old))) {
+        sv_proxy_replace(proxy, card)
+        changed <- TRUE
+      }
     }
     for (card in new_cards) {
-      if (!store$has(card$name)) sv_proxy_add(proxy, card)
+      if (!store$has(card$name)) {
+        sv_proxy_add(proxy, card)
+        changed <- TRUE
+      }
     }
     for (nm in setdiff(store$names(), c(new_names, keep))) {
       # a derived card follows its inputs (removed with them), so `cards` does not name it
-      if (store$has(nm) && is.null(store$get(nm)$derived)) sv_proxy_remove(proxy, nm)
+      if (store$has(nm) && is.null(store$get(nm)$derived)) {
+        sv_proxy_remove(proxy, nm)
+        changed <- TRUE
+      }
     }
   })
+  # once, when the whole canvas has followed `cards`; a no-op sync re-checks nothing
+  if (changed) sv_module_spec_emit(proxy$ctl)
   invisible(proxy)
 }
 
@@ -528,6 +627,10 @@ sv_module_wire <- function(input, session, store, send) {
   ctl$cards_rv <- shiny::reactiveVal(store$names())
   ctl$dm_code_rv <- shiny::reactiveVal("")
   ctl$pointblank_code_rv <- shiny::reactiveVal("")
+  # the spec check: set by sideviewServer(spec =) and sv_set_spec(), never by the browser
+  ctl$spec_code_rv <- shiny::reactiveVal("")
+  ctl$spec_on <- FALSE
+  ctl$spec_notices_sent <- character()
   ctl$warned_reads <- NULL
   # TRUE once the canvas that is on the page has had a table of a dm
   ctl$dm_opened <- FALSE
@@ -570,9 +673,11 @@ sv_module_wire <- function(input, session, store, send) {
     ctl$queue <- list()
     # The cards above already carry their current tags; a tag update queued before
     # ready is older than that payload and could only overwrite it with a stale one.
-    queued <- Filter(function(q) !identical(q$type, "sideview_cdisc_update"), queued)
+    # A spec update queued before ready is as old: one fresh update follows the queue.
+    queued <- Filter(function(q) !q$type %in% c("sideview_cdisc_update", "sideview_spec_update"), queued)
     ctl$ready <- TRUE
     for (q in queued) send(q$type, q$message)
+    sv_module_spec_emit(ctl)
     # last, so every table a key names is on the canvas
     ctl$dm_opened <- FALSE
     ctl$dm_changed(NULL)

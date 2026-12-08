@@ -58,6 +58,12 @@ sideview_widget_dependencies <- function() {
 #'   `sideview_state` or the path to a saved state file.
 #' @param cdisc CDISC awareness (see [sideview()]): `"auto"` (default), `FALSE`,
 #'   or a named character vector of domain codes.
+#' @param spec A dataset specification to check the tables against (see
+#'   [sideview()]). The checks run in R on the whole tables, before `max_rows`
+#'   cuts them, and only the findings are embedded. A spec that can't be read
+#'   gives a warning, and the widget says so.
+#' @param spec_code `TRUE` also embeds the spec check script (as R code that
+#'   reads the spec from its path). Default `FALSE`.
 #' @param code_style Style of the generated code: `"dplyr"` (default) or `"pharmaverse"`
 #'   (see [sideview()]). A workspace state, with or without a recorded style, sets the style, and one without a style loads as `"dplyr"`: `code_style` is only the starting style when no `state` is applied.
 #' @param max_rows Most rows of each data-frame table to embed in the widget
@@ -87,8 +93,11 @@ sideview_widget <- function(...,
                             cdisc = "auto",
                             code_style = c("dplyr", "pharmaverse"),
                             max_rows = 5000,
-                            view = getOption("sideview.view", "canvas")) {
+                            view = getOption("sideview.view", "canvas"),
+                            spec = NULL,
+                            spec_code = FALSE) {
   view <- sv_check_view(view)
+  spec_res <- sv_spec_resolve(spec, substitute(spec))
   max_rows <- sv_check_max_rows(max_rows)
   cdisc <- sv_cdisc_check_arg(cdisc)
   code_style <- match.arg(code_style)
@@ -147,6 +156,18 @@ sideview_widget <- function(...,
   card_list <- sv_cdisc_finalize(card_list, cdisc)
   # a dm's keys, read before the payload drops dm_keys; the canvas draws them when it opens
   dm_rows <- sv_dm_mapping_rows(card_list)
+  # spec check findings on the whole tables, before the row cap below
+  spec_payload <- if (!is.null(spec)) {
+    sv_spec_payload(card_list, spec_res$spec, notice = spec_res$notice,
+                    code = isTRUE(spec_code), label = sv_spec_given_label(spec))
+  }
+  # the widget has no R session behind it: its notice is also said once in R
+  # (in R with the full path of the spec file; the page names it by its basename)
+  if (!is.null(spec_payload$notice)) {
+    full <- spec_payload$notice
+    if (!is.null(spec_res$notice)) full <- sub(spec_res$notice, spec_res$notice_full, full, fixed = TRUE)
+    warning(full, call. = FALSE)
+  }
   card_list <- lapply(card_list, function(card) {
     card <- sv_card_payload(card)
     card <- sv_cap_card_rows(card, max_rows)
@@ -181,6 +202,7 @@ sideview_widget <- function(...,
   }
   # As JSON text, so the browser gets exactly what a state file holds.
   if (!is.null(state)) options$state <- sv_state_json(state)
+  if (!is.null(spec_payload)) options$spec <- spec_payload
   x <- list(
     cards = card_list,
     options = options
@@ -266,6 +288,8 @@ sv_announce_row_cap <- function(cards, max_rows) {
 #'   that records a style still wins in the browser.
 #' @param view Starting view when `widget` is table data (see [sideview_widget()]).
 #'   A widget you built yourself keeps its own.
+#' @param spec,spec_code Spec check when `widget` is table data (see
+#'   [sideview_widget()]). A widget you built yourself keeps its own.
 #' @param ... Additional arguments passed to \code{htmlwidgets::saveWidget()}.
 #'
 #' @return The normalized path to the saved file (invisibly).
@@ -285,14 +309,19 @@ save_sideview <- function(widget,
                           cdisc = "auto",
                           view = getOption("sideview.view", "canvas"),
                           code_style = NULL,
+                          spec = NULL,
+                          spec_code = FALSE,
                           ...) {
   view <- sv_check_view(view)
   if (!is.null(code_style)) code_style <- match.arg(code_style, c("dplyr", "pharmaverse"))
   if (!inherits(widget, "htmlwidget")) {
     # sideview_widget() would see only the name `widget`, so a dm becomes its cards here
     if (sv_is_dm(widget)) widget <- sv_dm_cards(widget, sv_dm_expr(substitute(widget)))
+    # a metacore object keeps its own name in the spec label
+    if (inherits(spec, "Metacore") && sv_spec_available()) spec <- sv_as_spec(spec, substitute(spec))
     widget <- sideview_widget(widget, max_rows = max_rows, cdisc = cdisc, view = view,
-                              code_style = code_style %||% "dplyr")
+                              code_style = code_style %||% "dplyr",
+                              spec = spec, spec_code = spec_code)
   } else if (!is.null(code_style)) {
     widget$x$options$codeStyle <- code_style
   }
