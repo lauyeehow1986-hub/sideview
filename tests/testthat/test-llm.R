@@ -8,7 +8,7 @@ if (!"package:sideview" %in% search()) {
 
 test_that("sv_build_schema_context summarizes single tabular card safely", {
   card <- sv_normalize(mtcars, name = "CarsData")
-  schema <- sv_build_schema_context(card)
+  schema <- sv_build_schema_context(card, ai_values = TRUE)
 
   expect_type(schema, "character")
   expect_length(schema, 1L)
@@ -32,7 +32,7 @@ test_that("sv_build_schema_context summarizes factor, character, and date column
     stringsAsFactors = FALSE
   )
   card <- sv_normalize(df, name = "Metrics")
-  schema <- sv_build_schema_context(card)
+  schema <- sv_build_schema_context(card, ai_values = TRUE)
 
   expect_true(grepl("Metrics", schema))
   expect_true(grepl("category", schema))
@@ -491,7 +491,12 @@ test_that("schema context states the true row count of a lazy card", {
   DBI::dbWriteTable(con, "v", data.frame(id = 1:1000, x = seq(0.5, 500, length.out = 1000)))
   ctx <- sv_build_schema_context(list(sv_normalize(dplyr::tbl(con, "v"), name = "v")))
   expect_match(ctx, "1000 rows", fixed = TRUE)
-  expect_match(ctx, "(ranges from the first 50 rows)", fixed = TRUE)
+  expect_match(ctx, "(counts from the first 50 rows)", fixed = TRUE)
+  expect_false(grepl("ranges", ctx, fixed = TRUE))
+  expect_false(grepl("[range:", ctx, fixed = TRUE))
+  allowed <- sv_build_schema_context(list(sv_normalize(dplyr::tbl(con, "v"), name = "v")), ai_values = "v.x")
+  expect_match(allowed, "(ranges from the first 50 rows)", fixed = TRUE)
+  expect_match(allowed, "[range: 0.5 to", fixed = TRUE)
   # a data frame is described as before
   ctx_df <- sv_build_schema_context(list(sv_normalize(data.frame(id = 1:3), name = "p")))
   expect_match(ctx_df, "Dimensions: 3 rows x 1 columns", fixed = TRUE)
@@ -524,7 +529,7 @@ test_that("schema context still has no row values", {
 test_that("plain data frames are unchanged", {
   card <- sv_normalize(mtcars, name = "CarsData", id = "cars")
   expected <- "Table: CarsData (id: cars)\nDimensions: 32 rows x 11 columns\nColumns:\n  - mpg (numeric): [range: 10.4 to 33.9]\n  - cyl (numeric): [range: 4 to 8]\n  - disp (numeric): [range: 71.1 to 472]\n  - hp (numeric): [range: 52 to 335]\n  - drat (numeric): [range: 2.76 to 4.93]\n  - wt (numeric): [range: 1.513 to 5.424]\n  - qsec (numeric): [range: 14.5 to 22.9]\n  - vs (numeric): [range: 0 to 1]\n  - am (numeric): [range: 0 to 1]\n  - gear (numeric): [range: 3 to 5]\n  - carb (numeric): [range: 1 to 8]"
-  expect_identical(sv_build_schema_context(card), expected)
+  expect_identical(sv_build_schema_context(card, ai_values = TRUE), expected)
 })
 
 test_that("multi-line column labels stay on one schema line", {
@@ -543,4 +548,119 @@ test_that("schema text from labels cannot add lines", {
   expect_identical(sv_schema_clean("a\r\nb\tc\001d"), "a b c d")
   expect_identical(sv_schema_clean("  Plain label  "), "Plain label")
   expect_null(sv_schema_clean("\u0085 "))
+})
+
+# ai_values: no table value reaches the model unless a column is allowed by name
+
+ai_fixture <- function() {
+  dm <- data.frame(
+    NAME = c("Zed Quorra", "Ilsa Vantor", NA),
+    ARM = factor(c("Placebo-Q7", "Drug-Q7", "Drug-Q7")),
+    AGE = c(71, 34, NA),
+    BRTHDT = as.Date(c("1950-03-04", "1991-07-08", NA)),
+    VISITDTM = as.POSIXct(c("2024-02-03 10:11:12", NA, NA), tz = "UTC"),
+    SAFFL = c(TRUE, FALSE, NA),
+    stringsAsFactors = FALSE
+  )
+  list(sv_normalize(dm, name = "dm", id = "c1"),
+       sv_normalize(data.frame(AESEV = c("MILD-Q7", "SEVERE-Q7")), name = "ae", id = "c2"))
+}
+
+test_that("no table value reaches the schema text by default", {
+  ctx <- sv_build_schema_context(ai_fixture())
+  secrets <- c("Zed Quorra", "Ilsa Vantor", "Placebo-Q7", "Drug-Q7", "71", "34",
+               "1950-03-04", "1991-07-08", "2024-02-03", "MILD-Q7", "SEVERE-Q7")
+  for (v in secrets) expect_false(grepl(v, ctx, fixed = TRUE), label = v)
+  expect_match(ctx, "NAME (character): [2 unique values; 1 NA; values not shared]", fixed = TRUE)
+  expect_match(ctx, "ARM (factor): [2 levels; 0 NA; values not shared]", fixed = TRUE)
+  expect_match(ctx, "AGE (numeric): [values not shared; 1 NA]", fixed = TRUE)
+  expect_match(ctx, "BRTHDT (Date): [values not shared; 1 NA]", fixed = TRUE)
+  expect_match(ctx, "SAFFL (logical): [logical: 1 TRUE, 1 FALSE, 1 NA]", fixed = TRUE)
+  expect_match(ctx, "Table: dm (id: c1)", fixed = TRUE)
+  expect_match(ctx, "Dimensions: 3 rows x 6 columns", fixed = TRUE)
+})
+
+test_that("FALSE, NULL and character(0) are the same", {
+  ctx <- sv_build_schema_context(ai_fixture())
+  expect_identical(sv_build_schema_context(ai_fixture(), ai_values = FALSE), ctx)
+  expect_identical(sv_build_schema_context(ai_fixture(), ai_values = NULL), ctx)
+  expect_identical(sv_build_schema_context(ai_fixture(), ai_values = character(0)), ctx)
+})
+
+test_that("ai_values = TRUE gives the 0.15.0 text", {
+  expect_identical(sv_build_schema_context(ai_fixture(), ai_values = TRUE), paste0(
+    "Table: dm (id: c1)\nDimensions: 3 rows x 6 columns\nColumns:\n",
+    "  - NAME (character): [categories: Zed Quorra, Ilsa Vantor]\n",
+    "  - ARM (factor): [categories: Drug-Q7, Placebo-Q7]\n",
+    "  - AGE (numeric): [range: 34 to 71] (1 NAs)\n",
+    "  - BRTHDT (Date): [range: 1950-03-04 to 1991-07-08] (1 NAs)\n",
+    "  - VISITDTM (POSIXct): [range: 2024-02-03 10:11:12 to 2024-02-03 10:11:12] (2 NAs)\n",
+    "  - SAFFL (logical): [logical: 1 TRUE, 1 FALSE, 1 NA]\n\n",
+    "Table: ae (id: c2)\nDimensions: 2 rows x 1 columns\nColumns:\n",
+    "  - AESEV (character): [categories: MILD-Q7, SEVERE-Q7]"))
+})
+
+test_that("named columns are allowed and only those", {
+  ctx <- sv_build_schema_context(ai_fixture(), ai_values = c("dm.AGE", "ae.AESEV"))
+  expect_match(ctx, "[range: 34 to 71] (1 NAs)", fixed = TRUE)
+  expect_match(ctx, "MILD-Q7", fixed = TRUE)
+  expect_false(grepl("Zed Quorra", ctx, fixed = TRUE))
+  expect_false(grepl("1950-03-04", ctx, fixed = TRUE))
+})
+
+test_that("duplicate entries allow the column without a warning", {
+  expect_no_warning(ctx <- sv_build_schema_context(ai_fixture(), ai_values = c("dm.AGE", "dm.AGE")))
+  expect_match(ctx, "[range: 34 to 71]", fixed = TRUE)
+})
+
+test_that("an entry that matches nothing warns, naming it", {
+  expect_warning(sv_build_schema_context(ai_fixture(), ai_values = c("dm.SEXX", "DM.AGE")),
+                 'ai_values names no column on the canvas: "dm.SEXX", "DM.AGE"', fixed = TRUE)
+})
+
+test_that("an entry matching two columns allows neither", {
+  one <- sv_normalize(data.frame(c.d = c("P-Q7", "Q-Q7")), name = "a.b", id = "k1")
+  two <- sv_normalize(data.frame(d = c("R-Q7", "S-Q7")), name = "a.b.c", id = "k2")
+  expect_warning(ctx <- sv_build_schema_context(list(one, two), ai_values = "a.b.c.d"),
+                 'ai_values entry "a.b.c.d" matches more than one column, so it allows none.', fixed = TRUE)
+  expect_false(grepl("P-Q7", ctx, fixed = TRUE))
+  expect_false(grepl("R-Q7", ctx, fixed = TRUE))
+  w <- sv_normalize(data.frame(x.y = c("T-Q7", "U-Q7")), name = "w", id = "k3")
+  expect_match(sv_build_schema_context(w, ai_values = "w.x.y"), "T-Q7", fixed = TRUE)
+})
+
+test_that("two cards that share an id do not share an allowance", {
+  one <- sv_normalize(data.frame(x = "P-Q7"), name = "one", id = "same")
+  two <- sv_normalize(data.frame(x = "R-Q7"), name = "two", id = "same")
+  ctx <- sv_build_schema_context(list(one, two), ai_values = "one.x")
+  expect_match(ctx, "P-Q7", fixed = TRUE)
+  expect_false(grepl("R-Q7", ctx, fixed = TRUE))
+})
+
+test_that("bad ai_values are errors", {
+  bad <- list(1, NA, NA_character_, "", list("dm.AGE"), c(TRUE, FALSE), c("dm.AGE", NA))
+  for (x in bad) {
+    expect_error(sv_build_schema_context(ai_fixture(), ai_values = x),
+                 "must be TRUE, FALSE, NULL or a character vector", fixed = TRUE)
+  }
+})
+
+test_that("empty and all-NA columns give counts", {
+  empty <- sv_normalize(data.frame(n = numeric(0), s = character(0)), name = "t", id = "e1")
+  ctx <- sv_build_schema_context(empty)
+  expect_match(ctx, "n (numeric): [all NA]", fixed = TRUE)
+  expect_match(ctx, "s (character): [0 unique values; 0 NA; values not shared]", fixed = TRUE)
+  nas <- sv_normalize(data.frame(n = c(NA_real_, NA_real_)), name = "t", id = "e2")
+  for (v in list(FALSE, "t.n")) {
+    ctx <- sv_build_schema_context(nas, ai_values = v)
+    expect_match(ctx, "n (numeric): [all NA]", fixed = TRUE)
+    expect_false(grepl("NA to NA", ctx, fixed = TRUE))
+  }
+})
+
+test_that("a warned environment warns each entry once", {
+  w <- new.env(parent = emptyenv())
+  w$entries <- character()
+  expect_warning(sv_ai_schema_context(ai_fixture(), "dm.SEXX", warned = w), "dm.SEXX")
+  expect_no_warning(sv_ai_schema_context(ai_fixture(), "dm.SEXX", warned = w))
 })
