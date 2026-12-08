@@ -66,6 +66,15 @@ Other pending tasks:
 - **Checked and merged:** the user's RStudio checks passed and PR #48 is merged (2026-12-08). Submit to CRAN in
   January.
 
+### 2026-12-08 - review minors after 0.16.0 (still 0.16.0, not released)
+- **Change:** keyboard connect shows a toast that stays until the join is made or cancelled
+  (`showToast(..., { sticky: true })`, silent so it is not announced twice). `ai_values` warnings also reach the
+  gadget as a toast (never in module mode: the page's user is not the app's author). "[all NA]" for an allowed
+  text or factor column with no values. A lazy card says "ranges" only when an allowed column has a range. Test
+  added for an allowed column on a derived card. Copilot screenshot in the tour taken again.
+- **Verification:** llm, app, module and access-browser tests pass; the connect hint checked in a headless Chrome
+  screenshot at 1360 x 820.
+
 ### 2026-11-17 - D1 manual checks and the a11y CI fix
 - **Change:** D1 manual checks run with the user in RStudio (R 4.5.1), Viewer pane, Edge (external browser), the built-in browser, and a saved widget page. PR #24: the derive-offers axe test waited for nothing while the drawer faded in (200 ms), so axe read contrast against partial opacity; the test now waits for opacity 1 and no running animations. The a11y CI job had been failing on `main` since 0.9.0 (3 then 4 failures); only 1 reproduced locally, the other 3 were CI-only: the column inspector selects had no colour rules, so Linux Chrome rendered them light in the dark theme (axe color-contrast, module mode, drawer inspect). Fixed in PR #27; PR #26 (merged) makes the CI a11y script print each failing test. The a11y job is green on #27.
 - **Verified (passed):** dialog: join check, both offers (singular and plural), derived card, pipeline derive step and code, undo/redo, state Save then Open restores the derived card and clears undo, Cancel, Done (returns the code string, runs). Viewer pane: narrow layout, bottom-sheet drawer, offers and derive. External browser (Edge): derive works, Cancel ends the app. Widget with no R: opening a state with a derive step shows the info toast "Derived tables are not shown in a saved page; their steps stay in the generated code.", no derived card, step kept, no offers. Lazy duckdb inputs in the gadget: join check, both offers, derived card (S9/c, S9/d), restore from state resolves the derive step, no console errors. Local a11y suite 1083 passed, 0 failed after the fix.

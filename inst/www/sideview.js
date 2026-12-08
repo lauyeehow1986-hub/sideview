@@ -10753,6 +10753,8 @@ function sendToShiny(name, value) {
     }
     // Errors carry a fix hint, and a button needs time to be reached: both stay up longer.
     var ttl = (isError || type === 'warning' || action) ? 9000 : 4500;
+    // a sticky toast describes a mode: it stays until dismissToast()
+    if (opts && opts.sticky) return;
     toast._hideTimer = setTimeout(function () {
       toast.classList.remove('visible');
       toast._removeTimer = setTimeout(function () { toast.remove(); }, 300);

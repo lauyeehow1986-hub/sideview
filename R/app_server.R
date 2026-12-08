@@ -69,6 +69,17 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
     dispatch_message("sideview_toast", msg)
   }
 
+  # The schema text for the model. In the gadget a mistyped `ai_values` entry is also shown
+  # on the canvas; a module's user did not write it, so the console is enough there.
+  ai_schema <- function() {
+    withCallingHandlers(
+      sv_ai_schema_context(current_cards(), ai_values, warned = ai_warned),
+      warning = function(w) {
+        text <- conditionMessage(w)
+        if (!isTRUE(module) && startsWith(text, "ai_values")) send_toast(text, "warning")
+      })
+  }
+
   # Is the whole table of this card still reachable? A 0-row query is enough.
   card_alive <- function(card) {
     tryCatch({
@@ -843,7 +854,7 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
     evt <- input$run_ai_prompt
     if (is.null(evt) || is.null(evt$prompt) || !nzchar(evt$prompt)) return()
 
-    schema <- sv_ai_schema_context(current_cards(), ai_values, warned = ai_warned)
+    schema <- ai_schema()
     prompt_obj <- sv_build_prompt(evt$prompt, schema_context = schema)
     # In a module the browser is untrusted: backend, model, endpoint and key come only
     # from the options / environment, never from the input.
@@ -913,7 +924,7 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
       current_code <- NULL
     }
 
-    schema <- sv_ai_schema_context(current_cards(), ai_values, warned = ai_warned)
+    schema <- ai_schema()
     prompt_obj <- sv_build_chat_prompt(
       user_message = user_msg,
       history = history,

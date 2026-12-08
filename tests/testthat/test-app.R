@@ -1337,3 +1337,42 @@ test_that("the Copilot greeting says values are not sent", {
   expect_match(as.character(sideview_ui(list(a = mtcars))),
                "not table values (unless allowed in R with ai_values)", fixed = TRUE)
 })
+
+test_that("the gadget shows a mistyped ai_values entry on the canvas, once", {
+  cap <- ai_capture()
+  suppressWarnings(
+    shiny::testServer(sideview_server(list(dm = ai_dm()), llm_fn = cap$fn, ai_values = "dm.SEXX"), {
+      session$setInputs(run_ai_prompt = list(prompt = "one"))
+      session$setInputs(send_copilot_chat = list(message = "two"))
+      t <- Filter(function(z) identical(z$type, "sideview_toast"), session$userData$custom_messages)
+      expect_length(t, 1L)
+      expect_identical(t[[1]]$message$type, "warning")
+      expect_match(t[[1]]$message$text, 'ai_values names no column on the canvas: "dm.SEXX"', fixed = TRUE)
+    })
+  )
+})
+
+test_that("an allowed column on a derived card sends its values", {
+  cards <- list(wave1 = data.frame(NAME = "Zed Quorra", AGE = 71), wave2 = data.frame(NAME = "Ilsa Vantor", AGE = 34))
+  open <- list(id = "d1", op = "stack", inputs = list("wave1", "wave2"), args = list())
+  added <- function(session) {
+    m <- Filter(function(z) identical(z$type, "sideview_card_add"), session$userData$custom_messages)
+    m[[length(m)]]$message$card$name
+  }
+  name <- NULL
+  shiny::testServer(sideview_server(cards), {
+    session$setInputs(derive_request = open)
+    name <<- added(session)
+  })
+  cap <- ai_capture()
+  shiny::testServer(sideview_server(cards, llm_fn = cap$fn, ai_values = paste0(name, ".NAME")), {
+    session$setInputs(derive_request = open)
+    session$setInputs(run_ai_prompt = list(prompt = "count rows"))
+  })
+  p <- cap$prompts[[1]]
+  expect_match(p, paste0("Table: ", name), fixed = TRUE)
+  expect_match(p, "[categories: Zed Quorra, Ilsa Vantor]", fixed = TRUE)
+  # the two inputs of the stack send nothing
+  expect_false(grepl("[categories: Zed Quorra]", p, fixed = TRUE))
+  expect_false(grepl("34 to 71", p, fixed = TRUE))
+})

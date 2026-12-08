@@ -1277,3 +1277,33 @@ test_that("switching on arranges overlapping cards; switching off puts the old p
   sv_js(b, paste0(sv_acc_eng, ".setAccess(false)"))
   expect_identical(sv_js(b, pos), before)
 })
+
+sv_connect_hint_js <- paste0("(() => { const t = document.querySelector('.sideview-toast[data-toast-key=\"sv-connect\"]');",
+  " return t ? t.textContent : ''; })()")
+
+test_that("a keyboard connect shows a hint on screen until it ends", {
+  skip_if_no_browser()
+  b <- sv_acc_open("gadget", access = TRUE)
+  sv_place_cards(b, sv_std_cards)
+  expect_true(sv_focus_card(b, "patients"))
+  sv_key(b, "Enter")
+  sv_key_c(b)
+  hint <- "Connecting from patients.patient_id. Alt+arrows reach another table, Enter joins, Esc cancels."
+  expect_identical(sv_js(b, sv_connect_hint_js), hint)
+  # it stays longer than an ordinary toast
+  Sys.sleep(5)
+  expect_identical(sv_js(b, sv_connect_hint_js), hint)
+  expect_identical(sv_js(b, "getComputedStyle(document.querySelector('.sideview-toast[data-toast-key=\"sv-connect\"]')).opacity"), "1")
+  # the announcement is the same as before: the hint is not spoken on top of it
+  expect_identical(sv_last_ann(b), "Connecting from patients.patient_id. Choose a column.")
+  sv_key(b, "Escape")
+  expect_identical(sv_js(b, sv_connect_hint_js), "")
+  # completing the join removes it too
+  sv_key_c(b)
+  sv_key(b, "ArrowRight", modifiers = ALT)
+  sv_key(b, "Enter")
+  sv_key(b, "ArrowRight")
+  sv_key(b, "Enter")
+  expect_identical(sv_js(b, sv_connect_hint_js), "")
+  expect_equal(sv_source_n(b), 0)
+})
