@@ -324,7 +324,7 @@ sv_set_spec <- function(proxy, spec) {
   } else {
     res <- sv_spec_resolve(spec, substitute(spec))
     if (is.null(res$spec)) {
-      ctl$emit("sideview_toast", list(text = paste0("Can't read this spec: ", res$notice %||% ""),
+      ctl$emit("sideview_toast", list(text = sv_spec_fail_text(res$notice),
                                       type = "error"))
       return(invisible(proxy))
     }

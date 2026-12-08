@@ -663,7 +663,7 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
       grepl("Spec check needs the metacore and metatools packages.", res$notice, fixed = TRUE)
     if (is.null(res$spec) && !unavailable) {
       # the reason names the file by its basename only (sv_spec_resolve())
-      send_toast(paste0("Can't read this spec: ", res$notice %||% ""), "error")
+      send_toast(sv_spec_fail_text(res$notice), "error")
       return()
     }
     payload <- tryCatch(

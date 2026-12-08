@@ -178,6 +178,16 @@ sv_spec_resolve <- function(spec, expr) {
        notice_full = full)
 }
 
+# The message for a spec that could not be read. The readers' own errors already
+# start by saying so: don't say it twice.
+sv_spec_fail_text <- function(notice) {
+  if (is.null(notice) || !nzchar(notice)) return("Can't read this spec.")
+  if (startsWith(notice, "Can't read this spec") || startsWith(notice, "Can't tell this spec's layout")) {
+    return(notice)
+  }
+  paste0("Can't read this spec: ", notice)
+}
+
 # Message text without the colour codes RStudio adds.
 sv_spec_plain <- function(x) gsub("\033[[][0-9;]*m", "", x)
 

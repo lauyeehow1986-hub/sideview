@@ -472,7 +472,7 @@ test_that("spec_load_request reads a spec and sends the update, or a toast", {
     last <- msgs[[length(msgs)]]
     expect_identical(last$type, "sideview_toast")
     expect_identical(last$message$text, paste0(
-      "Can't read this spec: Can't tell this spec's layout. ",
+      "Can't tell this spec's layout. ",
       "For a company template, use sv_spec(path, map = sv_spec_map(...))."))
     expect_identical(last$message$type, "error")
     # the reason names the file, never its folder
@@ -481,7 +481,8 @@ test_that("spec_load_request reads a spec and sends the update, or a toast", {
     msgs <- session$userData$custom_messages
     last <- msgs[[length(msgs)]]
     expect_identical(last$type, "sideview_toast")
-    expect_match(last$message$text, "^Can't read this spec: .*File not found: gone[.]xlsx")
+    expect_match(last$message$text, "^Can't read this spec as the P21 layout: File not found: gone[.]xlsx")
+    expect_false(grepl("Can't read this spec: Can't", last$message$text, fixed = TRUE))
     expect_false(grepl("secret-folder", last$message$text, fixed = TRUE))
     path <<- NULL
     n <- length(session$userData$custom_messages)
@@ -582,4 +583,13 @@ test_that("a template read as P21 by auto layout points to sv_spec_map()", {
                fixed = TRUE)
   err <- tryCatch(sv_spec(files[["xlsx"]], layout = "p21"), error = conditionMessage)
   expect_false(grepl("company template", err))
+})
+
+test_that("sv_spec_fail_text says it once", {
+  p21 <- "Can't read this spec as the P21 layout: File not found: a.xlsx"
+  expect_identical(sv_spec_fail_text(p21), p21)
+  expect_identical(sv_spec_fail_text("Can't tell this spec's layout. X"), "Can't tell this spec's layout. X")
+  expect_identical(sv_spec_fail_text(NULL), "Can't read this spec.")
+  expect_identical(sv_spec_fail_text(""), "Can't read this spec.")
+  expect_identical(sv_spec_fail_text("Spec check needs y"), "Can't read this spec: Spec check needs y")
 })

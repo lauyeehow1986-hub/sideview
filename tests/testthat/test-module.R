@@ -1495,7 +1495,8 @@ test_that("module: a spec read error names the file, not its folder, and has a t
     sv_set_spec(px, missing_path)
     last <- session$userData$custom_messages[[length(session$userData$custom_messages)]]
     expect_identical(last$type, "sideview_toast")
-    expect_match(last$message$text, "^Can't read this spec: ")
+    expect_match(last$message$text, "^Can't read this spec as the P21 layout: ")
+    expect_false(grepl("Can't read this spec: Can't", last$message$text, fixed = TRUE))
     expect_match(last$message$text, "no-such.xlsx", fixed = TRUE)
     expect_false(grepl("secret-folder", last$message$text, fixed = TRUE))
     expect_false(grepl(basename(dir), last$message$text, fixed = TRUE))
