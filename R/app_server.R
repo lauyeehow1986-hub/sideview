@@ -34,6 +34,10 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
   # The cards as they are now (a module changes them while it runs).
   current_cards <- function() unname(card_store$all())
   ns_prefix <- if (isTRUE(module)) session$ns("") else NULL
+  # The Copilot chat belongs to one canvas: modules on a page share `userData`, and a reply
+  # can quote values that only its own canvas's `ai_values` allows.
+  history_key <- paste0("copilot_history", ns_prefix)
+  session$userData[[history_key]] <- NULL
 
   # Helper to dispatch custom messages and record them for testing/audit
   dispatch_message <- function(type, message) {
@@ -895,13 +899,13 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
 
     if (!nzchar(trimws(user_msg))) return()
 
-    if (is.null(session$userData$copilot_history)) {
-      session$userData$copilot_history <- list()
+    if (is.null(session$userData[[history_key]])) {
+      session$userData[[history_key]] <- list()
     }
-    history <- session$userData$copilot_history
+    history <- session$userData[[history_key]]
     if (length(history) > 20L) {
       history <- utils::tail(history, 20L)
-      session$userData$copilot_history <- history
+      session$userData[[history_key]] <- history
     }
 
     current_code <- if (is.list(evt)) evt$current_code %||% evt$code %||% NULL else NULL
@@ -947,17 +951,17 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
     extracted_code <- if (has_code_fence) sv_extract_code(reply_text) else ""
 
     # Append turns to session history
-    session$userData$copilot_history[[length(session$userData$copilot_history) + 1L]] <- list(
+    session$userData[[history_key]][[length(session$userData[[history_key]]) + 1L]] <- list(
       role = "user",
       content = user_msg
     )
-    session$userData$copilot_history[[length(session$userData$copilot_history) + 1L]] <- list(
+    session$userData[[history_key]][[length(session$userData[[history_key]]) + 1L]] <- list(
       role = "assistant",
       content = reply_text
     )
 
-    if (length(session$userData$copilot_history) > 20L) {
-      session$userData$copilot_history <- utils::tail(session$userData$copilot_history, 20L)
+    if (length(session$userData[[history_key]]) > 20L) {
+      session$userData[[history_key]] <- utils::tail(session$userData[[history_key]], 20L)
     }
 
     # Dispatch custom messages

@@ -664,3 +664,9 @@ test_that("a warned environment warns each entry once", {
   expect_warning(sv_ai_schema_context(ai_fixture(), "dm.SEXX", warned = w), "dm.SEXX")
   expect_no_warning(sv_ai_schema_context(ai_fixture(), "dm.SEXX", warned = w))
 })
+
+test_that("sv_build_schema_context matches ai_values against the names of a named list", {
+  expect_silent(s <- sv_build_schema_context(list(dm = ai_dm()), ai_values = "dm.AGE"))
+  expect_match(s, "[range: 34 to 71]", fixed = TRUE)
+  expect_false(grepl("Zed Quorra", s, fixed = TRUE))
+})

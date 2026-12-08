@@ -550,6 +550,8 @@ sv_ui_build <- function(cards = list(), title = "Sideview Canvas", gadget = FALS
         style = "display: none;",
         htmltools::tags$div(
           class = "sideview-chat-messages",
+          # it scrolls, so the keyboard must be able to reach it
+          tabindex = "0", role = "log", `aria-label` = "Copilot messages",
           htmltools::tags$div(
             class = "sideview-chat-bubble sideview-chat-assistant",
             htmltools::tags$div(class = "sideview-chat-bubble-text", "Hello! I am your AI Copilot. Ask me questions about your tables, request tidyverse code, or refine an existing pipeline. I see table and column names and types, not table values (unless allowed in R with ai_values). What you type and the pipeline code are sent to the model.")

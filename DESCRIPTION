@@ -11,8 +11,9 @@ Description: Lays out many data frames side by side as cards on a pan-and-zoom
     keys and the key relationship. Sorts, filters and other steps build up a
     readable pipeline of R code, and a column inspector exports a data
     dictionary. An optional large language model (LLM) assistant, using
-    'Ollama' or an 'OpenAI'-compatible service, suggests 'tidyverse' code from
-    the table schema only, never the data rows.
+    'Ollama' or an 'OpenAI'-compatible service, suggests 'tidyverse' code. It
+    is sent the table schema, what is typed and the pipeline code, and table
+    values only for columns that the user allows.
 URL: https://lauyeehow1986-hub.github.io/sideview/, https://github.com/lauyeehow1986-hub/sideview
 BugReports: https://github.com/lauyeehow1986-hub/sideview/issues
 License: MIT + file LICENSE

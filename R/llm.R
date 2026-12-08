@@ -84,8 +84,14 @@ sv_ai_schema_context <- function(cards, ai_values, max_categories = 5L, warned =
       inherits(cards, c("gt_tbl", "flextable", "table")) || !is.list(cards)) {
     cards <- list(cards)
   }
-  cards <- lapply(unname(cards), function(card) {
-    if (inherits(card, "sideview_card")) card else tryCatch(sv_normalize(card), error = function(e) NULL)
+  # Allowed columns are named by card, so a named list names its cards. Without a list of
+  # columns the names are left as they were in 0.15.0.
+  nm <- if (is.character(ai_values)) names(cards)
+  cards <- lapply(seq_along(cards), function(i) {
+    card <- cards[[i]]
+    if (inherits(card, "sideview_card")) return(card)
+    name <- if (!is.null(nm) && nzchar(nm[i])) nm[i]
+    tryCatch(sv_normalize(card, name = name), error = function(e) NULL)
   })
   cards <- Filter(Negate(is.null), cards)
 

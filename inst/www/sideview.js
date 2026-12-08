@@ -2583,7 +2583,7 @@ function sendToShiny(name, value) {
         '    </div>',
         '  </div>',
         '  <div class="sideview-tab-pane sideview-chat-pane" data-pane="chat" style="display: none;">',
-        '    <div class="sideview-chat-messages">',
+        '    <div class="sideview-chat-messages" tabindex="0" role="log" aria-label="Copilot messages">',
         '      <div class="sideview-chat-bubble sideview-chat-assistant">',
         '        <div class="sideview-chat-bubble-text">Hello! I am your AI Copilot. Ask me questions about your tables, request transformations, or refine existing pipelines.</div>',
         '      </div>',

@@ -1604,3 +1604,18 @@ test_that("sideviewServer rejects a bad ai_values", {
   expect_error(shiny::testServer(sideviewServer, args = list(id = "cv", ai_values = NA), {}),
                "must be TRUE, FALSE, NULL")
 })
+
+test_that("two canvases on one page keep their own chat history", {
+  quoting <- function(prompt, ...) "Try filter(NAME == 'Zed Quorra')"
+  cap <- ai_capture()
+  page <- function(input, output, session) {
+    sideviewServer("a", cards = list(dm = ai_dm()), llm_fn = quoting, ai_values = TRUE)
+    sideviewServer("b", cards = list(dm = ai_dm()), llm_fn = cap$fn)
+  }
+  shiny::testServer(page, {
+    session$setInputs(`a-send_copilot_chat` = list(message = "hi"))
+    session$setInputs(`b-send_copilot_chat` = list(message = "hello"))
+  })
+  expect_length(cap$prompts, 1L)
+  expect_false(grepl("Zed Quorra", cap$prompts[[1]], fixed = TRUE))
+})
