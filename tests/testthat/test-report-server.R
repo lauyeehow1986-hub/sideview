@@ -107,3 +107,28 @@ test_that("the R-only options are checked at every entry and sent to the widget"
   expect_error(sideviewServer("x", report_hide = 1), "report_hide")
   expect_error(sideview(rs_pts, report_rows = "a", run = FALSE), "report_rows")
 })
+
+test_that("a report with too many joins, or a join with too many keys, is refused", {
+  path <- tempfile(fileext = ".qmd")
+  withr::defer(unlink(path))
+  testthat::local_mocked_bindings(sv_choose_report_path = function() path)
+  one <- rs_input()$joins[[1]]
+  shiny::testServer(sideview_server(rs_cards()), {
+    session$setInputs(report_export = rs_input(joins = rep(list(one), 51)))
+    m <- rs_msgs(session, "sideview_report_saved")
+    expect_match(m[[1]]$message$error, "51 joins is more than 50", fixed = TRUE)
+    wide <- one
+    wide$by <- rep(list(list(left = "pid", right = "pid")), 21)
+    session$setInputs(report_export = rs_input(joins = list(wide)))
+    m <- rs_msgs(session, "sideview_report_saved")
+    expect_match(m[[2]]$message$error, "more than 20 keys", fixed = TRUE)
+    expect_false(file.exists(path))
+  })
+})
+
+test_that("a module raises the report's warnings on the R console", {
+  shiny::testServer(sideviewServer, args = list(id = "cv", cards = list(patients = rs_pts, visits = rs_vis),
+                                                report_rows = 1L, report_hide = "patients.nmae"), {
+    expect_warning(session$setInputs(`report_export` = rs_input()), "patients.nmae")
+  })
+})

@@ -678,6 +678,12 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
         stop(sprintf("The report was refused: %d steps is more than 500.", length(steps)), call. = FALSE)
       }
       if (nchar(code, type = "bytes") > 1e6) stop("The report was refused: the code is longer than 1 MB.", call. = FALSE)
+      if (length(req$joins) > 50L) {
+        stop(sprintf("The report was refused: %d joins is more than 50.", length(req$joins)), call. = FALSE)
+      }
+      if (any(vapply(req$joins, function(j) length(j$by) > 20L, NA))) {
+        stop("The report was refused: a join has more than 20 keys.", call. = FALSE)
+      }
       path <- if (isTRUE(module)) tempfile(fileext = ".qmd") else sv_choose_report_path()
       if (is.null(path)) {
         list(cancelled = TRUE)
@@ -701,7 +707,8 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
                       report_rows = report_rows, report_hide = report_hide,
                       cdisc = sv_cdisc_domains(tables, cdisc)),
             warning = function(w) {
-              if (!isTRUE(module)) send_toast(conditionMessage(w), "warning")
+              # a module's browser is untrusted and the arguments are the developer's: tell the R console
+              if (isTRUE(module)) warning(conditionMessage(w), call. = FALSE) else send_toast(conditionMessage(w), "warning")
               invokeRestart("muffleWarning")
             })
         }
