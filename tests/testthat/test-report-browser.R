@@ -29,7 +29,7 @@ test_that("report_rows adds rows and report_hide blanks the named column", {
   r <- sv_rep_qmd("sideview_widget(patients, visits, labs, report_rows = 2, report_hide = 'patients.patient_id')")
   expect_match(r$qmd, "## Sample rows", fixed = TRUE)
   expect_match(r$qmd, "Hidden columns: patients.patient_id", fixed = TRUE)
-  expect_match(r$qmd, "[hidden]", fixed = TRUE)
+  expect_match(r$qmd, "&#91;hidden&#93;", fixed = TRUE)
   expect_false(grepl("P00001", r$qmd, fixed = TRUE))
   expect_false(grepl("P00002", r$qmd, fixed = TRUE))
   expect_equal(r$errors, character())

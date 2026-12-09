@@ -66,7 +66,7 @@ test_that("sample rows appear only when asked, and say what is hidden", {
   expect_match(qmd, "## Sample rows", fixed = TRUE)
   expect_match(qmd, "Shows the first 3 rows of each table", fixed = TRUE)
   expect_match(qmd, "Hidden columns: patients.name", fixed = TRUE)
-  expect_match(qmd, "| 1 | [hidden] |", fixed = TRUE)
+  expect_match(qmd, "| 1 | &#91;hidden&#93; |", fixed = TRUE)
 })
 
 test_that("a report with no steps says so", {
@@ -117,4 +117,19 @@ test_that("the browser writer gives the same report text as R", {
   empty <- list(title = "t", date = "d", steps = character(), code = "", joins = list(),
                 tables = list(), rows_shown = 0L, hidden = character(), samples = list())
   expect_identical(js_report(empty), sv_report_qmd(empty))
+})
+
+test_that("a link or image written in a name or a step is not live Markdown", {
+  m <- report_model(
+    steps = "see [x](javascript:alert(1)) and ![y](secret.txt)",
+    tables = list(list(name = "![t](secret.txt)", rows = 1L, cols = 1L, columns = list(
+      list(name = "[c](javascript:alert(1))", type = "character", n_missing = 0L, n_distinct = 1L)))))
+  q <- sv_report_qmd(m)
+  body <- sub("^---\n.*?\n---\n", "", q)
+  prose <- paste(grep("^```", strsplit(body, "\n")[[1]], value = TRUE, invert = TRUE), collapse = "\n")
+  expect_false(grepl("[", prose, fixed = TRUE))
+  expect_false(grepl("](", prose, fixed = TRUE))
+  skip_if_not(nzchar(Sys.which("node")))
+  js <- run_pipeline_js(sprintf("out = P.reportQmd(%s)", jsonlite::toJSON(m, auto_unbox = TRUE, null = "null")))
+  expect_identical(js, q)
 })

@@ -2849,7 +2849,7 @@
   function reportText(x) {
     if (x === null || x === undefined || (typeof x === 'number' && isNaN(x))) return '';
     return String(x).replace(/[\r\n]+/g, ' ').replace(/&/g, '&amp;').replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;').replace(/`/g, '&#96;').replace(/\{/g, '&#123;').replace(/\|/g, '&#124;');
+      .replace(/>/g, '&gt;').replace(/`/g, '&#96;').replace(/\{/g, '&#123;').replace(/\[/g, '&#91;').replace(/\]/g, '&#93;').replace(/\|/g, '&#124;');
   }
 
   function reportFence(code) {

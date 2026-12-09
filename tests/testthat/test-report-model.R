@@ -32,7 +32,7 @@ test_that("report_rows shows the first rows and report_hide hides columns", {
   res <- make_report(report_rows = 3, report_hide = "patients.name")
   qmd <- paste(readLines(res$qmd, warn = FALSE), collapse = "\n")
   expect_match(qmd, "## Sample rows", fixed = TRUE)
-  expect_equal(sum(grepl("[hidden]", strsplit(qmd, "\n")[[1]], fixed = TRUE)), 3L)
+  expect_equal(sum(grepl("&#91;hidden&#93;", strsplit(qmd, "\n")[[1]], fixed = TRUE)), 3L)
   expect_false(grepl("Ann Tan", qmd, fixed = TRUE))
   expect_match(qmd, "Hidden columns: patients.name", fixed = TRUE)
   big <- data.frame(id = 1:30)

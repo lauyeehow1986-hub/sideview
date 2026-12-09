@@ -3,7 +3,8 @@
 # Change both together.
 
 # Text that is not code, made safe to write into a .qmd that someone else will render: no inline
-# R (a backtick), no shortcode or Pandoc attribute (a brace), no raw HTML, no table break (a pipe).
+# R (a backtick), no shortcode or Pandoc attribute (a brace), no raw HTML, no table break (a pipe),
+# no link or image (a square bracket: ![x](file) would be read into the HTML on render).
 sv_report_text <- function(x) {
   x <- as.character(x)
   x[is.na(x)] <- ""
@@ -13,6 +14,8 @@ sv_report_text <- function(x) {
   x <- gsub(">", "&gt;", x, fixed = TRUE)
   x <- gsub("`", "&#96;", x, fixed = TRUE)
   x <- gsub("{", "&#123;", x, fixed = TRUE)
+  x <- gsub("[", "&#91;", x, fixed = TRUE)
+  x <- gsub("]", "&#93;", x, fixed = TRUE)
   gsub("|", "&#124;", x, fixed = TRUE)
 }
 
