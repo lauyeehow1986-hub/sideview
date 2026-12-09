@@ -14,7 +14,9 @@ sideview_server(
   run_env = parent.frame(),
   cdisc = "auto",
   state = NULL,
-  ai_values = FALSE
+  ai_values = FALSE,
+  report_rows = 0,
+  report_hide = character()
 )
 }
 \arguments{
@@ -49,6 +51,12 @@ codebook export. The badges on the canvas come from the cards given to
 to build, on whole tables, the derived cards that read lazy inputs; \code{sideview()} embeds the state itself.}
 
 \item{ai_values}{As for \code{\link[=sideview]{sideview()}}.}
+
+\item{report_rows}{How many rows of each table the report may show, 0 (the default) to 20. Zero writes
+names, types and counts only. Set in R only: the browser cannot change it.}
+
+\item{report_hide}{\code{"<card name>.<column>"} names shown as \verb{[hidden]} in the report's sample rows.
+Set in R only.}
 }
 \value{
 A Shiny server function \verb{function(input, output, session)}.

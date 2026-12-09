@@ -22,7 +22,9 @@ sideviewServer(
   cdisc = "auto",
   code_style = c("dplyr", "pharmaverse"),
   spec = NULL,
-  ai_values = FALSE
+  ai_values = FALSE,
+  report_rows = 0,
+  report_hide = character()
 )
 }
 \arguments{
@@ -75,6 +77,12 @@ from the browser); the cards are checked again as they come and go, and
 and no spec. Loading a spec from the canvas is a gadget feature: a module has none.}
 
 \item{ai_values}{As for \code{\link[=sideview]{sideview()}}. Set in R only: the browser cannot change it.}
+
+\item{report_rows}{How many rows of each table the report may show, 0 (the default) to 20. Zero writes
+names, types and counts only. Set in R only: the browser cannot change it.}
+
+\item{report_hide}{\code{"<card name>.<column>"} names shown as \verb{[hidden]} in the report's sample rows.
+Set in R only.}
 }
 \value{
 \code{sideviewUI()} returns a \code{shiny.tag.list}. \code{sideviewServer()} returns a

@@ -51,6 +51,10 @@
 #'   [sv_set_spec()] changes or clears it. A spec that can't be read gives a warning
 #'   and no spec. Loading a spec from the canvas is a gadget feature: a module has none.
 #' @param ai_values As for [sideview()]. Set in R only: the browser cannot change it.
+#' @param report_rows How many rows of each table the report may show, 0 (the default) to 20. Zero writes
+#'   names, types and counts only. Set in R only: the browser cannot change it.
+#' @param report_hide `"<card name>.<column>"` names shown as `[hidden]` in the report's sample rows.
+#'   Set in R only.
 #'
 #' @return `sideviewUI()` returns a `shiny.tag.list`. `sideviewServer()` returns a
 #'   `sideview_proxy`: a list with the reactives `code()` (the composed code, `""`
@@ -90,8 +94,10 @@ sideviewUI <- function(id, height = "600px", title = NULL, theme = "auto",
 #' @rdname sideviewUI
 #' @export
 sideviewServer <- function(id, cards = list(), state = NULL, llm_fn = NULL, cdisc = "auto",
-                          code_style = c("dplyr", "pharmaverse"), spec = NULL, ai_values = FALSE) {
+                          code_style = c("dplyr", "pharmaverse"), spec = NULL, ai_values = FALSE,
+                          report_rows = 0, report_hide = character()) {
   ai_values <- sv_ai_values_arg(ai_values)
+  rep_args <- sv_report_args(report_rows, report_hide)
   force(cards)
   cdisc <- sv_cdisc_check_arg(cdisc)
   code_style <- match.arg(code_style)
@@ -115,7 +121,8 @@ sideviewServer <- function(id, cards = list(), state = NULL, llm_fn = NULL, cdis
       sv_cdisc_finalize(initial, cdisc)
     }
     impl <- sideview_server_impl(input, output, session, initial, llm, NULL, NULL, module = TRUE,
-                                cdisc = cdisc, ai_values = ai_values)
+                                cdisc = cdisc, ai_values = ai_values, report_rows = rep_args$rows,
+                                report_hide = rep_args$hide)
     ctl <- impl$ctl
     ctl$forget <- impl$forget
     ctl$cdisc <- cdisc

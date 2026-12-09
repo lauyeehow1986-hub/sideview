@@ -228,6 +228,27 @@ sv_quarto_path <- function() {
   if (length(cands)) normalizePath(cands[1], winslash = "/") else ""
 }
 
+# Where the gadget's "Export report" writes: an RStudio save dialog when there is one, else a new
+# file in the working directory. NULL when the user cancels.
+sv_choose_report_path <- function() {
+  if (rstudioapi::isAvailable() && rstudioapi::hasFun("selectFile")) {
+    path <- rstudioapi::selectFile(
+      caption = "Save report", label = "Save", path = file.path(getwd(), "sideview-report.qmd"),
+      filter = "Quarto report (*.qmd)", existing = FALSE
+    )
+    if (is.null(path) || !nzchar(path)) return(NULL)
+    if (!grepl("\\.qmd$", path, ignore.case = TRUE)) path <- paste0(path, ".qmd")
+    return(path)
+  }
+  path <- file.path(getwd(), "sideview-report.qmd")
+  i <- 1L
+  while (file.exists(path)) {
+    i <- i + 1L
+    path <- file.path(getwd(), sprintf("sideview-report_%d.qmd", i))
+  }
+  path
+}
+
 # Renders `qmd` to HTML next to it. Never an error: the .qmd stays, and `note` says why no HTML.
 sv_report_render <- function(qmd) {
   q <- sv_quarto_path()
