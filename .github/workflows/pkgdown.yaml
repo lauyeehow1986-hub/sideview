@@ -49,6 +49,13 @@ jobs:
           jq -c '[.[] | select((.path | tostring) | test("/(CLAUDE|MEMORY)\\.html") | not)]' docs/search.json > search.tmp
           mv search.tmp docs/search.json
 
+      # pkgdown writes the admiral reference links as "https:/host" (one slash), which browsers
+      # read as a path on this site. After a local build, run the same replacement on docs/ before committing.
+      - name: Repair links with a missing slash
+        run: |
+          grep -rlE 'https?:/[^/]' docs --include='*.html' --include='*.md' --include='*.txt' --include='*.json' \
+            | xargs -r sed -i -E 's#(https?):/([^/])#\1://\2#g'
+
       - name: Deploy to GitHub Pages
         if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v3

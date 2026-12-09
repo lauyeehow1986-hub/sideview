@@ -230,7 +230,7 @@ writes the canvas back as `dm` code. `dm` stays optional (Suggests).
 CRAN release: 2026-11-30
 
 Pharmaverse code (E2): an eligible left join can be written with
-[`admiral::derive_vars_merged()`](https:/pharmaverse.github.io/admiral/cran-release/reference/derive_vars_merged.html),
+[`admiral::derive_vars_merged()`](https://pharmaverse.github.io/admiral/cran-release/reference/derive_vars_merged.html),
 and a join step has a Columns picker. Checked with unit tests, the
 mock-DOM tests, real-browser tests and by hand in RStudio.
 
