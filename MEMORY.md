@@ -66,6 +66,18 @@ Other pending tasks:
 - **Checked and merged:** the user's RStudio checks passed and PR #48 is merged (2026-12-08). Submit to CRAN in
   January.
 
+### 2026-12-09 - 0.17.0: Quarto report export (branch f/quarto-report, not pushed)
+- **Change:** `R/report.R` (model, `.qmd` writer, Quarto lookup, `sv_report()`), the `report_export` input and
+  `sideview_report_saved` message (gadget writes and renders; module returns text; widget builds it in the page), an
+  Export report button, `SideviewPipeline.reportQmd` (byte-equal twin of `sv_report_qmd`), `report_rows` (0-20) and
+  `report_hide` (R-only). Design and plan: `plans/2026-12-09-quarto-report-design.md`, `...-implementation.md`.
+- **Rulings:** the code is shown once (the composed chain), not per step. The model also carries `domain` and
+  `all_missing`. Counts are written in full (`sv_report_num`), not as 1e+05.
+- **Verification:** report, report-model, report-server and computer-use-gui tests; twin parity on four models;
+  real-browser widget test (default has no values; rows and hide work); a real render with RStudio's bundled Quarto.
+- **Left for the user in RStudio:** the save dialog, a real render from the gadget, and opening the HTML on a machine
+  without sideview.
+
 ### 2026-12-09 - very wide tables (0.16.0, not released)
 - **Found:** the gadget's server-rendered cards made one htmltools tag per cell; `renderTags()` took 3 s at 50
   columns, 23 s at 200 and 90 s at 400 (500 rows). The widget and module send JSON and were not measured.

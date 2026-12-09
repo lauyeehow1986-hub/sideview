@@ -22,7 +22,9 @@ sideview_widget(
   max_rows = 5000,
   view = getOption("sideview.view", "canvas"),
   spec = NULL,
-  spec_code = FALSE
+  spec_code = FALSE,
+  report_rows = 0,
+  report_hide = character()
 )
 ```
 
@@ -116,6 +118,17 @@ sideview_widget(
 
   `TRUE` also embeds the spec check script (as R code that reads the
   spec from its path). Default `FALSE`.
+
+- report_rows:
+
+  How many rows of each table the report may show, 0 (the default)
+  to 20. Zero writes names, types and counts only. Set in R only: the
+  browser cannot change it.
+
+- report_hide:
+
+  `"<card name>.<column>"` names shown as `[hidden]` in the report's
+  sample rows. Set in R only.
 
 ## Value
 

@@ -9,7 +9,7 @@ and launches the Sideview interactive multi-table canvas gadget."><meta property
 
     <a class="navbar-brand me-2" href="../index.html">sideview</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.16.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.17.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -49,7 +49,9 @@ and launches the Sideview interactive multi-table canvas gadget.</p>
 <span>  env <span class="op">=</span> <span class="va">.GlobalEnv</span>,</span>
 <span>  viewer <span class="op">=</span> <span class="fu">sv_default_viewer</span><span class="op">(</span><span class="op">)</span>,</span>
 <span>  run <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/interactive.html" class="external-link">interactive</a></span><span class="op">(</span><span class="op">)</span>,</span>
-<span>  ai_values <span class="op">=</span> <span class="cn">FALSE</span></span>
+<span>  ai_values <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  report_rows <span class="op">=</span> <span class="fl">0</span>,</span>
+<span>  report_hide <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/character.html" class="external-link">character</a></span><span class="op">(</span><span class="op">)</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -76,6 +78,16 @@ message) and <code><a href="https://rdrr.io/pkg/shiny/man/viewer.html" class="ex
 
 <dt id="arg-ai-values">ai_values<a class="anchor" aria-label="anchor" href="#arg-ai-values"></a></dt>
 <dd><p>As for <code><a href="sideview.html">sideview()</a></code>.</p></dd>
+
+
+<dt id="arg-report-rows">report_rows<a class="anchor" aria-label="anchor" href="#arg-report-rows"></a></dt>
+<dd><p>How many rows of each table the report may show, 0 (the default) to 20. Zero writes
+names, types and counts only. Set in R only: the browser cannot change it.</p></dd>
+
+
+<dt id="arg-report-hide">report_hide<a class="anchor" aria-label="anchor" href="#arg-report-hide"></a></dt>
+<dd><p><code>"&lt;card name&gt;.&lt;column&gt;"</code> names shown as <code>[hidden]</code> in the report's sample rows.
+Set in R only.</p></dd>
 
 </dl></div>
     <div class="section level2">

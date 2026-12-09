@@ -48,6 +48,11 @@ Walk this list in every run mode after each phase. Record results in the table a
     - With Ollama absent or the model missing, shows a clear message with a fix hint.
 14. **Keyboard:** Esc cancels a connect or closes a popover; shortcuts work.
 15. **Embedding (Q):** the page still scrolls; the widget stays inside its box; two widgets on one page are independent.
+16. **Export report:**
+    - Gadget: Export report opens a save dialog, writes the .qmd, renders HTML when Quarto is found, and says so in a toast; with no Quarto the .qmd is kept and a note says why.
+    - The .qmd opens in RStudio and renders there; the HTML opens on a machine without sideview.
+    - Default report has no table values; report_rows and report_hide behave as documented.
+    - Widget and module download the .qmd.
 
 ## Results — 2026-10-24 baseline audit (before fixes)
 
