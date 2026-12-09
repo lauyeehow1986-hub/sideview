@@ -45,7 +45,7 @@ adverse_events <- data.frame(
 
 app_expr <- '
 mock_llm <- function(prompt, ...) paste0(
-  "Mean systolic BP by site, for patients over 50. Only column names and types were sent, never the rows.\\n\\n",
+  "Mean systolic BP by site, for patients over 50. The model got names, types and counts, no table values.\\n\\n",
   "```r\\n",
   "patients %>%\\n",
   "  dplyr::filter(age > 50) %>%\\n",

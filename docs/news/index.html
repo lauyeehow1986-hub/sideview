@@ -40,6 +40,9 @@
 <p>The AI bar and the Copilot no longer send table values to the model. Earlier versions, including 0.12.0 on CRAN, sent up to five values of each text column, factor levels, and the range of each number and date column. Now the model gets table and column names, types, labels and counts. <code>ai_values = TRUE</code> brings the old behaviour back, or name the columns whose values may be sent, such as <code>ai_values = c("dm.SEX", "ae.AESEV")</code>, in <code><a href="../reference/sideview.html">sideview()</a></code>, <code><a href="../reference/sideview_addin.html">sideview_addin()</a></code>, <code><a href="../reference/sideview_server.html">sideview_server()</a></code> or <code><a href="../reference/sideviewUI.html">sideviewServer()</a></code>. What you type, the chat so far and the pipeline code are still sent as they are.</p>
 <p>Two module canvases on one page no longer share one Copilot chat. The chat list can be reached and scrolled with the keyboard.</p>
 <p>A spec that can’t be read now says “Can’t read this spec” once, with the template hint as its own sentence.</p>
+<p>The gadget opens wide tables much sooner. Building the page for a 400-column table took about a minute and a half and now takes under two seconds. Scrolling and sorting still slow down as columns are added, since every column of the rows on screen is drawn.</p>
+<p>With <code>access = TRUE</code>, pressing <code>C</code> on a column header now also shows a hint on screen: which column the join starts from, and that Alt+arrows reach another table, Enter joins and Esc cancels. It stays until the join is made or cancelled.</p>
+<p>A mistyped <code>ai_values</code> entry is now shown on the gadget canvas as well as in the R console. An allowed text or factor column with no values is described as “all NA”, and a lazy table says it sends ranges only when an allowed column has one.</p>
 </div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.15.0" id="sideview-0150">sideview 0.15.0<a class="anchor" aria-label="anchor" href="#sideview-0150"></a></h2>
@@ -122,7 +125,7 @@
 </div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.12.0" id="sideview-0120">sideview 0.12.0<a class="anchor" aria-label="anchor" href="#sideview-0120"></a></h2><p class="text-muted">CRAN release: 2026-11-30</p>
-<p>Pharmaverse code (E2): an eligible left join can be written with <code><a href="https:/pharmaverse.github.io/admiral/v1.6.1/cran-release/reference/derive_vars_merged.html">admiral::derive_vars_merged()</a></code>, and a join step has a Columns picker. Checked with unit tests, the mock-DOM tests, real-browser tests and by hand in RStudio.</p>
+<p>Pharmaverse code (E2): an eligible left join can be written with <code><a href="https:/pharmaverse.github.io/admiral/cran-release/reference/derive_vars_merged.html">admiral::derive_vars_merged()</a></code>, and a join step has a Columns picker. Checked with unit tests, the mock-DOM tests, real-browser tests and by hand in RStudio.</p>
 <div class="section level3">
 <h3 id="compare-no-longer-loses-values-without-saying-so-0-12-0">Compare no longer loses values without saying so<a class="anchor" aria-label="anchor" href="#compare-no-longer-loses-values-without-saying-so-0-12-0"></a></h3>
 <ul><li>

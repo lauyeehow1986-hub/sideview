@@ -31,7 +31,7 @@ sv_schema_cdisc_line <- function(tag) {
 
 # The "Dimensions" line of a card. A lazy card reports the table's true row count;
 # its column details still come from the preview rows: "ranges" when a column of
-# the card sends values, "counts" when none does.
+# the card sends a range, "counts" when none does.
 sv_schema_dimensions <- function(card, nr, nc, ranges = TRUE) {
   total <- if (isTRUE(card$is_lazy) && length(card$dims) >= 1L) card$dims[1] else NA
   if (is.na(total) || total <= nr) {
@@ -40,6 +40,14 @@ sv_schema_dimensions <- function(card, nr, nc, ranges = TRUE) {
   sprintf("Dimensions: %s rows x %d columns (%s from the first %d rows)",
           format(total, scientific = FALSE, trim = TRUE), nc,
           if (ranges) "ranges" else "counts", nr)
+}
+
+# Does one of the `columns` of `df` have a range to report?
+sv_has_range <- function(df, columns) {
+  any(vapply(columns, function(col) {
+    val <- df[[col]]
+    (is.numeric(val) || inherits(val, "Date") || inherits(val, "POSIXt")) && !all(is.na(val))
+  }, logical(1)))
 }
 
 # `ai_values` as FALSE, TRUE or a unique character vector; anything else is an error.
@@ -139,7 +147,7 @@ sv_ai_schema_context <- function(cards, ai_values, max_categories = 5L, warned =
     lines <- c(
       sprintf("Table: %s (id: %s)", c_name, c_id),
       cdisc_line,
-      sv_schema_dimensions(card, nr, nc, ranges = length(allowed) > 0L),
+      sv_schema_dimensions(card, nr, nc, ranges = isTRUE(ai_values) || sv_has_range(df, allowed)),
       "Columns:"
     )
 
@@ -186,6 +194,8 @@ sv_ai_schema_context <- function(cards, ai_values, max_categories = 5L, warned =
               detail <- paste0(detail, sprintf(" (%d NAs)", na_cnt))
             }
           }
+        } else if ((is.factor(val) && !nlevels(val)) || (is.character(val) && all(is.na(val)))) {
+          detail <- "[all NA]"
         } else if (is.factor(val)) {
           levs <- levels(val)
           n_levs <- length(levs)

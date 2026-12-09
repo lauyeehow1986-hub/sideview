@@ -1619,3 +1619,15 @@ test_that("two canvases on one page keep their own chat history", {
   expect_length(cap$prompts, 1L)
   expect_false(grepl("Zed Quorra", cap$prompts[[1]], fixed = TRUE))
 })
+
+test_that("a module does not show ai_values mistakes to the page's user", {
+  cap <- ai_capture()
+  suppressWarnings(
+    shiny::testServer(sideviewServer, args = list(cards = list(dm = ai_dm()), llm_fn = cap$fn, ai_values = "dm.SEXX"), {
+      session$setInputs(run_ai_prompt = list(prompt = "one"))
+      t <- Filter(function(z) identical(z$type, "sideview_toast"), session$userData$custom_messages)
+      expect_length(t, 0L)
+    })
+  )
+  expect_length(cap$prompts, 1L)
+})

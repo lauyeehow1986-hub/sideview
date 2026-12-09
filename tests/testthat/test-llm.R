@@ -670,3 +670,26 @@ test_that("sv_build_schema_context matches ai_values against the names of a name
   expect_match(s, "[range: 34 to 71]", fixed = TRUE)
   expect_false(grepl("Zed Quorra", s, fixed = TRUE))
 })
+
+test_that("an allowed text or factor column with no values says all NA", {
+  d <- data.frame(s = c(NA_character_, NA), f = factor(c(NA, NA)))
+  card <- sv_normalize(d, name = "t", id = "e3")
+  for (v in list(TRUE, c("t.s", "t.f"))) {
+    ctx <- sv_build_schema_context(card, ai_values = v)
+    expect_match(ctx, "s (character): [all NA]", fixed = TRUE)
+    expect_match(ctx, "f (factor): [all NA]", fixed = TRUE)
+    expect_false(grepl("[categories: ]", ctx, fixed = TRUE))
+  }
+})
+
+test_that("a lazy card says ranges only when an allowed column has one", {
+  card <- sv_normalize(data.frame(NAME = c("a", "b"), AGE = c(71, 34)), name = "dm", id = "z1")
+  card$is_lazy <- TRUE
+  card$dims <- c(1000, 2)
+  says <- function(v) sv_build_schema_context(card, ai_values = v)
+  expect_match(says(FALSE), "(counts from the first 2 rows)", fixed = TRUE)
+  expect_match(says("dm.NAME"), "(counts from the first 2 rows)", fixed = TRUE)
+  expect_match(says("dm.AGE"), "(ranges from the first 2 rows)", fixed = TRUE)
+  # TRUE keeps the 0.15.0 wording
+  expect_match(says(TRUE), "(ranges from the first 2 rows)", fixed = TRUE)
+})

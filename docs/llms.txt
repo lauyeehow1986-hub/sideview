@@ -75,7 +75,7 @@ Or install the development version from GitHub:
 - **Join Columns and `admiral`**: a join step has a **Columns** picker
   to bring in only some of the right table’s columns, and in the
   pharmaverse style an eligible left join is written with
-  [`admiral::derive_vars_merged()`](https:/pharmaverse.github.io/admiral/v1.6.1/cran-release/reference/derive_vars_merged.html)
+  [`admiral::derive_vars_merged()`](https:/pharmaverse.github.io/admiral/cran-release/reference/derive_vars_merged.html)
   when its result equals the `dplyr` code’s, and says why when it does
   not. Running that code needs `admiral` 1.1.0 or later.
 - **`dm` Objects**: open a `dm` object (the `dm` package) as one card

@@ -403,6 +403,10 @@
     this._connect = { th: th, card: cardEl, table: table, col: col };
     th.classList.add('sv-kb-connect-source');
     this.engine.announce('Connecting from ' + table + '.' + col + '. Choose a column.');
+    // the same on screen, for sighted keyboard users; silent, as the line above is spoken
+    this.engine.showToast('Connecting from ' + table + '.' + col +
+      '. Alt+arrows reach another table, Enter joins, Esc cancels.', 'info', 'sv-connect',
+      { silent: true, sticky: true });
   };
 
   // Ends a keyboard connect; announces it unless `silent`. Returns whether one was running.
@@ -412,6 +416,7 @@
     for (var i = 0; i < src.length; i++) src[i].classList.remove('sv-kb-connect-source');
     if (!c) return false;
     this._connect = null;
+    this.engine.dismissToast('sv-connect');
     if (c.th && c.th.classList) c.th.classList.remove('sv-kb-connect-source');
     if (!silent) this.engine.announce('Connecting cancelled.');
     return true;
@@ -621,6 +626,15 @@
       setTimeout(function () {
         var a = global.document ? global.document.activeElement : null;
         if (me._menu && !(a && me._menu.el.contains(a))) me.closeMenu(false);
+      }, 0);
+    }
+    // focus that leaves the canvas ends a keyboard connect: Esc no longer reaches it there
+    // (checked after the move; switching window leaves activeElement where it was)
+    if (this._connect) {
+      var self = this;
+      setTimeout(function () {
+        var a = global.document ? global.document.activeElement : null;
+        if (self._connect && !(a && self.container.contains(a))) self.cancelConnect();
       }, 0);
     }
     var card = t && t.closest ? t.closest('.sideview-card') : null;

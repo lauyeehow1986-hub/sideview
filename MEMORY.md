@@ -51,7 +51,7 @@ Other pending tasks:
 - [x] Cleanup (asked by the user, 2026-12-08): 19 local branches already merged into `main` deleted. Kept:
       `docs/readme-cran` (checked out in the user's folder), and `d/d3-compare`, `docs/memory-d1-done`,
       `e/combine-supp`, which hold commits that are not in `main`.
-- [ ] Unscheduled backlog (see "Backlog" below): validation rules (pointblank) built in E4 (0.14.0, `e/pointblank`); PHI/PII column tagging (the AI side is covered by `ai_values`, 0.16.0); Quarto/R-script pipeline export; very wide tables (column virtualisation untested).
+- [ ] Unscheduled backlog (see "Backlog" below): validation rules (pointblank) built in E4 (0.14.0, `e/pointblank`); PHI/PII column tagging (the AI side is covered by `ai_values`, 0.16.0); Quarto/R-script pipeline export; column virtualisation for very wide tables (measured 2026-12-09, see the log).
 
 
 ### 2026-12-08 - 0.16.0: the AI sees no table values unless ai_values allows them
@@ -65,6 +65,35 @@ Other pending tasks:
   in headless Chrome at 1400 and 700 px wide (wraps inside the drawer, no overflow).
 - **Checked and merged:** the user's RStudio checks passed and PR #48 is merged (2026-12-08). Submit to CRAN in
   January.
+
+### 2026-12-09 - very wide tables (0.16.0, not released)
+- **Found:** the gadget's server-rendered cards made one htmltools tag per cell; `renderTags()` took 3 s at 50
+  columns, 23 s at 200 and 90 s at 400 (500 rows). The widget and module send JSON and were not measured.
+- **Change:** `sv_rows_html()` (R/app_ui.R) writes the body rows as one escaped HTML string. Now 0.3 s at 50
+  and 1.5 s at 400.
+- **Measured in headless Chrome after the fix** (500 rows, one wide card plus one small one): opens at 200, 500,
+  1000 and 2000 columns (7 to 30 s) with no JS errors. One redraw while scrolling rows: 0.04 s at 50 columns,
+  0.15 s at 200, 0.4 s at 500, 0.7 s at 1000, 2 s at 2000.
+- **Open:** columns are not virtualised; smooth scrolling beyond about 200 columns would need it.
+
+### 2026-12-08 - review minors after 0.16.0 (still 0.16.0, not released)
+- **Change:** keyboard connect shows a toast that stays until the join is made or cancelled
+  (`showToast(..., { sticky: true })`, silent so it is not announced twice). `ai_values` warnings also reach the
+  gadget as a toast (never in module mode: the page's user is not the app's author). "[all NA]" for an allowed
+  text or factor column with no values. A lazy card says "ranges" only when an allowed column has a range. Test
+  added for an allowed column on a derived card. Copilot screenshot in the tour taken again.
+- **Verification:** llm, app, module and access-browser tests pass; the connect hint checked in a headless Chrome
+  screenshot at 1360 x 820.
+- **Flaky list view test (test-spec-browser.R):** the click helper `sv_stk_click` pressed a toolbar button while
+  the toolbar was still sliding after the drawer opened (about 160 ms). It now waits for the target to hold still
+  for 60 ms. The same sequence failed 2 of 20 runs before and 0 of 40 after; the spec, dm, pointblank, rules, a11y
+  and layout browser tests pass.
+- **Opus review of the branch (2026-12-09):** the connect hint stayed up after focus left the canvas, and after a
+  join made with the mouse. Both now end the keyboard connect (two new tests in test-access-browser.R). Deferred:
+  a lazy card's note can say "counts" while preview sample values are sent; a zero-row allowed text column
+  says "[all NA]".
+- **RStudio (reported by the user, 2026-12-09):** connect hint, mistyped `ai_values` toast and a wide table
+  checked in the gadget.
 
 ### 2026-11-17 - D1 manual checks and the a11y CI fix
 - **Change:** D1 manual checks run with the user in RStudio (R 4.5.1), Viewer pane, Edge (external browser), the built-in browser, and a saved widget page. PR #24: the derive-offers axe test waited for nothing while the drawer faded in (200 ms), so axe read contrast against partial opacity; the test now waits for opacity 1 and no running animations. The a11y CI job had been failing on `main` since 0.9.0 (3 then 4 failures); only 1 reproduced locally, the other 3 were CI-only: the column inspector selects had no colour rules, so Linux Chrome rendered them light in the dark theme (axe color-contrast, module mode, drawer inspect). Fixed in PR #27; PR #26 (merged) makes the CI a11y script print each failing test. The a11y job is green on #27.
