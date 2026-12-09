@@ -23,6 +23,21 @@ chat list can be reached and scrolled with the keyboard.
 A spec that can’t be read now says “Can’t read this spec” once, with the
 template hint as its own sentence.
 
+The gadget opens wide tables much sooner. Building the page for a
+400-column table took about a minute and a half and now takes under two
+seconds. Scrolling and sorting still slow down as columns are added,
+since every column of the rows on screen is drawn.
+
+With `access = TRUE`, pressing `C` on a column header now also shows a
+hint on screen: which column the join starts from, and that Alt+arrows
+reach another table, Enter joins and Esc cancels. It stays until the
+join is made or cancelled.
+
+A mistyped `ai_values` entry is now shown on the gadget canvas as well
+as in the R console. An allowed text or factor column with no values is
+described as “all NA”, and a lazy table says it sends ranges only when
+an allowed column has one.
+
 ## sideview 0.15.0
 
 Spec check (E5): the tables on the canvas are compared with a dataset
@@ -215,7 +230,7 @@ writes the canvas back as `dm` code. `dm` stays optional (Suggests).
 CRAN release: 2026-11-30
 
 Pharmaverse code (E2): an eligible left join can be written with
-[`admiral::derive_vars_merged()`](https:/pharmaverse.github.io/admiral/v1.6.1/cran-release/reference/derive_vars_merged.html),
+[`admiral::derive_vars_merged()`](https:/pharmaverse.github.io/admiral/cran-release/reference/derive_vars_merged.html),
 and a join step has a Columns picker. Checked with unit tests, the
 mock-DOM tests, real-browser tests and by hand in RStudio.
 
