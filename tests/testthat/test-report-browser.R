@@ -34,3 +34,11 @@ test_that("report_rows adds rows and report_hide blanks the named column", {
   expect_false(grepl("P00002", r$qmd, fixed = TRUE))
   expect_equal(r$errors, character())
 })
+
+test_that("a table cut by max_rows reports its true row count", {
+  skip_if_no_browser()
+  r <- sv_rep_qmd("sideview_widget(patients, visits, max_rows = 3)")
+  n <- 200
+  expect_match(r$qmd, sprintf("%s rows", format(n, scientific = FALSE)), fixed = TRUE)
+  expect_equal(r$errors, character())
+})

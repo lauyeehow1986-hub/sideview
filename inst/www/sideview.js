@@ -8638,7 +8638,7 @@ function sendToShiny(name, value) {
       var x = self.cardColumns(s.name, names);
       if (x.error) return;
       var el = self.cardElByName(s.name);
-      var total = el && el.dataset.lazy ? tableRows(el) : NaN;
+      var total = el ? tableRows(el) : NaN;
       var cols = [], allMissing = [], n = 0;
       s.columns.forEach(function (c, j) {
         var r = P.codebookRow(s.name, c.name, j + 1, x.cols[c.name], x.types[c.name] || c.type,
