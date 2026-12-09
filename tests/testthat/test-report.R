@@ -73,3 +73,12 @@ test_that("a report with no steps says so", {
   expect_match(qmd, "No steps were added.", fixed = TRUE)
   expect_false(grepl("```{r}", qmd, fixed = TRUE))
 })
+
+test_that("large counts are written in full, never as 1e+05", {
+  m <- report_model(tables = list(list(name = "big", rows = 100000, cols = 1L, columns = list(
+    list(name = "x", type = "numeric", n_missing = 100000, n_distinct = 2500000)))))
+  qmd <- sv_report_qmd(m)
+  expect_match(qmd, "100000 rows, 1 columns", fixed = TRUE)
+  expect_match(qmd, "| x | numeric | 100000 | 2500000 |", fixed = TRUE)
+  expect_false(grepl("e+", qmd, fixed = TRUE))
+})

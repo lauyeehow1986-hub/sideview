@@ -23,6 +23,12 @@ sv_report_fence <- function(code) {
   strrep("`", max(3L, longest + 1L))
 }
 
+# A count as digits, never 1e+05 (the JS twin writes String(n)).
+sv_report_num <- function(x) {
+  x <- as.numeric(x)
+  ifelse(is.na(x), "", format(x, scientific = FALSE, trim = TRUE, digits = 15))
+}
+
 sv_report_table <- function(header, rows) {
   cells <- function(x) paste0("| ", paste(sv_report_text(x), collapse = " | "), " |")
   c(cells(header), paste0("|", paste(rep("---", length(header)), collapse = "|"), "|"),
@@ -72,14 +78,14 @@ sv_report_qmd <- function(model) {
   out <- c(out, "## Tables", "")
   for (tb in model$tables) {
     out <- c(out, paste0("### ", sv_report_text(tb$name)), "",
-             paste0(tb$rows, " rows, ", tb$cols, " columns."), "")
+             paste0(sv_report_num(tb$rows), " rows, ", sv_report_num(tb$cols), " columns."), "")
     if (length(tb$domain) && !is.na(tb$domain) && nzchar(tb$domain)) {
       out <- c(out, paste0("CDISC domain: ", sv_report_text(tb$domain), "."), "")
     }
     if (tb$cols > 0 && tb$rows == 0) out <- c(out, "No rows.", "")
     if (length(tb$columns)) {
       out <- c(out, sv_report_table(c("Column", "Type", "Missing", "Distinct"),
-        lapply(tb$columns, function(cl) c(cl$name, cl$type, cl$n_missing, cl$n_distinct))), "")
+        lapply(tb$columns, function(cl) c(cl$name, cl$type, sv_report_num(cl$n_missing), sv_report_num(cl$n_distinct)))), "")
     } else {
       out <- c(out, "No columns.", "")
     }
