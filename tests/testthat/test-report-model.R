@@ -125,3 +125,15 @@ test_that("a real render gives an HTML file", {
   expect_true(file.exists(res$html))
   expect_match(paste(readLines(res$html, warn = FALSE), collapse = "\n"), "patients", fixed = TRUE)
 })
+
+test_that("two tables with one name each keep their own columns, and it warns even with no rows", {
+  d1 <- data.frame(x = 1:2)
+  d2 <- data.frame(y = c("a", "b"), z = 3:4)
+  expect_warning(
+    res <- sv_report(list(a = d1, a = d2), file = tempfile(fileext = ".qmd"), render = FALSE),
+    "More than one")
+  qmd <- paste(readLines(res$qmd, warn = FALSE), collapse = "\n")
+  expect_match(qmd, "1 column", fixed = TRUE)
+  expect_match(qmd, "2 columns", fixed = TRUE)
+  expect_false(grepl("3 columns", qmd, fixed = TRUE))
+})

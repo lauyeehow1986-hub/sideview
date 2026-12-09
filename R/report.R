@@ -153,9 +153,11 @@ sv_report_cells <- function(tb, n) {
 sv_report_model <- function(tables, steps, code, joins, rows, hide, title, date, cdisc = FALSE) {
   nms <- names(tables) %||% rep("", length(tables))
   nms[!nzchar(nms)] <- paste0("table_", seq_along(tables))[!nzchar(nms)]
-  cb <- sv_codebook(stats::setNames(tables, nms), cdisc = cdisc)
+  # one key per position, so two tables with one name never share a codebook
+  keys <- if (anyDuplicated(nms)) paste0("t", seq_along(tables)) else nms
+  cb <- sv_codebook(stats::setNames(tables, keys), cdisc = cdisc)
   dups <- unique(nms[duplicated(nms)])
-  if (length(dups) && rows > 0L) {
+  if (length(dups)) {
     warning("More than one table is named ", paste0("'", dups, "'", collapse = ", "),
             ": no sample rows are shown for ", if (length(dups) == 1L) "it." else "them.", call. = FALSE)
   }
@@ -165,7 +167,7 @@ sv_report_model <- function(tables, steps, code, joins, rows, hide, title, date,
   for (i in seq_along(tables)) {
     tb <- tables[[i]]
     nm <- nms[i]
-    cbi <- cb[cb$table == nm, , drop = FALSE]
+    cbi <- cb[cb$table == keys[i], , drop = FALSE]
     cbi <- cbi[order(cbi$position), , drop = FALSE]
     n_rows <- if (is.data.frame(tb)) nrow(tb) else if (nrow(cbi)) as.numeric(cbi$n[1]) else 0
     cols <- lapply(seq_len(nrow(cbi)), function(j) {
