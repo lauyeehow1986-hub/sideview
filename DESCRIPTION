@@ -34,6 +34,7 @@ Imports:
     rstudioapi
 Suggests:
     testthat (>= 3.0.0),
+    yaml,
     shinytest2,
     admiral (>= 1.1.0),
     arrow,

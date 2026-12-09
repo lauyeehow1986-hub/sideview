@@ -54,6 +54,7 @@ test_that("a title with quotes and a colon survives the YAML header", {
   skip_if_not_installed("yaml")
   qmd <- sv_report_qmd(report_model(title = "Q: the \"AE\" check"))
   header <- sub("^---\n", "", strsplit(qmd, "\n---\n", fixed = TRUE)[[1]][1])
+  skip_if_not_installed("yaml")
   expect_identical(yaml::yaml.load(header)$title, "Q: the \"AE\" check")
 })
 
