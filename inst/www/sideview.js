@@ -2710,6 +2710,8 @@ function sendToShiny(name, value) {
         }
       } else if (action === 'export-codebook') {
         self.exportCodebook();
+      } else if (action === 'export-report') {
+        self.exportReport();
       } else if (action === 'open-search') {
         self.toggleSearch(true);
       } else if (action === 'toggle-minimap') {
@@ -8083,7 +8085,9 @@ function sendToShiny(name, value) {
       '<div class="sideview-inspect-body" aria-live="polite">' + body + '</div>' +
       '<div class="sideview-builder-actions">' +
       '<button type="button" class="sideview-btn" data-action="export-codebook" title="One row per column of every table, as CSV">' +
-      icon('download') + ' Export codebook</button></div></div>';
+      icon('download') + ' Export codebook</button> ' +
+      '<button type="button" class="sideview-btn" data-action="export-report" title="The steps, the code and what each table holds, as a Quarto report">' +
+      icon('download') + ' Export report</button></div></div>';
     // the Rules block sits outside the live body: a count arriving is spoken once, by announce()
     if (p && !p.error) {
       var host = pane.querySelector('.sideview-inspect-body');
@@ -8598,6 +8602,78 @@ function sendToShiny(name, value) {
       a.remove();
       setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
       this.showToast('Codebook downloaded (' + rows.length + ' columns).', 'success');
+    } catch (err) {
+      this.showToast('Download blocked: ' + err.message, 'danger');
+    }
+  };
+
+  /**
+   * Export report: a Quarto file that explains each step. R writes it (and renders it when Quarto is
+   * found) in the gadget; a module gets the text back and saves it here; the widget builds it itself.
+   * Sample rows are an R option (report_rows, report_hide) the browser only reads in the widget.
+   */
+  SideviewEngine.prototype.exportReport = function () {
+    var P = global.SideviewPipeline, self = this, p = this.pipeline;
+    var on = (p.steps || []).filter(function (s) { return s.enabled !== false; });
+    var steps = on.map(function (s) { return p.describe(s); });
+    var code = p.compose();
+    if (isNoCode(code)) code = '';
+    var joins = on.filter(function (s) { return s.kind === 'join'; });
+    if (this.isGadget() || (typeof this.options.ns === 'string' && this.hasR())) {
+      var ok = this.send('report_export', {
+        steps: steps, code: code, render: true,
+        joins: joins.map(function (s) {
+          return { left: s.table, right: s.right, type: s.type || 'left_join', rule: s.rule || null,
+            by: (s.by || []).map(function (q) { return { left: q.left, right: q.right }; }) };
+        })
+      });
+      if (!ok) this.showToast('The R session is not connected.', 'warning');
+      return;
+    }
+    var nRows = Math.max(0, Math.min(20, Math.floor(Number(this.options.reportRows) || 0)));
+    var hide = [].concat(this.options.reportHide || []);
+    var tables = [], samples = [];
+    this.tableSchemas().forEach(function (s) {
+      var names = s.columns.map(function (c) { return c.name; });
+      var x = self.cardColumns(s.name, names);
+      if (x.error) return;
+      var el = self.cardElByName(s.name);
+      var total = el && el.dataset.lazy ? tableRows(el) : NaN;
+      var cols = [], allMissing = [], n = 0;
+      s.columns.forEach(function (c, j) {
+        var r = P.codebookRow(s.name, c.name, j + 1, x.cols[c.name], x.types[c.name] || c.type,
+          { nTotal: isNaN(total) ? null : total });
+        n = r.n;
+        cols.push({ name: c.name, type: r['class'], n_missing: r.n_missing, n_distinct: r.n_distinct });
+        if (r.n > 0 && r.n_missing >= r.n) allMissing.push(c.name);
+      });
+      tables.push({ name: s.name, rows: n, cols: cols.length, columns: cols, all_missing: allMissing,
+        domain: self.cardDomain(s.name) });
+      if (nRows > 0) {
+        var body = [];
+        for (var i = 0; i < Math.min(nRows, names.length ? x.cols[names[0]].length : 0); i++) {
+          body.push(names.map(function (nm) {
+            if (hide.indexOf(s.name + '.' + nm) >= 0) return '[hidden]';
+            var v = x.cols[nm][i];
+            return v === null || v === undefined ? '' : String(v);
+          }));
+        }
+        samples.push({ name: s.name, header: names, rows: body });
+      }
+    });
+    if (!tables.length) { this.showToast('No tables to describe.', 'warning'); return; }
+    var model = {
+      title: 'Sideview report', date: new Date().toISOString().slice(0, 10), steps: steps, code: code,
+      joins: joins.map(function (s) {
+        var d = self.joinDiag[self.joinDiagSig(s)];
+        return { label: s.table + ' to ' + s.right, summary: d ? P.describeDiagnostics(d, s.type, s.table) : 'Not checked.' };
+      }),
+      tables: tables, rows_shown: nRows, hidden: hide, samples: samples
+    };
+    this.lastReportQmd = P.reportQmd(model);
+    try {
+      downloadText(this.lastReportQmd, 'sideview-report.qmd', 'text/markdown');
+      this.showToast(nRows > 0 ? 'Report downloaded. It contains data rows.' : 'Report downloaded.', nRows > 0 ? 'warning' : 'success');
     } catch (err) {
       this.showToast('Download blocked: ' + err.message, 'danger');
     }
@@ -11037,6 +11113,25 @@ function sendToShiny(name, value) {
         return;
       }
       self.showToast('Codebook saved to ' + data.path, 'success');
+    });
+
+    // Report written by R (reply to report_export)
+    self.onMessage('sideview_report_saved', function (data) {
+      if (!data || data.cancelled) return;
+      if (data.error) { self.showToast('Report not saved: ' + data.error, 'danger'); return; }
+      if (typeof data.qmd === 'string') {
+        // a module: R sends the text, the browser saves it
+        self.lastReportQmd = data.qmd;
+        try {
+          downloadText(data.qmd, String(data.filename || 'report.qmd'), 'text/markdown');
+          self.showToast('Report downloaded.', 'success');
+        } catch (err) {
+          self.showToast('Download blocked: ' + err.message, 'danger');
+        }
+        return;
+      }
+      var msg = 'Report saved to ' + data.path + (data.html ? ' and rendered to ' + data.html : '');
+      self.showToast(msg + (data.note ? '. ' + data.note : '.'), data.html || !data.note ? 'success' : 'info');
     });
 
     // Join diagnostics computed in R on the full data (reply to join_diagnostics_request)

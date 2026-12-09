@@ -2838,6 +2838,116 @@
       (rows === undefined ? '' : fmtN(rows) + ' rows');
   }
 
+  // ---- Quarto report ---------------------------------------------------------
+  // Twin of sv_report_qmd() in R/report.R (byte-equal, held by test-report.R). The text is
+  // made safe to write into a .qmd someone else renders: no inline R (a backtick), no
+  // shortcode or Pandoc attribute (a brace), no raw HTML, no table break (a pipe). The report
+  // never runs code (`eval: false`). Change both together.
+
+  function repArr(x) { return Array.isArray(x) ? x : (x === null || x === undefined ? [] : [x]); }
+
+  function reportText(x) {
+    if (x === null || x === undefined || (typeof x === 'number' && isNaN(x))) return '';
+    return String(x).replace(/[\r\n]+/g, ' ').replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/`/g, '&#96;').replace(/\{/g, '&#123;').replace(/\|/g, '&#124;');
+  }
+
+  function reportFence(code) {
+    var runs = String(code).match(/`+/g) || [];
+    var longest = 0;
+    runs.forEach(function (r) { if (r.length > longest) longest = r.length; });
+    return new Array(Math.max(3, longest + 1) + 1).join('`');
+  }
+
+  function reportNum(x) {
+    return x === null || x === undefined || (typeof x === 'number' && isNaN(x)) ? '' : String(x);
+  }
+
+  function reportTable(header, rows) {
+    var cells = function (x) { return '| ' + repArr(x).map(reportText).join(' | ') + ' |'; };
+    var out = [cells(header), '|' + repArr(header).map(function () { return '---'; }).join('|') + '|'];
+    repArr(rows).forEach(function (r) { out.push(cells(r)); });
+    return out;
+  }
+
+  function reportQmd(model) {
+    var out = ['---', 'title: ' + JSON.stringify(model.title), 'date: ' + JSON.stringify(model.date),
+      'format:', '  html:', '    embed-resources: true', '    toc: true', '---', ''];
+    var nRows = model.rows_shown ? Number(model.rows_shown) : 0;
+    var hidden = repArr(model.hidden);
+    out.push('## What this report shows', '',
+      'This is a record of how tables were put together in sideview, a tool for viewing and ' +
+        'joining tables side by side. You do not need sideview to read it.',
+      'It lists the steps taken, the R code that does them, how well each join matched, and what each table holds.',
+      nRows > 0
+        ? 'Shows the first ' + nRows + ' rows of each table.' +
+          (hidden.length ? ' Hidden columns: ' + hidden.map(reportText).join(', ') + '.' : '')
+        : 'It shows column names, types and counts only, no table values.', '');
+
+    out.push('## Steps', '');
+    var steps = repArr(model.steps);
+    if (steps.length) {
+      steps.forEach(function (s, i) { out.push((i + 1) + '. ' + reportText(s)); });
+    } else {
+      out.push('No steps were added.');
+    }
+    out.push('');
+
+    var code = model.code === null || model.code === undefined ? '' : String(model.code);
+    out.push('## Code', '');
+    if (code) {
+      var fence = reportFence(code);
+      out.push(fence + '{r}', '#| eval: false', code, fence, '');
+    } else {
+      out.push('No code yet.', '');
+    }
+
+    out.push('## Join checks', '');
+    var joins = repArr(model.joins);
+    if (joins.length) {
+      joins.forEach(function (j) { out.push('- **' + reportText(j.label) + '**: ' + reportText(j.summary)); });
+    } else {
+      out.push('No joins were made.');
+    }
+    out.push('');
+
+    out.push('## Tables', '');
+    repArr(model.tables).forEach(function (tb) {
+      out.push('### ' + reportText(tb.name), '', reportNum(tb.rows) + ' rows, ' + reportNum(tb.cols) + ' columns.', '');
+      if (tb.domain) out.push('CDISC domain: ' + reportText(tb.domain) + '.', '');
+      if (tb.cols > 0 && tb.rows === 0) out.push('No rows.', '');
+      var columns = repArr(tb.columns);
+      if (columns.length) {
+        reportTable(['Column', 'Type', 'Missing', 'Distinct'], columns.map(function (cl) {
+          return [cl.name, cl.type, reportNum(cl.n_missing), reportNum(cl.n_distinct)];
+        })).forEach(function (l) { out.push(l); });
+        out.push('');
+      } else {
+        out.push('No columns.', '');
+      }
+      var allMissing = repArr(tb.all_missing);
+      if (allMissing.length) {
+        out.push('All values are missing in: ' + allMissing.map(reportText).join(', ') + '.', '');
+      }
+    });
+
+    var samples = repArr(model.samples);
+    if (nRows > 0 && samples.length) {
+      out.push('## Sample rows', '');
+      samples.forEach(function (s) {
+        out.push('### ' + reportText(s.name), '');
+        var rows = repArr(s.rows);
+        if (rows.length) {
+          reportTable(s.header, rows).forEach(function (l) { out.push(l); });
+        } else {
+          out.push('No rows.');
+        }
+        out.push('');
+      });
+    }
+    return out.join('\n') + '\n';
+  }
+
   // ---- Column profile and codebook -----------------------------------------
   // Mirrors sv_column_profile() / sv_codebook() in R/codebook.R so the saved
   // widget can inspect columns without R. Change both together.
@@ -4929,6 +5039,8 @@
     strTrim: strTrim,
     codebookRow: codebookRow,
     codebookCsv: codebookCsv,
+    reportText: reportText,
+    reportQmd: reportQmd,
     CODEBOOK_FIELDS: CODEBOOK_FIELDS,
     ident: ident,
     str: str,

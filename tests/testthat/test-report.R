@@ -82,3 +82,38 @@ test_that("large counts are written in full, never as 1e+05", {
   expect_match(qmd, "| x | numeric | 100000 | 2500000 |", fixed = TRUE)
   expect_false(grepl("e+", qmd, fixed = TRUE))
 })
+
+# ---- the browser twin ----------------------------------------------------------------------
+
+js_report <- function(m) {
+  json <- jsonlite::toJSON(m, auto_unbox = TRUE, na = "null", null = "null", digits = NA)
+  run_pipeline_js(sprintf("out = P.reportQmd(%s);", json))
+}
+
+test_that("the browser writer gives the same report text as R", {
+  nasty <- report_model(
+    title = "Q: the \"AE\" check \ done", steps = c("a `b` {c}", "x|y <z> & w", "multi\nline"),
+    code = "x <- c(1, 2)\n````r\nnested <- `a`\n````",
+    joins = list(list(label = "a to b", summary = "m:m \u00b7 50% of a matched \u00b7 1,000 rows"),
+                 list(label = "c to d", summary = "Not checked: a table is not held in memory.")),
+    tables = list(
+      list(name = "ae|1", rows = 100000, cols = 2L, domain = "AE", all_missing = "note",
+           columns = list(list(name = "a", type = "numeric", n_missing = 100000, n_distinct = 2500000),
+                          list(name = "note", type = "character", n_missing = 100000, n_distinct = 0L))),
+      list(name = "empty", rows = 0L, cols = 1L, domain = NA_character_,
+           columns = list(list(name = "z", type = "integer", n_missing = 0L, n_distinct = 0L))),
+      list(name = "bare", rows = 0L, cols = 0L, columns = list())),
+    rows_shown = 2L, hidden = c("ae|1.a", "empty.z"),
+    samples = list(list(name = "ae|1", header = c("a", "note"), rows = list(c("[hidden]", "x|y"), c("[hidden]", ""))),
+                   list(name = "one", header = "k", rows = list("v1", "v2")),
+                   list(name = "none", header = c("k"), rows = list())))
+  plain_rows <- report_model(rows_shown = 3L, hidden = character(),
+    samples = list(list(name = "patients", header = c("pid", "name"),
+                        rows = list(c("1", "Ann"), c("2", "Bo")))))
+  for (m in list(report_model(), nasty, plain_rows)) {
+    expect_identical(js_report(m), sv_report_qmd(m))
+  }
+  empty <- list(title = "t", date = "d", steps = character(), code = "", joins = list(),
+                tables = list(), rows_shown = 0L, hidden = character(), samples = list())
+  expect_identical(js_report(empty), sv_report_qmd(empty))
+})
