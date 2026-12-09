@@ -132,3 +132,17 @@ test_that("a module raises the report's warnings on the R console", {
     expect_warning(session$setInputs(`report_export` = rs_input()), "patients.nmae")
   })
 })
+
+test_that("a column hidden on one card is also hidden in a derived card", {
+  path <- tempfile(fileext = ".qmd")
+  withr::defer(unlink(path))
+  testthat::local_mocked_bindings(sv_choose_report_path = function() path)
+  cards <- list(sv_normalize(rs_pts, name = "patients"),
+                new_sideview_card(name = "joined", type = "grid", data = rs_pts,
+                                   derived = list(op = "join", inputs = c("patients", "visits"))))
+  shiny::testServer(sideview_server(cards, report_rows = 2L, report_hide = "patients.name"), {
+    session$setInputs(report_export = rs_input(joins = list()))
+    qmd <- paste(readLines(path, warn = FALSE), collapse = "\n")
+    expect_false(grepl("Ann Tan", qmd, fixed = TRUE))
+  })
+})

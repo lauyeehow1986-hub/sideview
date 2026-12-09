@@ -698,7 +698,10 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
               card$data
             }
           })
-          stats::setNames(unname(out), vapply(tables, function(card) card$name, ""))
+          out <- stats::setNames(unname(out), vapply(tables, function(card) card$name, ""))
+          # derived cards inherit the hidden columns of the cards they come from
+          attr(out, "derived") <- vapply(tables, function(card) card$name, "")[vapply(tables, function(card) !is.null(card$derived), NA)]
+          out
         }
         run <- function() {
           withCallingHandlers(

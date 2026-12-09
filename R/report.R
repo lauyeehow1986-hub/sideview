@@ -150,7 +150,7 @@ sv_report_cells <- function(tb, n) {
   list(header = names(df), cols = cols, n = nrow(df))
 }
 
-sv_report_model <- function(tables, steps, code, joins, rows, hide, title, date, cdisc = FALSE) {
+sv_report_model <- function(tables, steps, code, joins, rows, hide, title, date, cdisc = FALSE, derived = character()) {
   nms <- names(tables) %||% rep("", length(tables))
   nms[!nzchar(nms)] <- paste0("table_", seq_along(tables))[!nzchar(nms)]
   # one key per position, so two tables with one name never share a codebook
@@ -182,7 +182,9 @@ sv_report_model <- function(tables, steps, code, joins, rows, hide, title, date,
     if (rows > 0L && !nm %in% dups) {
       cl <- sv_report_cells(tb, rows)
       for (j in seq_along(cl$header)) {
-        if (paste0(nm, ".", cl$header[j]) %in% hide) cl$cols[[j]][] <- "[hidden]"
+        hit <- paste0(nm, ".", cl$header[j]) %in% hide ||
+          (nm %in% derived && any(endsWith(hide, paste0(".", cl$header[j]))))
+        if (hit) cl$cols[[j]][] <- "[hidden]"
       }
       body <- lapply(seq_len(cl$n), function(r) vapply(cl$cols, function(v) v[r], character(1)))
       samples[[length(samples) + 1L]] <- list(name = nm, header = cl$header, rows = body)
@@ -315,7 +317,8 @@ sv_report <- function(tables, steps = character(), code = "", joins = list(),
   if (!is.list(tables) || is.data.frame(tables)) tables <- list(table = tables)
   args <- sv_report_args(report_rows, report_hide)
   cdisc <- sv_cdisc_check_arg(cdisc)
-  model <- sv_report_model(tables, steps, code %||% "", joins, args$rows, args$hide,
+  derived <- attr(tables, "derived")
+  model <- sv_report_model(tables, steps, code %||% "", joins, args$rows, args$hide, derived = derived,
                            title = "Sideview report", date = format(Sys.Date()), cdisc = cdisc)
   qmd <- sv_report_qmd(model)
   dir.create(dirname(file), recursive = TRUE, showWarnings = FALSE)
