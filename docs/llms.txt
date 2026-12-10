@@ -405,6 +405,12 @@ Recognise SDTM, SEND and ADaM datasets.
   Open the rows behind a check count as a card, stack tables with a
   check, and compare two cuts of a table by key.
 
+- [Exports: dm, pointblank, metacore and
+  Quarto](https://lauyeehow1986-hub.github.io/sideview/articles/pharmaverse-exports.md):
+
+  Take the canvas away as a dm data model, a pointblank validation
+  script, a metacore spec check or a Quarto report.
+
 - [Using sideview with a screen
   reader](https://lauyeehow1986-hub.github.io/sideview/articles/screen-reader.md):
 

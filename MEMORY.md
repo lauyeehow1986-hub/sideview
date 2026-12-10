@@ -108,6 +108,19 @@ Other pending tasks:
   (tag v0.17.0 on main, made only when published) holds NEWS 0.13.0 to 0.17.0. win-builder OK on R 4.6.2 and R-devel 2026-12-09 r91045; macOS CI rerun OK; TODOs filled. In January: rerun `--as-cran` if main
   moved, submit (the user), then publish the draft release after CRAN accepts.
 
+### 2026-12-10 - feature screenshots on the site (docs only; branch docs/screenshots)
+- **Change:** 13 new screenshots of features from 0.6 to 0.17, made with headless Chrome from synthetic data by
+  `tools/feature-screenshots.R` (apps `cdisc` and `cuts`) and `tools/report-screenshot.R` (the rendered Quarto report).
+  Added to Derived cards (unmatched rows, derived card, stack, compare), Visual tour (date-window join), Screen reader
+  (list view) and CDISC (merge with the pharmaverse code style). New article `pharmaverse-exports.Rmd` ("Exports" in the
+  navbar): dm data model, validation rules and the pointblank script, spec badges and the metacore spec check, the
+  Quarto report. ai_values (0.16) has no screen of its own, so it has no shot.
+- **Ruling:** the article names `dm` functions in prose only, without `dm::` calls in code. downlit autolinks a `dm::`
+  call by loading dm, and dm's `.onLoad` needs DiagrammeRsvg while pkgdown runs, which is not installed here or in CI.
+- **Verified:** check_pkgdown clean, build_site clean, dev notes scrubbed. In the browser pane, served from `docs/`:
+  every image on the five articles decodes, each has alt text, and at 375 px no page is wider than the screen
+  (images 350 px wide). Desktop at 1360 px looked right.
+
 ### 2026-12-10 - report minors (0.17.0, not released; branch f/report-minors)
 - **Change (all test first, R and JS twins byte-equal):** a table with rows but no columns writes "No columns." in the sample
   section, not an empty table; `sv_report(code = NA)` (or NULL, a number) is no code; one bare lazy table (`tbl_lazy`,

@@ -4,7 +4,7 @@ template:
 
 navbar:
   structure:
-    left: [intro, tour, cdisc, screenreader, derived, reference, news]
+    left: [intro, tour, cdisc, screenreader, derived, exports, reference, news]
   components:
     tour:
       text: Visual tour
@@ -18,6 +18,9 @@ navbar:
     derived:
       text: Derived cards
       href: articles/derived-cards.html
+    exports:
+      text: Exports
+      href: articles/pharmaverse-exports.html
 
 reference:
   - title: "Interactive Canvas & Gadget"

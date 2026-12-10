@@ -284,6 +284,14 @@ reasons are:
 | `Merge needs refreshing` | The data no longer fits the step’s plan. The step line shows this text without the `dplyr:` prefix, and the code stays `dplyr`. |
 | the check’s error | The merge check itself failed (an `{error}` check). `print(chk)` shows `combine_supp(): no, <the error>`; the panel and the step line show `Merge check unavailable`, and the code stays `dplyr`. |
 
+![Pipeline tab with the Code select set to pharmaverse: the merge step
+reads 16 of 16 SUPP rows matched, and “dplyr: suppae has no QORIG
+column” says why this merge stays dplyr](cdisc/merge-pharmaverse.png)
+
+Pipeline tab with the Code select set to pharmaverse: the merge step
+reads 16 of 16 SUPP rows matched, and “dplyr: suppae has no QORIG
+column” says why this merge stays dplyr
+
 For a `SUPPQUAL` table with rows of other domains, the generated code in
 this example is 130 lines, 125 of them the guard block from `local({` to
 `})`. Most of the block is replaced by a comment below; the code the app
