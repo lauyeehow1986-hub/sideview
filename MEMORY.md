@@ -86,14 +86,23 @@ Other pending tasks:
   writers, test first); a render with R off the PATH writes the HTML. Also removes the `#|` minor below.
 - **Ruling:** `sideview_widget()` does not check `report_hide` names against its cards. Cost if wrong: a typo hides nothing
   and says nothing. Derived-card hiding is by column name on any derived card (over-hides, never under-hides).
-- **Deferred minors:** zero-column table with rows writes an empty table in R; `sv_report(code = NA)` errors; code
-  a bare lazy table is read as a list; the first page says "no table
-  values" though steps and code can carry typed values; render inside a Quarto project may land elsewhere and blocks the
-  gadget; widget lazy/preview counts do not say they come from the preview.
+- **Deferred minors:** a render inside a Quarto project may land elsewhere, and a render blocks the gadget (the first four
+  minors and the preview note are fixed in 0.17.0 follow-up, see below).
 - **RStudio checks done by the user (2026-12-10):** the save dialog, a real render from the gadget and opening the HTML all work after
   the plain ```r block fix (the first try failed with the R.dll mismatch, see above). The lines below are now done.
 - **Left for the user in RStudio:** the save dialog, a real render from the gadget, and opening the HTML on a machine
   without sideview.
+
+### 2026-12-10 - report minors (0.17.0, not released; branch f/report-minors)
+- **Change (all test first, R and JS twins byte-equal):** a table with rows but no columns writes "No columns." in the sample
+  section, not an empty table; `sv_report(code = NA)` (or NULL, a number) is no code; one bare lazy table (`tbl_lazy`,
+  `arrow_dplyr_query`) is one table, not a list of its parts; the first page says "no values from the tables. Steps and
+  code are written as typed and can contain values."; a table profiled from a preview (`rows_profiled` < `rows`: a lazy
+  widget card or a `max_rows` cut) says "Missing and distinct counts come from the first N rows." The model has a new
+  `rows_profiled` field per table; the widget fills it from `codebookRow()`.
+- **Still deferred:** render inside a Quarto project may land elsewhere; a render blocks the gadget.
+- **Cleanup:** deleted the merged local branches f/quarto-report, fix/backlog-minors and fix/pkgdown-admiral-link. Left
+  docs/memory-d1-done (needs the user's yes) and docs/readme-cran (checked out in r_split).
 
 ### 2026-12-09 - admiral link on the site (0.16.0, not released)
 - **Found:** pkgdown wrote the admiral reference links as `https:/pharmaverse...` (one slash), a path on our own

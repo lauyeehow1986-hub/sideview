@@ -137,3 +137,32 @@ test_that("two tables with one name each keep their own columns, and it warns ev
   expect_match(qmd, "2 columns", fixed = TRUE)
   expect_false(grepl("3 columns", qmd, fixed = TRUE))
 })
+
+test_that("code that is NA, NULL or not a string is written as no code", {
+  f <- function(code) {
+    res <- sv_report(list(a = data.frame(x = 1)), code = code, file = tempfile(fileext = ".qmd"), render = FALSE)
+    paste(readLines(res$qmd, warn = FALSE), collapse = "\n")
+  }
+  for (code in list(NA, NA_character_, NULL, character(), 5)) {
+    expect_no_error(q <- f(code))
+    expect_false(grepl("```r", q, fixed = TRUE))
+  }
+})
+
+test_that("one bare lazy table is one table, not a list of its parts", {
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("dbplyr")
+  con <- DBI::dbConnect(duckdb::duckdb())
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  DBI::dbWriteTable(con, "lz", data.frame(a = 1:3, b = c("x", "y", NA)))
+  res <- sv_report(dplyr::tbl(con, "lz"), file = tempfile(fileext = ".qmd"), render = FALSE)
+  qmd <- paste(readLines(res$qmd, warn = FALSE), collapse = "\n")
+  expect_match(qmd, "### table\n\n3 rows, 2 columns.", fixed = TRUE)
+})
+
+test_that("the model records how many rows were profiled", {
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("dbplyr")
+  m <- sv_report_model(list(a = data.frame(x = 1:3)), "s", "", list(), 0L, character(), "t", "d")
+  expect_equal(m$tables[[1]]$rows_profiled, 3)
+})

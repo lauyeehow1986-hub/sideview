@@ -2882,7 +2882,8 @@
       nRows > 0
         ? 'Shows the first ' + nRows + ' rows of each table.' +
           (hidden.length ? ' Hidden columns: ' + hidden.map(reportText).join(', ') + '.' : '')
-        : 'It shows column names, types and counts only, no table values.', '');
+        : 'It shows column names, types and counts only, no values from the tables. ' +
+          'Steps and code are written as typed and can contain values.', '');
 
     out.push('## Steps', '');
     var steps = repArr(model.steps);
@@ -2914,6 +2915,10 @@
     out.push('## Tables', '');
     repArr(model.tables).forEach(function (tb) {
       out.push('### ' + reportText(tb.name), '', reportNum(tb.rows) + ' rows, ' + reportNum(tb.cols) + ' columns.', '');
+      // a table profiled from a preview: its Missing and Distinct counts cover only those rows
+      if (tb.rows_profiled !== null && tb.rows_profiled !== undefined && Number(tb.rows_profiled) < Number(tb.rows)) {
+        out.push('Missing and distinct counts come from the first ' + reportNum(tb.rows_profiled) + ' rows.', '');
+      }
       if (tb.domain) out.push('CDISC domain: ' + reportText(tb.domain) + '.', '');
       if (tb.cols > 0 && tb.rows === 0) out.push('No rows.', '');
       var columns = repArr(tb.columns);
@@ -2937,7 +2942,9 @@
       samples.forEach(function (s) {
         out.push('### ' + reportText(s.name), '');
         var rows = repArr(s.rows);
-        if (rows.length) {
+        if (!repArr(s.header).length) {
+          out.push('No columns.');
+        } else if (rows.length) {
           reportTable(s.header, rows).forEach(function (l) { out.push(l); });
         } else {
           out.push('No rows.');

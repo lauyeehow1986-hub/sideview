@@ -136,3 +136,38 @@ test_that("a link or image written in a name or a step is not live Markdown", {
   js <- run_pipeline_js(sprintf("out = P.reportQmd(%s)", jsonlite::toJSON(m, auto_unbox = TRUE, null = "null")))
   expect_identical(js, q)
 })
+
+test_that("a table with rows but no columns writes no empty sample table, in R and in the browser", {
+  m <- report_model(rows_shown = 2L,
+                    tables = list(list(name = "bare", rows = 3L, cols = 0L, columns = list())),
+                    samples = list(list(name = "bare", header = character(), rows = list())))
+  qmd <- sv_report_qmd(m)
+  tail_part <- sub(".*## Sample rows", "", qmd)
+  expect_match(tail_part, "No columns.", fixed = TRUE)
+  expect_false(grepl("||", qmd, fixed = TRUE))
+  skip_if_not(nzchar(Sys.which("node")))
+  expect_identical(js_report(m), qmd)
+})
+
+test_that("the first page says steps and code can hold values the tables' own values do not", {
+  qmd <- sv_report_qmd(report_model())
+  expect_match(qmd, "no values from the tables", fixed = TRUE)
+  expect_match(qmd, "Steps and code are written as typed and can contain values.", fixed = TRUE)
+  skip_if_not(nzchar(Sys.which("node")))
+  expect_identical(js_report(report_model()), qmd)
+})
+
+test_that("a table profiled from a preview says its Missing and Distinct counts come from the first rows", {
+  tb <- function(rp) list(name = "big", rows = 5000, rows_profiled = rp, cols = 1L,
+                          columns = list(list(name = "x", type = "integer", n_missing = 1L, n_distinct = 40L)))
+  cut <- sv_report_qmd(report_model(tables = list(tb(50))))
+  expect_match(cut, "Missing and distinct counts come from the first 50 rows.", fixed = TRUE)
+  full <- sv_report_qmd(report_model(tables = list(tb(5000))))
+  expect_false(grepl("come from the first", full, fixed = TRUE))
+  # a table with no rows_profiled (older callers) writes no note
+  none <- sv_report_qmd(report_model())
+  expect_false(grepl("come from the first", none, fixed = TRUE))
+  skip_if_not(nzchar(Sys.which("node")))
+  expect_identical(js_report(report_model(tables = list(tb(50)))), cut)
+  expect_identical(js_report(report_model(tables = list(tb(5000)))), full)
+})

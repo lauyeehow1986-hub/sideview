@@ -55,7 +55,8 @@ sv_report_qmd <- function(model) {
            if (n_rows > 0L) paste0("Shows the first ", n_rows, " rows of each table."
              , if (length(model$hidden)) paste0(" Hidden columns: ",
                 paste(sv_report_text(model$hidden), collapse = ", "), ".") else "")
-           else "It shows column names, types and counts only, no table values.", "")
+           else paste("It shows column names, types and counts only, no values from the tables.",
+                     "Steps and code are written as typed and can contain values."), "")
 
   out <- c(out, "## Steps", "")
   steps <- as.character(model$steps)
@@ -84,6 +85,11 @@ sv_report_qmd <- function(model) {
   for (tb in model$tables) {
     out <- c(out, paste0("### ", sv_report_text(tb$name)), "",
              paste0(sv_report_num(tb$rows), " rows, ", sv_report_num(tb$cols), " columns."), "")
+    # a table profiled from a preview: its Missing and Distinct counts cover only those rows
+    if (length(tb$rows_profiled) && !is.na(tb$rows_profiled) && tb$rows_profiled < tb$rows) {
+      out <- c(out, paste0("Missing and distinct counts come from the first ", sv_report_num(tb$rows_profiled),
+                           " rows."), "")
+    }
     if (length(tb$domain) && !is.na(tb$domain) && nzchar(tb$domain)) {
       out <- c(out, paste0("CDISC domain: ", sv_report_text(tb$domain), "."), "")
     }
@@ -103,7 +109,8 @@ sv_report_qmd <- function(model) {
     out <- c(out, "## Sample rows", "")
     for (s in model$samples) {
       out <- c(out, paste0("### ", sv_report_text(s$name)), "")
-      out <- c(out, if (length(s$rows)) sv_report_table(s$header, s$rows) else "No rows.", "")
+      out <- c(out, if (!length(s$header)) "No columns."
+                    else if (length(s$rows)) sv_report_table(s$header, s$rows) else "No rows.", "")
     }
   }
   paste0(paste(out, collapse = "\n"), "\n")
@@ -179,6 +186,7 @@ sv_report_model <- function(tables, steps, code, joins, rows, hide, title, date,
     all_cols <- c(all_cols, paste0(nm, ".", cbi$column))
     allna <- cbi$column[n_rows > 0 & cbi$n_missing >= cbi$n]
     tbl_out[[i]] <- list(name = nm, rows = n_rows, cols = nrow(cbi), columns = cols,
+                         rows_profiled = if (nrow(cbi)) as.numeric(cbi$rows_profiled[1]) else n_rows,
                          all_missing = as.character(allna),
                          domain = if (nrow(cbi)) as.character(cbi$domain[1]) else NA_character_)
     if (rows > 0L && !nm %in% dups) {
@@ -316,11 +324,15 @@ sv_report_render <- function(qmd) {
 sv_report <- function(tables, steps = character(), code = "", joins = list(),
                       file = "sideview-report.qmd", render = TRUE, report_rows = 0,
                       report_hide = character(), cdisc = "auto") {
-  if (!is.list(tables) || is.data.frame(tables)) tables <- list(table = tables)
+  # one table, not a list of tables: a data frame, or a lazy table (which is a list underneath)
+  if (!is.list(tables) || is.data.frame(tables) || inherits(tables, c("tbl_lazy", "arrow_dplyr_query"))) {
+    tables <- list(table = tables)
+  }
+  code <- if (is.character(code)) paste(code[!is.na(code)], collapse = "\n") else ""
   args <- sv_report_args(report_rows, report_hide)
   cdisc <- sv_cdisc_check_arg(cdisc)
   derived <- attr(tables, "derived")
-  model <- sv_report_model(tables, steps, code %||% "", joins, args$rows, args$hide, derived = derived,
+  model <- sv_report_model(tables, steps, code, joins, args$rows, args$hide, derived = derived,
                            title = "Sideview report", date = format(Sys.Date()), cdisc = cdisc)
   qmd <- sv_report_qmd(model)
   dir.create(dirname(file), recursive = TRUE, showWarnings = FALSE)
