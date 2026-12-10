@@ -162,12 +162,14 @@ sv_ai_schema_context <- function(cards, ai_values, max_categories = 5L, warned =
 
         detail <- ""
         if (!share && (is.numeric(val) || inherits(val, "Date") || inherits(val, "POSIXt"))) {
-          detail <- if (all(is.na(val))) "[all NA]" else sprintf("[values not shared; %d NA]", sum(is.na(val)))
+          detail <- if (all(is.na(val))) "[all NA]" else sprintf("[%d NA; values not shared]", sum(is.na(val)))
         } else if (!share && is.factor(val)) {
-          detail <- sprintf("[%d levels; %d NA; values not shared]", nlevels(val), sum(is.na(val)))
+          detail <- sprintf("[%d %s; %d NA; values not shared]", nlevels(val),
+                          if (nlevels(val) == 1L) "level" else "levels", sum(is.na(val)))
         } else if (!share && is.character(val)) {
-          detail <- sprintf("[%d unique values; %d NA; values not shared]",
-                            length(unique(val[!is.na(val)])), sum(is.na(val)))
+          n_u <- length(unique(val[!is.na(val)]))
+        detail <- sprintf("[%d unique %s; %d NA; values not shared]", n_u,
+                          if (n_u == 1L) "value" else "values", sum(is.na(val)))
         } else if (is.numeric(val)) {
           non_na <- val[!is.na(val)]
           if (length(non_na) == 0L) {
