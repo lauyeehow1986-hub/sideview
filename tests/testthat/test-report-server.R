@@ -146,3 +146,25 @@ test_that("a column hidden on one card is also hidden in a derived card", {
     expect_false(grepl("Ann Tan", qmd, fixed = TRUE))
   })
 })
+
+test_that("the gadget says it is rendering first, then sends the result", {
+  path <- tempfile(fileext = ".qmd")
+  withr::defer(unlink(path))
+  testthat::local_mocked_bindings(
+    sv_choose_report_path = function() path,
+    sv_report_render_async = function(qmd, done) {
+      later::later(function() done(list(html = sub("qmd$", "html", qmd), note = NULL)), 0)
+    })
+  shiny::testServer(sideview_server(rs_cards()), {
+    session$setInputs(report_export = rs_input(render = TRUE))
+    toast <- rs_msgs(session, "sideview_toast")
+    expect_length(toast, 1L)
+    expect_match(toast[[1]]$message$text, "HTML", fixed = TRUE)
+    expect_true(file.exists(path))
+    later::run_now()
+    m <- rs_msgs(session, "sideview_report_saved")
+    expect_length(m, 1L)
+    expect_match(m[[1]]$message$html, "html", fixed = TRUE)
+    expect_equal(m[[1]]$message$n_tables, 2L)
+  })
+})

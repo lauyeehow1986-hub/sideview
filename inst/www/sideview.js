@@ -11132,7 +11132,7 @@ function sendToShiny(name, value) {
         return;
       }
       var msg = 'Report saved to ' + data.path + (data.html ? ' and rendered to ' + data.html : '');
-      self.showToast(msg + (data.note ? '. ' + data.note : '.'), data.html || !data.note ? 'success' : 'info');
+      self.showToast(msg + (data.note ? '. ' + data.note : '.'), data.html || !data.note ? 'success' : 'info', 'report-render');
     });
 
     // Join diagnostics computed in R on the full data (reply to join_diagnostics_request)
