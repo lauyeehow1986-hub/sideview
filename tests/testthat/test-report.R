@@ -33,8 +33,11 @@ test_that("the report has its sections in order and the code chunk parses", {
                 function(p) regexpr(p, qmd, fixed = TRUE)[[1]], numeric(1))
   expect_true(all(pos > 0))
   expect_identical(order(pos), seq_along(pos))
-  expect_match(qmd, "```{r}\n#| eval: false\n", fixed = TRUE)
-  body <- strsplit(strsplit(qmd, "#| eval: false\n", fixed = TRUE)[[1]][2], "\n```\n", fixed = TRUE)[[1]][1]
+  # a plain highlighted block, not a {r} chunk: Quarto then needs no R to render it
+  expect_match(qmd, "\n```r\n", fixed = TRUE)
+  expect_false(grepl("{r}", qmd, fixed = TRUE))
+  expect_false(grepl("#| ", qmd, fixed = TRUE))
+  body <- strsplit(strsplit(qmd, "\n```r\n", fixed = TRUE)[[1]][2], "\n```\n", fixed = TRUE)[[1]][1]
   expect_parses(body)
   expect_false(grepl("## Sample rows", qmd, fixed = TRUE))
 })
@@ -47,7 +50,7 @@ test_that("hostile text cannot run, include or break out of a chunk", {
   expect_false(any(startsWith(strsplit(qmd, "\n")[[1]], "{{<")))
   expect_false(grepl("<script", qmd, fixed = TRUE))
   # the fence is longer than the longest backtick run in the code
-  expect_match(qmd, "\n`````{r}\n#| eval: false\n", fixed = TRUE)
+  expect_match(qmd, "\n`````r\n", fixed = TRUE)
 })
 
 test_that("a title with quotes and a colon survives the YAML header", {

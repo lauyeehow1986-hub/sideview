@@ -81,10 +81,13 @@ Other pending tasks:
   console; a column hidden on one card is hidden in derived cards (matched by column name); the widget report shows a
   `max_rows`-cut table's true row count. Suite: 54 files, 36814 passed, 0 failed (run file by file, as the one-process
   run halts silently in this setup).
+- **Found in RStudio (2026-12-10):** the render failed with "r.dll version do not match". The code was written as a `{r}` chunk with
+  `eval: false`, which makes Quarto start knitr and so R, here a mismatched R 4.5.1/4.5.2 pair. Now a plain ```r block (both
+  writers, test first); a render with R off the PATH writes the HTML. Also removes the `#|` minor below.
 - **Ruling:** `sideview_widget()` does not check `report_hide` names against its cards. Cost if wrong: a typo hides nothing
   and says nothing. Derived-card hiding is by column name on any derived card (over-hides, never under-hides).
 - **Deferred minors:** zero-column table with rows writes an empty table in R; `sv_report(code = NA)` errors; code
-  starting with `#|` lines is read as chunk options; a bare lazy table is read as a list; the first page says "no table
+  a bare lazy table is read as a list; the first page says "no table
   values" though steps and code can carry typed values; render inside a Quarto project may land elsewhere and blocks the
   gadget; widget lazy/preview counts do not say they come from the preview.
 - **Left for the user in RStudio:** the save dialog, a real render from the gadget, and opening the HTML on a machine

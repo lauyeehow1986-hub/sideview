@@ -2842,7 +2842,7 @@
   // Twin of sv_report_qmd() in R/report.R (byte-equal, held by test-report.R). The text is
   // made safe to write into a .qmd someone else renders: no inline R (a backtick), no
   // shortcode or Pandoc attribute (a brace), no raw HTML, no table break (a pipe). The report
-  // never runs code (`eval: false`). Change both together.
+  // never runs code (a plain ```r block, not a {r} chunk, so Quarto starts no R). Change both together.
 
   function repArr(x) { return Array.isArray(x) ? x : (x === null || x === undefined ? [] : [x]); }
 
@@ -2897,7 +2897,7 @@
     out.push('## Code', '');
     if (code) {
       var fence = reportFence(code);
-      out.push(fence + '{r}', '#| eval: false', code, fence, '');
+      out.push(fence + 'r', code, fence, '');
     } else {
       out.push('No code yet.', '');
     }

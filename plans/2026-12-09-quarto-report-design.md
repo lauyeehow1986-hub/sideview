@@ -26,7 +26,7 @@ how well the joins matched, and the code.
 ## Non-goals and anti-goals
 - No table rows by default: names, types and counts only. A report is shared with people the data
   owner did not choose, so rows are an opt-in (below), never on by themselves.
-- The render never runs the generated code: chunks are `eval: false`. Nothing is read from the
+- The render never runs the generated code: the code is a plain ```r block, not a {r} chunk, so Quarto starts no R at all. Nothing is read from the
   user's session at render time, so a colleague can render it, and a module client cannot cause R
   to execute anything.
 - Quarto is not a dependency: found at run time (`Sys.which("quarto")`, then the copy bundled with
@@ -55,5 +55,5 @@ how well the joins matched, and the code.
 
 ## My calls (change any of them)
 - Counts only unless `report_rows` is set; cap 20 rows; `report_hide` for identifying columns.
-- `eval: false` everywhere.
+- The code is never a {r} chunk (a chunk makes Quarto start R, which fails on a machine with mismatched or no R).
 - Quarto lookup: `Sys.which("quarto")`, then RStudio's bundled `quarto/bin`.

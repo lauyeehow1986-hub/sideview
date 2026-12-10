@@ -66,7 +66,9 @@ sv_report_qmd <- function(model) {
   out <- c(out, "## Code", "")
   if (nzchar(code)) {
     fence <- sv_report_fence(code)
-    out <- c(out, paste0(fence, "{r}"), "#| eval: false", code, fence, "")
+    # a plain highlighted block, not a {r} chunk: Quarto then starts no R, and a line of the code
+    # that begins `#|` is only text
+    out <- c(out, paste0(fence, "r"), code, fence, "")
   } else {
     out <- c(out, "No code yet.", "")
   }
