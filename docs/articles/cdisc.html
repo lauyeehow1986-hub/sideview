@@ -41,6 +41,7 @@
 <li class="active nav-item"><a class="nav-link" href="../articles/cdisc.html">CDISC</a></li>
 <li class="nav-item"><a class="nav-link" href="../articles/screen-reader.html">Screen reader</a></li>
 <li class="nav-item"><a class="nav-link" href="../articles/derived-cards.html">Derived cards</a></li>
+<li class="nav-item"><a class="nav-link" href="../articles/pharmaverse-exports.html">Exports</a></li>
 <li class="nav-item"><a class="nav-link" href="../reference/index.html">Reference</a></li>
 <li class="nav-item"><a class="nav-link" href="../news/index.html">Changelog</a></li>
       </ul>
@@ -560,6 +561,12 @@ step line show <code>Merge check unavailable</code>, and the code stays
 </tr>
 </tbody>
 </table>
+<div class="float">
+<img src="cdisc/merge-pharmaverse.png" alt="Pipeline tab with the Code select set to pharmaverse: the merge step reads 16 of 16 SUPP rows matched, and “dplyr: suppae has no QORIG column” says why this merge stays dplyr"><div class="figcaption">Pipeline tab with the Code select set to
+pharmaverse: the merge step reads 16 of 16 SUPP rows matched, and
+“dplyr: suppae has no QORIG column” says why this merge stays
+dplyr</div>
+</div>
 <p>For a <code>SUPPQUAL</code> table with rows of other domains, the
 generated code in this example is 130 lines, 125 of them the guard block
 from <code>local({</code> to <code>})</code>. Most of the block is

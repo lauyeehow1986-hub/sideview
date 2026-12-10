@@ -41,6 +41,7 @@
 <li class="nav-item"><a class="nav-link" href="../articles/cdisc.html">CDISC</a></li>
 <li class="nav-item"><a class="nav-link" href="../articles/screen-reader.html">Screen reader</a></li>
 <li class="nav-item"><a class="nav-link" href="../articles/derived-cards.html">Derived cards</a></li>
+<li class="nav-item"><a class="nav-link" href="../articles/pharmaverse-exports.html">Exports</a></li>
 <li class="nav-item"><a class="nav-link" href="../reference/index.html">Reference</a></li>
 <li class="nav-item"><a class="nav-link" href="../news/index.html">Changelog</a></li>
       </ul>
@@ -136,6 +137,11 @@ gains the <code>join_by()</code> rule, and the join check adds a
 <strong>Dropped by the rule</strong> line for rows that match on the key
 but not the date. Tick <strong>Strict</strong> to add dplyr’s
 <code>relationship</code> and <code>unmatched</code> checks.</p>
+<div class="float">
+<img src="tour/datewindow.png" alt="Pipeline tab after a date-window join of visits and labs: the step reads 1:m, 78% of visits matched, and the code joins with join_by(USUBJID, between(LBDT, VISITDT - 7, VISITDT + 7))"><div class="figcaption">Pipeline tab after a date-window join of visits
+and labs: the step reads 1:m, 78% of visits matched, and the code joins
+with join_by(USUBJID, between(LBDT, VISITDT - 7, VISITDT + 7))</div>
+</div>
 </div>
 <div class="section level2">
 <h2 id="sort-and-filter-from-the-header">Sort and filter from the header<a class="anchor" aria-label="anchor" href="#sort-and-filter-from-the-header"></a>

@@ -41,6 +41,7 @@
 <li class="nav-item"><a class="nav-link" href="../articles/cdisc.html">CDISC</a></li>
 <li class="nav-item"><a class="nav-link" href="../articles/screen-reader.html">Screen reader</a></li>
 <li class="active nav-item"><a class="nav-link" href="../articles/derived-cards.html">Derived cards</a></li>
+<li class="nav-item"><a class="nav-link" href="../articles/pharmaverse-exports.html">Exports</a></li>
 <li class="nav-item"><a class="nav-link" href="../reference/index.html">Reference</a></li>
 <li class="nav-item"><a class="nav-link" href="../news/index.html">Changelog</a></li>
       </ul>
@@ -94,6 +95,16 @@ return the same rows.</p>
 <span><span class="co">#&gt; 1    S-09     1   Rash</span></span></code></pre></div>
 <div class="sourceCode" id="cb2"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="../reference/sideview.html">sideview</a></span><span class="op">(</span><span class="va">dm</span>, <span class="va">ae</span><span class="op">)</span>   <span class="co"># connect USUBJID to USUBJID, then use the buttons on the join check</span></span></code></pre></div>
+<div class="float">
+<img src="derived/unmatched.png" alt="Join check of ae and dm in the Discrepancy tab: 8 of 9 ae rows matched, with buttons to open the 1 unmatched ae row and the 5 unmatched dm rows as cards"><div class="figcaption">Join check of ae and dm in the Discrepancy tab:
+8 of 9 ae rows matched, with buttons to open the 1 unmatched ae row and
+the 5 unmatched dm rows as cards</div>
+</div>
+<div class="float">
+<img src="derived/derived.png" alt="The canvas after opening the unmatched ae row: a new card, ae_unmatched_dm, holds the one adverse event whose subject is not in dm"><div class="figcaption">The canvas after opening the unmatched ae row: a
+new card, ae_unmatched_dm, holds the one adverse event whose subject is
+not in dm</div>
+</div>
 </div>
 <div class="section level2">
 <h2 id="stacking-tables">Stacking tables<a class="anchor" aria-label="anchor" href="#stacking-tables"></a>
@@ -119,6 +130,11 @@ row’s table, and turns a value that cannot be cast into
 <p>In the gadget, the drawer has a <strong>Stack</strong> tab: pick
 tables, Check, change a fix, and <strong>Open</strong> adds the stacked
 table as a card.</p>
+<div class="float">
+<img src="derived/stack.png" alt="Stack tab with wave1 and wave2 ticked: ID has the same type in both, AGE is only in wave1 and becomes NA in wave2, each with a type select"><div class="figcaption">Stack tab with wave1 and wave2 ticked: ID has
+the same type in both, AGE is only in wave1 and becomes NA in wave2,
+each with a type select</div>
+</div>
 </div>
 <div class="section level2">
 <h2 id="comparing-data-cuts">Comparing data cuts<a class="anchor" aria-label="anchor" href="#comparing-data-cuts"></a>
@@ -159,6 +175,11 @@ code is plain <code>dplyr</code>, and a duckdb or Arrow input stays
 lazy.</p>
 <div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="../reference/sideview.html">sideview</a></span><span class="op">(</span><span class="va">ae_old</span>, <span class="va">ae_new</span><span class="op">)</span>   <span class="co"># open the drawer, choose the Compare tab</span></span></code></pre></div>
+<div class="float">
+<img src="derived/compare.png" alt="Compare tab for ae_old and ae_new keyed on USUBJID: 1 row added, 1 removed, 1 changed (AESEV), with buttons to open each set as a card"><div class="figcaption">Compare tab for ae_old and ae_new keyed on
+USUBJID: 1 row added, 1 removed, 1 changed (AESEV), with buttons to open
+each set as a card</div>
+</div>
 <p>The widget has no R, so it has no Compare tab; a saved compare step
 stays in the code, with a notice that the table is not shown.</p>
 </div>

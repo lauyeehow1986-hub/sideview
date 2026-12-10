@@ -22,6 +22,21 @@ return the same rows.
 
 [`sideview`](https://lauyeehow1986-hub.github.io/sideview/reference/sideview.md)`(``dm``, ``ae``)`` ``# connect USUBJID to USUBJID, then use the buttons on the join check`
 
+![Join check of ae and dm in the Discrepancy tab: 8 of 9 ae rows
+matched, with buttons to open the 1 unmatched ae row and the 5 unmatched
+dm rows as cards](derived/unmatched.png)
+
+Join check of ae and dm in the Discrepancy tab: 8 of 9 ae rows matched,
+with buttons to open the 1 unmatched ae row and the 5 unmatched dm rows
+as cards
+
+![The canvas after opening the unmatched ae row: a new card,
+ae_unmatched_dm, holds the one adverse event whose subject is not in
+dm](derived/derived.png)
+
+The canvas after opening the unmatched ae row: a new card,
+ae_unmatched_dm, holds the one adverse event whose subject is not in dm
+
 ## Stacking tables
 
 [`sv_stack_check()`](https://lauyeehow1986-hub.github.io/sideview/reference/sv_stack_check.md)
@@ -37,6 +52,13 @@ each row’s table, and turns a value that cannot be cast into `NA`.
 
 In the gadget, the drawer has a **Stack** tab: pick tables, Check,
 change a fix, and **Open** adds the stacked table as a card.
+
+![Stack tab with wave1 and wave2 ticked: ID has the same type in both,
+AGE is only in wave1 and becomes NA in wave2, each with a type
+select](derived/stack.png)
+
+Stack tab with wave1 and wave2 ticked: ID has the same type in both, AGE
+is only in wave1 and becomes NA in wave2, each with a type select
 
 ## Comparing data cuts
 
@@ -60,6 +82,13 @@ rows carry the old and new value side by side). Each card is one
 stays lazy.
 
 [`sideview`](https://lauyeehow1986-hub.github.io/sideview/reference/sideview.md)`(``ae_old``, ``ae_new``)`` ``# open the drawer, choose the Compare tab`
+
+![Compare tab for ae_old and ae_new keyed on USUBJID: 1 row added, 1
+removed, 1 changed (AESEV), with buttons to open each set as a
+card](derived/compare.png)
+
+Compare tab for ae_old and ae_new keyed on USUBJID: 1 row added, 1
+removed, 1 changed (AESEV), with buttons to open each set as a card
 
 The widget has no R, so it has no Compare tab; a saved compare step
 stays in the code, with a notice that the table is not shown.

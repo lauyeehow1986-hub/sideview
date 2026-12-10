@@ -64,6 +64,15 @@ there too). Press `Ctrl+Enter` or **Apply**. The code gains the
 for rows that match on the key but not the date. Tick **Strict** to add
 dplyr’s `relationship` and `unmatched` checks.
 
+![Pipeline tab after a date-window join of visits and labs: the step
+reads 1:m, 78% of visits matched, and the code joins with
+join_by(USUBJID, between(LBDT, VISITDT - 7, VISITDT +
+7))](tour/datewindow.png)
+
+Pipeline tab after a date-window join of visits and labs: the step reads
+1:m, 78% of visits matched, and the code joins with join_by(USUBJID,
+between(LBDT, VISITDT - 7, VISITDT + 7))
+
 ## Sort and filter from the header
 
 ![Filter popover on the age column set to greater than

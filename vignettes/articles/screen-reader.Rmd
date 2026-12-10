@@ -32,6 +32,8 @@ options(sideview.view = "list")
 You can also press the **List view** button in the toolbar at any time. Switching is announced ("List view" or
 "Canvas view") and focus moves to the first heading of the list.
 
+![The list view: a Summary heading with skip links and a one-line count, then each table as a heading (dm, DM domain, 12 rows by 7 columns) and each column as a line with Sort, Filter and Inspect buttons](screen-reader/listview.png)
+
 The single-key shortcuts of the canvas (F, T, D and so on) can get in the way of a screen reader. They default to off in
 the list view. Turn them off everywhere with the "Keyboard shortcuts" switch in the `?` list, or at the start with:
 

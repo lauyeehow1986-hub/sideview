@@ -30,6 +30,10 @@ sv_unmatched(ae, dm, by = "USUBJID")
 sideview(dm, ae)   # connect USUBJID to USUBJID, then use the buttons on the join check
 ```
 
+![Join check of ae and dm in the Discrepancy tab: 8 of 9 ae rows matched, with buttons to open the 1 unmatched ae row and the 5 unmatched dm rows as cards](derived/unmatched.png)
+
+![The canvas after opening the unmatched ae row: a new card, ae_unmatched_dm, holds the one adverse event whose subject is not in dm](derived/derived.png)
+
 ## Stacking tables
 
 `sv_stack_check()` lines up the columns of 2 to 8 tables and reports, per column, its type in each table and what a
@@ -46,6 +50,8 @@ sv_stack(wave1 = wave1, wave2 = wave2, check = chk)
 
 In the gadget, the drawer has a **Stack** tab: pick tables, Check, change a fix, and **Open** adds the stacked
 table as a card.
+
+![Stack tab with wave1 and wave2 ticked: ID has the same type in both, AGE is only in wave1 and becomes NA in wave2, each with a type select](derived/stack.png)
 
 ## Comparing data cuts
 
@@ -77,6 +83,8 @@ code is plain `dplyr`, and a duckdb or Arrow input stays lazy.
 ```{r compare-gadget, eval = FALSE}
 sideview(ae_old, ae_new)   # open the drawer, choose the Compare tab
 ```
+
+![Compare tab for ae_old and ae_new keyed on USUBJID: 1 row added, 1 removed, 1 changed (AESEV), with buttons to open each set as a card](derived/compare.png)
 
 The widget has no R, so it has no Compare tab; a saved compare step stays in the code, with a notice that the table
 is not shown.
