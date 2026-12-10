@@ -272,6 +272,37 @@ sv_choose_report_path <- function() {
   path
 }
 
+# The render itself. It uses nothing from the package, so a background R process can run it.
+# The .qmd is copied to a folder of its own first: inside a Quarto project (a _quarto.yml above it)
+# Quarto would send the HTML to the project's output-dir and add folders there. The HTML is copied
+# back next to the .qmd. Returns list(html, note); never an error.
+sv_report_render_job <- function(q, qmd) {
+  work <- tempfile("svrep")
+  dir.create(work)
+  on.exit(unlink(work, recursive = TRUE), add = TRUE)
+  src <- file.path(work, "report.qmd")
+  file.copy(qmd, src)
+  old <- setwd(work)
+  on.exit(setwd(old), add = TRUE, after = FALSE)
+  out <- suppressWarnings(tryCatch(
+    system2(q, c("render", "report.qmd", "--to", "html"), stdout = TRUE, stderr = TRUE),
+    error = function(e) structure(conditionMessage(e), status = 1L)))
+  status <- attr(out, "status")
+  if (!is.null(status) && !identical(as.integer(status), 0L)) {
+    first <- utils::head(trimws(out[nzchar(trimws(out))]), 1L)
+    return(list(html = NULL, note = paste0("Quarto could not make the HTML copy: ",
+                                           if (length(first)) first else "it stopped with an error.")))
+  }
+  made <- file.path(work, "report.html")
+  if (!file.exists(made)) return(list(html = NULL, note = "Quarto ran but wrote no HTML copy."))
+  html <- sub("\\.qmd$", ".html", qmd, ignore.case = TRUE)
+  if (identical(html, qmd)) html <- paste0(qmd, ".html")
+  if (!isTRUE(file.copy(made, html, overwrite = TRUE))) {
+    return(list(html = NULL, note = "Quarto made the HTML copy but it could not be saved next to the .qmd."))
+  }
+  list(html = html, note = NULL)
+}
+
 # Renders `qmd` to HTML next to it. Never an error: the .qmd stays, and `note` says why no HTML.
 sv_report_render <- function(qmd) {
   q <- sv_quarto_path()
@@ -279,21 +310,30 @@ sv_report_render <- function(qmd) {
     return(list(html = NULL, note = paste("Quarto was not found, so only the .qmd was written.",
                                           "Install Quarto or render the .qmd in RStudio.")))
   }
-  old <- setwd(dirname(qmd))
-  on.exit(setwd(old), add = TRUE)
-  out <- suppressWarnings(tryCatch(
-    system2(q, c("render", shQuote(basename(qmd)), "--to", "html"), stdout = TRUE, stderr = TRUE),
-    error = function(e) structure(conditionMessage(e), status = 1L)))
-  html <- sub("\\.qmd$", ".html", qmd)
-  if (!isTRUE(attr(out, "status") %in% c(NULL, 0L)) && !is.null(attr(out, "status"))) {
-    first <- utils::head(trimws(out[nzchar(trimws(out))]), 1L)
-    return(list(html = NULL, note = paste0("Quarto could not make the HTML copy: ",
-                                           if (length(first)) first else "it stopped with an error.")))
+  sv_report_render_job(q, qmd)
+}
+
+# The same render, but the R session stays free: in a background process when callr is there
+# (the gadget keeps answering while Quarto runs), else on the next turn of the event loop.
+# `done(res)` gets list(html, note).
+sv_report_render_async <- function(qmd, done) {
+  q <- sv_quarto_path()
+  if (nzchar(q) && requireNamespace("callr", quietly = TRUE)) {
+    p <- tryCatch(callr::r_bg(sv_report_render_job, list(q = q, qmd = qmd), supervise = TRUE),
+                  error = function(e) NULL)
+    if (!is.null(p)) {
+      poll <- function() {
+        if (p$is_alive()) return(later::later(poll, 0.3))
+        done(tryCatch(p$get_result(),
+                      error = function(e) list(html = NULL, note = paste("Quarto could not make the HTML copy:",
+                                                                         conditionMessage(e)))))
+      }
+      later::later(poll, 0.3)
+      return(invisible(NULL))
+    }
   }
-  if (!file.exists(html)) {
-    return(list(html = NULL, note = "Quarto ran but wrote no HTML copy."))
-  }
-  list(html = html, note = NULL)
+  later::later(function() done(sv_report_render(qmd)), 0)
+  invisible(NULL)
 }
 
 #' Write a Quarto report of how tables were joined

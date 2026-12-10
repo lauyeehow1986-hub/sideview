@@ -100,7 +100,11 @@ Other pending tasks:
   code are written as typed and can contain values."; a table profiled from a preview (`rows_profiled` < `rows`: a lazy
   widget card or a `max_rows` cut) says "Missing and distinct counts come from the first N rows." The model has a new
   `rows_profiled` field per table; the widget fills it from `codebookRow()`.
-- **Still deferred:** render inside a Quarto project may land elsewhere; a render blocks the gadget.
+- **Later the same day (branch f/report-render):** both deferred items fixed. `sv_report_render_job()` copies the qmd to a temp
+  folder, renders there, copies the HTML back (a `_quarto.yml` above the qmd no longer sends it to `output-dir`; tested with a
+  real Quarto). `sv_report_render_async()` runs the job in `callr::r_bg` (else on the next event-loop turn) and the gadget
+  handler writes the qmd, toasts "Making the HTML copy" (id `report-render`, updated in place by the result), then sends
+  `sideview_report_saved` when done. Ruling: callr stays in Suggests, so without it the render still blocks, after the toast.
 - **Cleanup:** deleted the merged local branches f/quarto-report, fix/backlog-minors and fix/pkgdown-admiral-link. Left
   docs/memory-d1-done (needs the user's yes) and docs/readme-cran (checked out in r_split).
 

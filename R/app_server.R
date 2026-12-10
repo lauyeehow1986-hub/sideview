@@ -706,7 +706,7 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
         run <- function() {
           withCallingHandlers(
             sv_report(inputs(), steps = steps, code = code, joins = req$joins %||% list(), file = path,
-                      render = !isTRUE(module) && isTRUE(req$render),
+                      render = FALSE,
                       report_rows = report_rows, report_hide = report_hide,
                       cdisc = sv_cdisc_domains(tables, cdisc)),
             warning = function(w) {
@@ -726,13 +726,21 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
           Encoding(qmd) <- "UTF-8"
           unlink(path)
           c(list(qmd = qmd, filename = "report.qmd"), base)
+        } else if (isTRUE(req$render)) {
+          # Quarto can take a minute: say so now, send the result when it ends
+          qmd_path <- normalizePath(path, winslash = "/", mustWork = FALSE)
+          send_toast("Report saved. Making the HTML copy, this can take a minute.", "info", id = "report-render")
+          sv_report_render_async(qmd_path, function(r) {
+            dispatch_message("sideview_report_saved", c(Filter(Negate(is.null), list(
+              path = qmd_path, html = r$html, note = r$note)), base))
+          })
+          NULL
         } else {
-          c(Filter(Negate(is.null), list(path = normalizePath(path, winslash = "/", mustWork = FALSE),
-                                        html = res$html, note = res$note)), base)
+          c(list(path = normalizePath(path, winslash = "/", mustWork = FALSE)), base)
         }
       }
     }, error = function(e) list(error = conditionMessage(e)))
-    dispatch_message("sideview_report_saved", result)
+    if (!is.null(result)) dispatch_message("sideview_report_saved", result)
   }, ignoreInit = FALSE)
 
   # Workspace Save/Open go through R's file dialog in the gadget only; a module's

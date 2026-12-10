@@ -12,6 +12,10 @@ browser. The report never runs your code.
 
 The report says that steps and code are written as typed, so values you typed in a filter or in code are in it. A table profiled from a preview says its missing and distinct counts come from the first rows. `sv_report()` takes a single lazy table, and treats `code = NA` as no code.
 
+The HTML copy is made in a folder of its own and copied next to the `.qmd`, so a report saved inside a Quarto project
+no longer ends up in the project's `output-dir`. In the gadget the render runs in a background R process (when callr
+is installed): the canvas says "Making the HTML copy" at once and stays usable, and the result arrives when Quarto ends.
+
 # sideview 0.16.0
 
 The AI bar and the Copilot no longer send table values to the model. Earlier versions, including 0.12.0 on CRAN,

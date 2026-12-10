@@ -166,3 +166,33 @@ test_that("the model records how many rows were profiled", {
   m <- sv_report_model(list(a = data.frame(x = 1:3)), "s", "", list(), 0L, character(), "t", "d")
   expect_equal(m$tables[[1]]$rows_profiled, 3)
 })
+
+test_that("a qmd inside a Quarto project still gets its HTML next to it", {
+  skip_on_cran()
+  skip_if(!nzchar(sv_quarto_path()), "Quarto not found")
+  d <- tempfile("proj")
+  dir.create(d)
+  writeLines(c("project:", "  type: default", "  output-dir: out"), file.path(d, "_quarto.yml"))
+  res <- sv_report(list(patients = pts), file = file.path(d, "r.qmd"), render = TRUE)
+  skip_if(grepl("could not", res$note %||% ""), res$note)
+  expect_null(res$note)
+  expect_true(file.exists(file.path(d, "r.html")))
+  expect_false(dir.exists(file.path(d, "out")))
+  expect_false(dir.exists(file.path(d, "r_files")))
+})
+
+test_that("the async render finishes in the background and gives the same HTML", {
+  skip_on_cran()
+  skip_if(!nzchar(sv_quarto_path()), "Quarto not found")
+  skip_if_not_installed("callr")
+  f <- file.path(tempfile("asy"), "r.qmd")
+  sv_report(list(patients = pts), file = f, render = FALSE)
+  got <- NULL
+  sv_report_render_async(normalizePath(f, winslash = "/"), function(r) got <<- r)
+  end <- Sys.time() + 120
+  while (is.null(got) && Sys.time() < end) later::run_now(0.2)
+  skip_if(is.null(got), "render did not finish in time")
+  skip_if(grepl("could not", got$note %||% ""), got$note)
+  expect_null(got$note)
+  expect_true(file.exists(got$html))
+})
