@@ -1,7 +1,8 @@
-# Runs every test in test-lazy.R and fails the job when part of it did not run.
+# Runs every test in test-lazy.R and in the other slow files (they call skip_on_cran()) and fails
+# the job when part of it did not run.
 # testthat reports a skip as green, so a skip for CRAN mode (NOT_CRAN not true) or for
 # a missing package fails the job here.
-res <- testthat::test_local(filter = "^lazy$", reporter = "silent", stop_on_failure = FALSE)
+res <- testthat::test_local(filter = "^(lazy|spec|app|spec-code|module|diagnostics|dm|stack)$", reporter = "silent", stop_on_failure = FALSE)
 df <- as.data.frame(res)
 skips <- unlist(lapply(res, function(t) {
   vapply(t$results, function(e) if (inherits(e, "expectation_skip")) conditionMessage(e) else NA_character_, "")
