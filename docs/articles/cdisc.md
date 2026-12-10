@@ -135,10 +135,10 @@ brought in. The code gets a `select()` on the right table:
 
 In the pharmaverse style (`code_style = "pharmaverse"`), an eligible
 left join is written with
-[`admiral::derive_vars_merged()`](https:/pharmaverse.github.io/admiral/cran-release/reference/derive_vars_merged.html)
+[`admiral::derive_vars_merged()`](https://pharmaverse.github.io/admiral/cran-release/reference/derive_vars_merged.html)
 instead, and the ticked columns become `new_vars`:
 
-`adae`` ``%>%`` `` ``admiral``::`[`derive_vars_merged`](https:/pharmaverse.github.io/admiral/cran-release/reference/derive_vars_merged.html)`(`` `` dataset_add ``=`` ``adsl``,`` `` by_vars ``=`` ``admiral``::`[`exprs`](https://rlang.r-lib.org/reference/defusing-advanced.html)`(``STUDYID``, ``USUBJID``)``,`` `` new_vars ``=`` ``admiral``::`[`exprs`](https://rlang.r-lib.org/reference/defusing-advanced.html)`(``TRT01A``, ``TRTSDT``)`` `` ``)`
+`adae`` ``%>%`` `` ``admiral``::`[`derive_vars_merged`](https://pharmaverse.github.io/admiral/cran-release/reference/derive_vars_merged.html)`(`` `` dataset_add ``=`` ``adsl``,`` `` by_vars ``=`` ``admiral``::`[`exprs`](https://rlang.r-lib.org/reference/defusing-advanced.html)`(``STUDYID``, ``USUBJID``)``,`` `` new_vars ``=`` ``admiral``::`[`exprs`](https://rlang.r-lib.org/reference/defusing-advanced.html)`(``TRT01A``, ``TRTSDT``)`` `` ``)`
 
 As for `combine_supp()`, sideview writes it only when its result equals
 the `dplyr` code’s. The join stays `dplyr`, with the reason on the step

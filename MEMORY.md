@@ -95,6 +95,12 @@ Other pending tasks:
 - **Left for the user in RStudio:** the save dialog, a real render from the gadget, and opening the HTML on a machine
   without sideview.
 
+### 2026-12-09 - admiral link on the site (0.16.0, not released)
+- **Found:** pkgdown wrote the admiral reference links as `https:/pharmaverse...` (one slash), a path on our own
+  site. Not from this repo's text; it comes from how pkgdown links `admiral::`.
+- **Change:** the pkgdown workflow has a step that adds the slash in docs/ before deploy; the committed docs/ were
+  fixed the same way. After a local build, run the same replacement before committing.
+
 ### 2026-12-09 - very wide tables (0.16.0, not released)
 - **Found:** the gadget's server-rendered cards made one htmltools tag per cell; `renderTags()` took 3 s at 50
   columns, 23 s at 200 and 90 s at 400 (500 rows). The widget and module send JSON and were not measured.
