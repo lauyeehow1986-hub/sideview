@@ -67,6 +67,11 @@ Or install the development version from GitHub:
   Auto Map suggests CDISC join keys, and a **Merge into AE** button
   folds a `SUPPAE` (or `SUPPQUAL`) table into its parent with a merge
   check. It is for awareness, not conformance checking.
+- **Quarto Report**: **Export report** (or
+  [`sv_report()`](https://lauyeehow1986-hub.github.io/sideview/reference/sv_report.md))
+  writes a `.qmd` that explains each step in plain words, shows the code
+  and describes each table, and renders it to HTML when Quarto is found.
+  No table values are included unless you set `report_rows`.
 - **Pharmaverse Code**: `code_style = "pharmaverse"` (or the Code select
   in the pipeline bar) writes a SUPP– merge with
   [`metatools::combine_supp()`](https://pharmaverse.github.io/metatools/reference/combine_supp.html)

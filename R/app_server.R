@@ -25,7 +25,8 @@
 #' @noRd
 sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_fn, console_fn,
                                  gadget = FALSE, lifecycle = NULL, run_env = globalenv(),
-                                 module = FALSE, cdisc = "auto", state = NULL, ai_values = FALSE) {
+                                 module = FALSE, cdisc = "auto", state = NULL, ai_values = FALSE,
+                                 report_rows = 0L, report_hide = character()) {
   # Which values the model may see: set by the R caller only, never read from an input.
   ai_warned <- new.env(parent = emptyenv()) # unmatched entries already warned about
   ai_warned$entries <- character()
@@ -664,6 +665,76 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
     dispatch_message("sideview_codebook_saved", result)
   }, ignoreInit = FALSE)
 
+  # Export report: the steps, code and joins come from the browser as text, the tables only from
+  # the card store. It writes a file and runs nothing. A module's browser saves the text itself.
+  shiny::observeEvent(input$report_export, {
+    req <- input$report_export
+    tables <- Filter(function(c) is.data.frame(c$data), card_store$all())
+    result <- tryCatch({
+      if (!length(tables)) stop("No tables to describe.", call. = FALSE)
+      steps <- as.character(unlist(req$steps))
+      code <- if (is.character(req$code) && length(req$code) == 1L) req$code else ""
+      if (length(steps) > 500L) {
+        stop(sprintf("The report was refused: %d steps is more than 500.", length(steps)), call. = FALSE)
+      }
+      if (nchar(code, type = "bytes") > 1e6) stop("The report was refused: the code is longer than 1 MB.", call. = FALSE)
+      if (length(req$joins) > 50L) {
+        stop(sprintf("The report was refused: %d joins is more than 50.", length(req$joins)), call. = FALSE)
+      }
+      if (any(vapply(req$joins, function(j) length(j$by) > 20L, NA))) {
+        stop("The report was refused: a join has more than 20 keys.", call. = FALSE)
+      }
+      path <- if (isTRUE(module)) tempfile(fileext = ".qmd") else sv_choose_report_path()
+      if (is.null(path)) {
+        list(cancelled = TRUE)
+      } else {
+        inputs <- function() {
+          out <- lapply(tables, function(card) {
+            if (card_full(card)) {
+              sv_lazy_tbl(card$source, con_env, card$id)
+            } else if (isTRUE(card$is_lazy) && length(card$dims) && !is.na(card$dims[1])) {
+              sv_preview_table(card$data, card$dims[1])
+            } else {
+              card$data
+            }
+          })
+          out <- stats::setNames(unname(out), vapply(tables, function(card) card$name, ""))
+          # derived cards inherit the hidden columns of the cards they come from
+          attr(out, "derived") <- vapply(tables, function(card) card$name, "")[vapply(tables, function(card) !is.null(card$derived), NA)]
+          out
+        }
+        run <- function() {
+          withCallingHandlers(
+            sv_report(inputs(), steps = steps, code = code, joins = req$joins %||% list(), file = path,
+                      render = !isTRUE(module) && isTRUE(req$render),
+                      report_rows = report_rows, report_hide = report_hide,
+                      cdisc = sv_cdisc_domains(tables, cdisc)),
+            warning = function(w) {
+              # a module's browser is untrusted and the arguments are the developer's: tell the R console
+              if (isTRUE(module)) warning(conditionMessage(w), call. = FALSE) else send_toast(conditionMessage(w), "warning")
+              invokeRestart("muffleWarning")
+            })
+        }
+        res <- lazy_or_preview(unname(tables), run, run)
+        if (report_rows > 0L) {
+          send_toast(sprintf("The report file contains data rows: the first %d of each table.", report_rows),
+                     "warning")
+        }
+        base <- list(rows_shown = as.integer(report_rows), n_tables = length(tables))
+        if (isTRUE(module)) {
+          qmd <- readChar(path, file.size(path), useBytes = TRUE)
+          Encoding(qmd) <- "UTF-8"
+          unlink(path)
+          c(list(qmd = qmd, filename = "report.qmd"), base)
+        } else {
+          c(Filter(Negate(is.null), list(path = normalizePath(path, winslash = "/", mustWork = FALSE),
+                                        html = res$html, note = res$note)), base)
+        }
+      }
+    }, error = function(e) list(error = conditionMessage(e)))
+    dispatch_message("sideview_report_saved", result)
+  }, ignoreInit = FALSE)
+
   # Workspace Save/Open go through R's file dialog in the gadget only; a module's
   # browser saves and opens files itself.
   if (!isTRUE(module)) {
@@ -1205,6 +1276,10 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
 #'   to build, on whole tables, the derived cards that read lazy inputs; `sideview()` embeds the state itself.
 #'
 #' @param ai_values As for [sideview()].
+#' @param report_rows How many rows of each table the report may show, 0 (the default) to 20. Zero writes
+#'   names, types and counts only. Set in R only: the browser cannot change it.
+#' @param report_hide `"<card name>.<column>"` names shown as `[hidden]` in the report's sample rows.
+#'   Set in R only.
 #'
 #' @return A Shiny server function `function(input, output, session)`.
 #' @export
@@ -1217,9 +1292,11 @@ sideview_server <- function(cards = list(),
                             run_env = parent.frame(),
                             cdisc = "auto",
                             state = NULL,
-                            ai_values = FALSE) {
+                            ai_values = FALSE,
+                            report_rows = 0, report_hide = character()) {
   force(run_env) # parent.frame() is lazy: resolve it while the caller is on the stack
   ai_values <- sv_ai_values_arg(ai_values)
+  rep_args <- sv_report_args(report_rows, report_hide)
   cdisc <- sv_cdisc_check_arg(cdisc)
   dots <- list(...)
   # If invoked directly as sideview_server(input, output, session, ...)
@@ -1230,14 +1307,16 @@ sideview_server <- function(cards = list(),
     extra_cards <- if (length(dots) >= 3) dots[[3]] else list()
     return(sideview_server_impl(input, output, session, extra_cards, llm_fn, insert_fn, console_fn,
                                 gadget = gadget, run_env = run_env, cdisc = cdisc,
-                                ai_values = ai_values))
+                                ai_values = ai_values, report_rows = rep_args$rows,
+                                report_hide = rep_args$hide))
   }
 
   lifecycle <- sv_new_lifecycle()
   function(input, output, session) {
     sideview_server_impl(input, output, session, cards, llm_fn, insert_fn, console_fn,
                          gadget = gadget, lifecycle = lifecycle, run_env = run_env, cdisc = cdisc,
-                         state = state, ai_values = ai_values)
+                         state = state, ai_values = ai_values, report_rows = rep_args$rows,
+                         report_hide = rep_args$hide)
   }
 }
 

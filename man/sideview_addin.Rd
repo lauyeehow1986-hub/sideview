@@ -8,7 +8,9 @@ sideview_addin(
   env = .GlobalEnv,
   viewer = sv_default_viewer(),
   run = interactive(),
-  ai_values = FALSE
+  ai_values = FALSE,
+  report_rows = 0,
+  report_hide = character()
 )
 }
 \arguments{
@@ -24,6 +26,12 @@ message) and \code{shiny::paneViewer()} elsewhere.}
 \item{run}{Logical indicating whether to execute the gadget. Default \code{interactive()}.}
 
 \item{ai_values}{As for \code{\link[=sideview]{sideview()}}.}
+
+\item{report_rows}{How many rows of each table the report may show, 0 (the default) to 20. Zero writes
+names, types and counts only. Set in R only: the browser cannot change it.}
+
+\item{report_hide}{\code{"<card name>.<column>"} names shown as \verb{[hidden]} in the report's sample rows.
+Set in R only.}
 }
 \value{
 Result of \code{sideview(...)}, invisibly when the gadget was run.

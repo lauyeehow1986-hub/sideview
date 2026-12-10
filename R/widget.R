@@ -72,6 +72,10 @@ sideview_widget_dependencies <- function() {
 #'   widget has no R session behind it, so every row would travel in the HTML.
 #'   Use `Inf` to embed everything. Lazy (arrow / duckdb) tables already carry
 #'   only a preview and are not affected.
+#' @param report_rows How many rows of each table the report may show, 0 (the default) to 20. Zero writes
+#'   names, types and counts only. Set in R only: the browser cannot change it.
+#' @param report_hide `"<card name>.<column>"` names shown as `[hidden]` in the report's sample rows.
+#'   Set in R only.
 #' @param view Starting view: `"canvas"` (default) or `"list"`, a text-first list
 #'   of the tables. Default `getOption("sideview.view", "canvas")`. A saved
 #'   workspace (`options = list(state = )`) that records a view wins over this
@@ -95,7 +99,9 @@ sideview_widget <- function(...,
                             max_rows = 5000,
                             view = getOption("sideview.view", "canvas"),
                             spec = NULL,
-                            spec_code = FALSE) {
+                            spec_code = FALSE,
+                            report_rows = 0, report_hide = character()) {
+  rep_args <- sv_report_args(report_rows, report_hide)
   view <- sv_check_view(view)
   spec_res <- sv_spec_resolve(spec, substitute(spec))
   max_rows <- sv_check_max_rows(max_rows)
@@ -192,6 +198,8 @@ sideview_widget <- function(...,
     sv_check_access(options$access)
   }
   options$codeStyle <- code_style
+  options$reportRows <- rep_args$rows
+  options$reportHide <- as.list(rep_args$hide)
   # a list of row lists, so one key is still a JSON array
   if (!is.null(dm_rows)) {
     options$suggestions <- sv_dm_wire_rows(dm_rows)

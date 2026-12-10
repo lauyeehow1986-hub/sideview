@@ -16,6 +16,8 @@ sideview(
   view = getOption("sideview.view", "canvas"),
   access = getOption("sideview.access", FALSE),
   ai_values = FALSE,
+  report_rows = 0,
+  report_hide = character(),
   env = parent.frame(),
   run = interactive()
 )
@@ -78,6 +80,12 @@ levels), and no values from the tables. \code{TRUE} also sends ranges, factor le
 and examples of every column. A character vector of \code{"<card name>.<column>"}
 names, such as \code{c("dm.SEX", "ae.AESEV")}, sends them for those columns only.
 What you type, the chat so far and the pipeline code are always sent.}
+
+\item{report_rows}{How many rows of each table the report may show, 0 (the default) to 20. Zero writes
+names, types and counts only. Set in R only: the browser cannot change it.}
+
+\item{report_hide}{\code{"<card name>.<column>"} names shown as \verb{[hidden]} in the report's sample rows.
+Set in R only.}
 
 \item{env}{Environment where \strong{Run in R} evaluates the generated code and
 stores its result (as \code{sv_result} unless you name it). Defaults to the

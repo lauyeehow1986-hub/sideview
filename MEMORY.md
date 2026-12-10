@@ -66,6 +66,35 @@ Other pending tasks:
 - **Checked and merged:** the user's RStudio checks passed and PR #48 is merged (2026-12-08). Submit to CRAN in
   January.
 
+### 2026-12-09 - 0.17.0: Quarto report export (branch f/quarto-report, not pushed)
+- **Change:** `R/report.R` (model, `.qmd` writer, Quarto lookup, `sv_report()`), the `report_export` input and
+  `sideview_report_saved` message (gadget writes and renders; module returns text; widget builds it in the page), an
+  Export report button, `SideviewPipeline.reportQmd` (byte-equal twin of `sv_report_qmd`), `report_rows` (0-20) and
+  `report_hide` (R-only). Design and plan: `plans/2026-12-09-quarto-report-design.md`, `...-implementation.md`.
+- **Rulings:** the code is shown once (the composed chain), not per step. The model also carries `domain` and
+  `all_missing`. Counts are written in full (`sv_report_num`), not as 1e+05.
+- **Verification:** report, report-model, report-server and computer-use-gui tests; twin parity on four models;
+  real-browser widget test (default has no values; rows and hide work); a real render with RStudio's bundled Quarto.
+- **Final review (Opus, whole branch), one fix pass, each RED then GREEN:** `[` and `]` are now entities in both writers (a
+  name like `![x](secret.txt)` embedded a local file on render); two tables with one name keep their own columns and warn
+  even with no rows; a module refuses more than 50 joins or 20 keys per join; a module raises report warnings on the R
+  console; a column hidden on one card is hidden in derived cards (matched by column name); the widget report shows a
+  `max_rows`-cut table's true row count. Suite: 54 files, 36814 passed, 0 failed (run file by file, as the one-process
+  run halts silently in this setup).
+- **Found in RStudio (2026-12-10):** the render failed with "r.dll version do not match". The code was written as a `{r}` chunk with
+  `eval: false`, which makes Quarto start knitr and so R, here a mismatched R 4.5.1/4.5.2 pair. Now a plain ```r block (both
+  writers, test first); a render with R off the PATH writes the HTML. Also removes the `#|` minor below.
+- **Ruling:** `sideview_widget()` does not check `report_hide` names against its cards. Cost if wrong: a typo hides nothing
+  and says nothing. Derived-card hiding is by column name on any derived card (over-hides, never under-hides).
+- **Deferred minors:** zero-column table with rows writes an empty table in R; `sv_report(code = NA)` errors; code
+  a bare lazy table is read as a list; the first page says "no table
+  values" though steps and code can carry typed values; render inside a Quarto project may land elsewhere and blocks the
+  gadget; widget lazy/preview counts do not say they come from the preview.
+- **RStudio checks done by the user (2026-12-10):** the save dialog, a real render from the gadget and opening the HTML all work after
+  the plain ```r block fix (the first try failed with the R.dll mismatch, see above). The lines below are now done.
+- **Left for the user in RStudio:** the save dialog, a real render from the gadget, and opening the HTML on a machine
+  without sideview.
+
 ### 2026-12-09 - admiral link on the site (0.16.0, not released)
 - **Found:** pkgdown wrote the admiral reference links as `https:/pharmaverse...` (one slash), a path on our own
   site. Not from this repo's text; it comes from how pkgdown links `admiral::`.

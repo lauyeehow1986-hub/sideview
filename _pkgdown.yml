@@ -76,6 +76,7 @@ reference:
     contents:
       - sv_column_profile
       - sv_codebook
+      - sv_report
       - sv_describe
 
   - title: "Spec Check (metacore)"

@@ -1,3 +1,15 @@
+# sideview 0.17.0
+
+New **Export report** button, and `sv_report()` in R. It writes a Quarto file (`.qmd`) that says in plain words what
+each step of the pipeline does, shows the code once, and lists each table's rows, columns, types, missing values and
+distinct values. When Quarto is found (the `sideview.quarto` option, your path, or RStudio's own copy) the gadget also
+renders an HTML file next to it; if not, you still get the `.qmd` and a note. A saved widget or a module canvas
+downloads the `.qmd` only.
+
+The report holds no table values unless you ask. `report_rows = 5` (up to 20) adds the first rows of each table, and
+`report_hide = c("dm.USUBJID")` shows `[hidden]` for named columns. Both are R arguments and are never read from the
+browser. The report never runs your code.
+
 # sideview 0.16.0
 
 The AI bar and the Copilot no longer send table values to the model. Earlier versions, including 0.12.0 on CRAN,

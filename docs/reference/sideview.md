@@ -20,6 +20,8 @@ sideview(
   view = getOption("sideview.view", "canvas"),
   access = getOption("sideview.access", FALSE),
   ai_values = FALSE,
+  report_rows = 0,
+  report_hide = character(),
   env = parent.frame(),
   run = interactive()
 )
@@ -125,6 +127,17 @@ sideview(
   vector of `"<card name>.<column>"` names, such as
   `c("dm.SEX", "ae.AESEV")`, sends them for those columns only. What you
   type, the chat so far and the pipeline code are always sent.
+
+- report_rows:
+
+  How many rows of each table the report may show, 0 (the default)
+  to 20. Zero writes names, types and counts only. Set in R only: the
+  browser cannot change it.
+
+- report_hide:
+
+  `"<card name>.<column>"` names shown as `[hidden]` in the report's
+  sample rows. Set in R only.
 
 - env:
 

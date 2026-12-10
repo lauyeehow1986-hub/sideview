@@ -11,7 +11,9 @@ sideview_addin(
   env = .GlobalEnv,
   viewer = sv_default_viewer(),
   run = interactive(),
-  ai_values = FALSE
+  ai_values = FALSE,
+  report_rows = 0,
+  report_hide = character()
 )
 ```
 
@@ -43,6 +45,17 @@ sideview_addin(
 
   As for
   [`sideview()`](https://lauyeehow1986-hub.github.io/sideview/reference/sideview.md).
+
+- report_rows:
+
+  How many rows of each table the report may show, 0 (the default)
+  to 20. Zero writes names, types and counts only. Set in R only: the
+  browser cannot change it.
+
+- report_hide:
+
+  `"<card name>.<column>"` names shown as `[hidden]` in the report's
+  sample rows. Set in R only.
 
 ## Value
 

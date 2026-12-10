@@ -1275,6 +1275,14 @@ function runAllScenarios() {
   s11_r.module_codebook_asks_r = s11_ws('m-codebook_export').length === 1;
   shinyHandlers.sideview_codebook_saved({ ns: 'm-', csv: 'a,b\n1,2', filename: 'codebook.csv' });
   s11_r.codebook_csv_downloads = s11_e.engine.lastCodebookCsv === 'a,b\n1,2';
+  // the report: a module asks R with the composed text only, and saves what R sends back
+  const s11_rp0 = s11_ws('m-report_export').length;
+  s11_e.engine.exportReport();
+  const s11_rp = s11_ws('m-report_export');
+  s11_r.module_report_asks_r = s11_rp.length === s11_rp0 + 1 && Array.isArray(s11_rp[s11_rp.length - 1].value.steps) &&
+    typeof s11_rp[s11_rp.length - 1].value.code === 'string' && Array.isArray(s11_rp[s11_rp.length - 1].value.joins);
+  shinyHandlers.sideview_report_saved({ ns: 'm-', qmd: '---\ntitle: "t"\n---\n', filename: 'report.qmd' });
+  s11_r.report_qmd_downloads = s11_e.engine.lastReportQmd === '---\ntitle: "t"\n---\n';
 
   // a pruned (disconnected) engine is destroyed, not just forgotten
   const s11_p = s11_make('p-', [s11_labsCard(['id'])]);

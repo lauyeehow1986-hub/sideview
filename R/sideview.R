@@ -83,6 +83,10 @@ sv_find_tables <- function(env = parent.frame()) {
 #'   and examples of every column. A character vector of `"<card name>.<column>"`
 #'   names, such as `c("dm.SEX", "ae.AESEV")`, sends them for those columns only.
 #'   What you type, the chat so far and the pipeline code are always sent.
+#' @param report_rows How many rows of each table the report may show, 0 (the default) to 20. Zero writes
+#'   names, types and counts only. Set in R only: the browser cannot change it.
+#' @param report_hide `"<card name>.<column>"` names shown as `[hidden]` in the report's sample rows.
+#'   Set in R only.
 #' @param env Environment where **Run in R** evaluates the generated code and
 #'   stores its result (as `sv_result` unless you name it). Defaults to the
 #'   environment `sideview()` is called from, which is your workspace when you
@@ -204,10 +208,12 @@ sideview <- function(...,
                      view = getOption("sideview.view", "canvas"),
                      access = getOption("sideview.access", FALSE),
                      ai_values = FALSE,
+                     report_rows = 0, report_hide = character(),
                      env = parent.frame(),
                      run = interactive()) {
   force(env) # parent.frame() is lazy: resolve it before sideview() returns
   ai_values <- sv_ai_values_arg(ai_values)
+  rep_args <- sv_report_args(report_rows, report_hide)
   view <- sv_check_view(view)
   access <- sv_check_access(access)
   state <- sv_as_state(state)
@@ -284,7 +290,8 @@ sideview <- function(...,
                     theme = sv_resolve_theme(theme, rstudio = TRUE), state = state, view = view,
                     access = access, code_style = code_style, spec_payload = spec_payload)
   server <- sideview_server(card_list, gadget = TRUE, run_env = env, cdisc = cdisc, state = state,
-                            ai_values = ai_values)
+                            ai_values = ai_values, report_rows = rep_args$rows,
+                            report_hide = rep_args$hide)
   app <- shiny::shinyApp(ui = ui, server = server)
   
   # Attach cards metadata
@@ -314,14 +321,20 @@ sideview <- function(...,
 #'   message) and `shiny::paneViewer()` elsewhere.
 #' @param run Logical indicating whether to execute the gadget. Default `interactive()`.
 #' @param ai_values As for [sideview()].
+#' @param report_rows How many rows of each table the report may show, 0 (the default) to 20. Zero writes
+#'   names, types and counts only. Set in R only: the browser cannot change it.
+#' @param report_hide `"<card name>.<column>"` names shown as `[hidden]` in the report's sample rows.
+#'   Set in R only.
 #'
 #' @return Result of `sideview(...)`, invisibly when the gadget was run.
 #' @export
 sideview_addin <- function(env = .GlobalEnv,
                            viewer = sv_default_viewer(),
                            run = interactive(),
-                           ai_values = FALSE) {
+                           ai_values = FALSE,
+                           report_rows = 0, report_hide = character()) {
   ai_values <- sv_ai_values_arg(ai_values)
+  rep_args <- sv_report_args(report_rows, report_hide)
   viewer <- sv_resolve_viewer(viewer, "Sideview Canvas")
 
   tables <- sv_find_tables(env)
@@ -336,7 +349,7 @@ sideview_addin <- function(env = .GlobalEnv,
   }
   
   res <- sideview(tables, title = "Sideview Canvas", viewer = viewer, env = env, run = run,
-                  ai_values = ai_values)
+                  ai_values = ai_values, report_rows = rep_args$rows, report_hide = rep_args$hide)
   # RStudio calls the addin at top level: don't print NULL (Cancel) or the code
   # it already inserted. Without `run` the Shiny app object is returned visibly.
   if (isTRUE(run)) invisible(res) else res
