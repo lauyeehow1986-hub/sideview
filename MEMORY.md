@@ -504,6 +504,10 @@ Each sub-project gets its own spec, plan and build, in this order:
    fallback, workspace-version warning and migration slot, r-universe.
 
 ## Backlog (future rounds, not yet scheduled)
+- **Future enhancement: column virtualisation for very wide tables (decided 2026-12-10: not now).** Only the rows are virtual; every column is
+  in the DOM. A redraw while scrolling rows takes 0.15 s at 200 columns, 0.4 s at 500, 2 s at 2000 (see "very wide tables" above), so it
+  matters beyond about 200 columns. It would touch the header anchors the splines attach to, keyboard navigation, screen-reader row and
+  column counts, and the R/JS twins. Write a short design before building.
 - **E3 (`dm`) known, not fixed** (2026-12-01):
   - in the one-row module layout the `lab results` key lines can cover the `ae` lines, so the `ae` key cannot be clicked until
     a card is moved (the list view Add button is not affected by the lines). In the 1400 px gadget screenshots the keys onto `dm`
