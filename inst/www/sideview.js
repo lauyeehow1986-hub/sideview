@@ -8639,15 +8639,16 @@ function sendToShiny(name, value) {
       if (x.error) return;
       var el = self.cardElByName(s.name);
       var total = el ? tableRows(el) : NaN;
-      var cols = [], allMissing = [], n = 0;
+      var cols = [], allMissing = [], n = 0, profiled = 0;
       s.columns.forEach(function (c, j) {
         var r = P.codebookRow(s.name, c.name, j + 1, x.cols[c.name], x.types[c.name] || c.type,
           { nTotal: isNaN(total) ? null : total });
         n = r.n;
+        profiled = r.rows_profiled;
         cols.push({ name: c.name, type: r['class'], n_missing: r.n_missing, n_distinct: r.n_distinct });
         if (r.n > 0 && r.n_missing >= r.n) allMissing.push(c.name);
       });
-      tables.push({ name: s.name, rows: n, cols: cols.length, columns: cols, all_missing: allMissing,
+      tables.push({ name: s.name, rows: n, rows_profiled: profiled, cols: cols.length, columns: cols, all_missing: allMissing,
         domain: self.cardDomain(s.name) });
       if (nRows > 0) {
         var body = [];

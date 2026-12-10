@@ -10,6 +10,8 @@ The report holds no table values unless you ask. `report_rows = 5` (up to 20) ad
 `report_hide = c("dm.USUBJID")` shows `[hidden]` for named columns. Both are R arguments and are never read from the
 browser. The report never runs your code.
 
+The report says that steps and code are written as typed, so values you typed in a filter or in code are in it. A table profiled from a preview says its missing and distinct counts come from the first rows. `sv_report()` takes a single lazy table, and treats `code = NA` as no code.
+
 # sideview 0.16.0
 
 The AI bar and the Copilot no longer send table values to the model. Earlier versions, including 0.12.0 on CRAN,
