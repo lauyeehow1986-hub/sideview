@@ -16,8 +16,7 @@ Both notes appear on the local Windows check only:
 ## Test environments
 
 * local Windows 11, R 4.5.2: `R CMD check --as-cran`
-* win-builder: R 4.6.2 and R-devel (TODO: fill in the status and R-devel date
-  from the emails)
+* win-builder, both `Status: OK`: R 4.6.2 and R-devel (2026-12-09 r91045)
 * GitHub Actions, `R CMD check --no-manual --as-cran`, all `Status: OK`:
     * Ubuntu: R-devel, R 4.6.2, R 4.5 (oldrel-1)
     * macOS: R 4.6.2

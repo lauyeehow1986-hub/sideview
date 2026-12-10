@@ -105,7 +105,7 @@ Other pending tasks:
   (NEWS 0.17.0 text, the render fix); dev notes scrubbed.
 - **Release prep (2026-12-10, branch docs/cran-0170):** `cran-comments.md` drafted for 0.17.0 (TODO marks for the win-builder
   results and the macOS rerun). win-builder release and devel submitted (release twice by mistake). Draft GitHub release "sideview 0.17.0"
-  (tag v0.17.0 on main, made only when published) holds NEWS 0.13.0 to 0.17.0. In January: fill the TODOs, rerun `--as-cran` if main
+  (tag v0.17.0 on main, made only when published) holds NEWS 0.13.0 to 0.17.0. win-builder OK on R 4.6.2 and R-devel 2026-12-09 r91045; macOS CI rerun OK; TODOs filled. In January: rerun `--as-cran` if main
   moved, submit (the user), then publish the draft release after CRAN accepts.
 
 ### 2026-12-10 - report minors (0.17.0, not released; branch f/report-minors)
