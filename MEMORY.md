@@ -93,6 +93,17 @@ Other pending tasks:
 - **Left for the user in RStudio:** the save dialog, a real render from the gadget, and opening the HTML on a machine
   without sideview.
 
+### 2026-12-10 - CRAN prep for 0.17.0 (branch f/cran-check)
+- **`--as-cran` (R 4.5.2, Windows, fresh tarball):** 0 errors, 0 warnings, 2 notes (`'NULL'` folder as before; "unable to verify
+  current time", this machine's clock check). The test-step ERROR I had noted does not reproduce: tests pass.
+- **Test time:** the check took 11 min in tests (638 s of file time). Seven files (spec, app, spec-code, module, diagnostics, dm,
+  stack) now `skip_on_cran()`: 287 s. The CI job "lazy tests" became "slow tests" and runs them and test-lazy.R with
+  NOT_CRAN true (13,325 passed locally, 0 skipped). Nothing required the old job name.
+- **AI schema wording:** "1 level" / "1 unique value", and numbers and dates say `[N NA; values not shared]` in the same order as text.
+  I could not find the original text of the two deferred minors, so these are my reading of them.
+- **Housekeeping:** deleted merged local branches f/report-render, f/report-minors and docs/memory-d1-done (safe `-d`). `docs/` rebuilt
+  (NEWS 0.17.0 text, the render fix); dev notes scrubbed. Still to do before January: `cran-comments.md`, win-builder, tag.
+
 ### 2026-12-10 - report minors (0.17.0, not released; branch f/report-minors)
 - **Change (all test first, R and JS twins byte-equal):** a table with rows but no columns writes "No columns." in the sample
   section, not an empty table; `sv_report(code = NA)` (or NULL, a number) is no code; one bare lazy table (`tbl_lazy`,
