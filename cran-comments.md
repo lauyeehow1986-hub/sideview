@@ -20,7 +20,7 @@ Both notes appear on the local Windows check only:
   from the emails)
 * GitHub Actions, `R CMD check --no-manual --as-cran`, all `Status: OK`:
     * Ubuntu: R-devel, R 4.6.2, R 4.5 (oldrel-1)
-    * macOS: R 4.6.2 (TODO: confirm after the rerun)
+    * macOS: R 4.6.2
     * Windows: R 4.6.2
 
 ## Notes for the reviewer
