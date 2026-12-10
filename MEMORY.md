@@ -90,6 +90,8 @@ Other pending tasks:
   a bare lazy table is read as a list; the first page says "no table
   values" though steps and code can carry typed values; render inside a Quarto project may land elsewhere and blocks the
   gadget; widget lazy/preview counts do not say they come from the preview.
+- **RStudio checks done by the user (2026-12-10):** the save dialog, a real render from the gadget and opening the HTML all work after
+  the plain ```r block fix (the first try failed with the R.dll mismatch, see above). The lines below are now done.
 - **Left for the user in RStudio:** the save dialog, a real render from the gadget, and opening the HTML on a machine
   without sideview.
 
