@@ -51,11 +51,11 @@ jobs:
           args: 'c("--no-manual", "--as-cran")'
           build_args: 'c("--no-manual", "--compact-vignettes=gs+qpdf")'
 
-  # The slow lazy (arrow / duckdb) tests call skip_on_cran(), and the check job above
-  # sets NOT_CRAN false, so this job is the one that runs them.
+  # The slow tests (lazy arrow / duckdb, and the seven slowest files) call skip_on_cran(), and the
+  # check job above sets NOT_CRAN false, so this job is the one that runs them.
   lazy:
     runs-on: ${{ matrix.os }}
-    name: lazy tests (${{ matrix.os }})
+    name: slow tests (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -74,7 +74,7 @@ jobs:
         with:
           extra-packages: any::devtools, any::duckdb, any::arrow
 
-      - name: Run all lazy tests
+      - name: Run all slow tests
         run: Rscript .github/scripts/run-lazy-tests.R
 
   # Real-browser accessibility tests: the AX tree, the keyboard and axe-core (WCAG 2.2 A/AA).

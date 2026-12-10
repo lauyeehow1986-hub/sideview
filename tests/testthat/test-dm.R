@@ -1,3 +1,7 @@
+# Slow file: skipped for CRAN (NOT_CRAN not true). The "slow tests" CI job runs it
+# (.github/scripts/run-lazy-tests.R), so it is still tested on every push.
+skip_on_cran()
+
 # Reading a `dm` object (the dm package): one card per table, its keys on the cards (E3).
 
 dm_card_names <- function(cards) vapply(cards, function(cd) cd$name, "")

@@ -573,8 +573,8 @@ test_that("no table value reaches the schema text by default", {
   for (v in secrets) expect_false(grepl(v, ctx, fixed = TRUE), label = v)
   expect_match(ctx, "NAME (character): [2 unique values; 1 NA; values not shared]", fixed = TRUE)
   expect_match(ctx, "ARM (factor): [2 levels; 0 NA; values not shared]", fixed = TRUE)
-  expect_match(ctx, "AGE (numeric): [values not shared; 1 NA]", fixed = TRUE)
-  expect_match(ctx, "BRTHDT (Date): [values not shared; 1 NA]", fixed = TRUE)
+  expect_match(ctx, "AGE (numeric): [1 NA; values not shared]", fixed = TRUE)
+  expect_match(ctx, "BRTHDT (Date): [1 NA; values not shared]", fixed = TRUE)
   expect_match(ctx, "SAFFL (logical): [logical: 1 TRUE, 1 FALSE, 1 NA]", fixed = TRUE)
   expect_match(ctx, "Table: dm (id: c1)", fixed = TRUE)
   expect_match(ctx, "Dimensions: 3 rows x 6 columns", fixed = TRUE)
@@ -692,4 +692,15 @@ test_that("a lazy card says ranges only when an allowed column has one", {
   expect_match(says("dm.AGE"), "(ranges from the first 2 rows)", fixed = TRUE)
   # TRUE keeps the 0.15.0 wording
   expect_match(says(TRUE), "(ranges from the first 2 rows)", fixed = TRUE)
+})
+
+test_that("withheld-value notes use the right singular and one order", {
+  df <- data.frame(one_chr = c("a", "a", NA), one_fct = factor(c("x", "x", NA)),
+                   num = c(1, 2, NA), stringsAsFactors = FALSE)
+  txt <- sv_build_schema_context(list(t = df))
+  expect_match(txt, "[1 unique value; 1 NA; values not shared]", fixed = TRUE)
+  expect_match(txt, "[1 level; 1 NA; values not shared]", fixed = TRUE)
+  expect_false(grepl("1 unique values|1 levels", txt))
+  # numbers follow the same order as the others: the count, then "values not shared"
+  expect_match(txt, "[1 NA; values not shared]", fixed = TRUE)
 })

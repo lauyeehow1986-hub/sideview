@@ -93,6 +93,17 @@ Other pending tasks:
 - **Left for the user in RStudio:** the save dialog, a real render from the gadget, and opening the HTML on a machine
   without sideview.
 
+### 2026-12-10 - CRAN prep for 0.17.0 (branch f/cran-check)
+- **`--as-cran` (R 4.5.2, Windows, fresh tarball):** 0 errors, 0 warnings, 2 notes (`'NULL'` folder as before; "unable to verify
+  current time", this machine's clock check). The test-step ERROR I had noted does not reproduce: tests pass.
+- **Test time:** the check took 11 min in tests (638 s of file time). Seven files (spec, app, spec-code, module, diagnostics, dm,
+  stack) now `skip_on_cran()`: 287 s. The CI job "lazy tests" became "slow tests" and runs them and test-lazy.R with
+  NOT_CRAN true (13,325 passed locally, 0 skipped). Nothing required the old job name.
+- **AI schema wording:** "1 level" / "1 unique value", and numbers and dates say `[N NA; values not shared]` in the same order as text.
+  I could not find the original text of the two deferred minors, so these are my reading of them.
+- **Housekeeping:** deleted merged local branches f/report-render, f/report-minors and docs/memory-d1-done (safe `-d`). `docs/` rebuilt
+  (NEWS 0.17.0 text, the render fix); dev notes scrubbed. Still to do before January: `cran-comments.md`, win-builder, tag.
+
 ### 2026-12-10 - report minors (0.17.0, not released; branch f/report-minors)
 - **Change (all test first, R and JS twins byte-equal):** a table with rows but no columns writes "No columns." in the sample
   section, not an empty table; `sv_report(code = NA)` (or NULL, a number) is no code; one bare lazy table (`tbl_lazy`,
@@ -493,6 +504,10 @@ Each sub-project gets its own spec, plan and build, in this order:
    fallback, workspace-version warning and migration slot, r-universe.
 
 ## Backlog (future rounds, not yet scheduled)
+- **Future enhancement: column virtualisation for very wide tables (decided 2026-12-10: not now).** Only the rows are virtual; every column is
+  in the DOM. A redraw while scrolling rows takes 0.15 s at 200 columns, 0.4 s at 500, 2 s at 2000 (see "very wide tables" above), so it
+  matters beyond about 200 columns. It would touch the header anchors the splines attach to, keyboard navigation, screen-reader row and
+  column counts, and the R/JS twins. Write a short design before building.
 - **E3 (`dm`) known, not fixed** (2026-12-01):
   - in the one-row module layout the `lab results` key lines can cover the `ae` lines, so the `ae` key cannot be clicked until
     a card is moved (the list view Add button is not affected by the lines). In the 1400 px gadget screenshots the keys onto `dm`

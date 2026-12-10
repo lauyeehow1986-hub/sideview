@@ -18,6 +18,19 @@ to 20) adds the first rows of each table, and
 are R arguments and are never read from the browser. The report never
 runs your code.
 
+The report says that steps and code are written as typed, so values you
+typed in a filter or in code are in it. A table profiled from a preview
+says its missing and distinct counts come from the first rows.
+[`sv_report()`](https://lauyeehow1986-hub.github.io/sideview/reference/sv_report.md)
+takes a single lazy table, and treats `code = NA` as no code.
+
+The HTML copy is made in a folder of its own and copied next to the
+`.qmd`, so a report saved inside a Quarto project no longer ends up in
+the project’s `output-dir`. In the gadget the render runs in a
+background R process (when callr is installed): the canvas says “Making
+the HTML copy” at once and stays usable, and the result arrives when
+Quarto ends.
+
 ## sideview 0.16.0
 
 The AI bar and the Copilot no longer send table values to the model.
@@ -248,7 +261,7 @@ writes the canvas back as `dm` code. `dm` stays optional (Suggests).
 CRAN release: 2026-11-30
 
 Pharmaverse code (E2): an eligible left join can be written with
-[`admiral::derive_vars_merged()`](https://pharmaverse.github.io/admiral/cran-release/reference/derive_vars_merged.html),
+[`admiral::derive_vars_merged()`](https:/pharmaverse.github.io/admiral/cran-release/reference/derive_vars_merged.html),
 and a join step has a Columns picker. Checked with unit tests, the
 mock-DOM tests, real-browser tests and by hand in RStudio.
 

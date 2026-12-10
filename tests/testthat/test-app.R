@@ -1,3 +1,7 @@
+# Slow file: skipped for CRAN (NOT_CRAN not true). The "slow tests" CI job runs it
+# (.github/scripts/run-lazy-tests.R), so it is still tested on every push.
+skip_on_cran()
+
 # Suppress startup package build warnings
 suppressWarnings(suppressPackageStartupMessages(library(shiny)))
 
