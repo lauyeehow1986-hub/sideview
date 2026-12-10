@@ -102,7 +102,11 @@ Other pending tasks:
 - **AI schema wording:** "1 level" / "1 unique value", and numbers and dates say `[N NA; values not shared]` in the same order as text.
   I could not find the original text of the two deferred minors, so these are my reading of them.
 - **Housekeeping:** deleted merged local branches f/report-render, f/report-minors and docs/memory-d1-done (safe `-d`). `docs/` rebuilt
-  (NEWS 0.17.0 text, the render fix); dev notes scrubbed. Still to do before January: `cran-comments.md`, win-builder, tag.
+  (NEWS 0.17.0 text, the render fix); dev notes scrubbed.
+- **Release prep (2026-12-10, branch docs/cran-0170):** `cran-comments.md` drafted for 0.17.0 (TODO marks for the win-builder
+  results and the macOS rerun). win-builder release and devel submitted (release twice by mistake). Draft GitHub release "sideview 0.17.0"
+  (tag v0.17.0 on main, made only when published) holds NEWS 0.13.0 to 0.17.0. In January: fill the TODOs, rerun `--as-cran` if main
+  moved, submit (the user), then publish the draft release after CRAN accepts.
 
 ### 2026-12-10 - report minors (0.17.0, not released; branch f/report-minors)
 - **Change (all test first, R and JS twins byte-equal):** a table with rows but no columns writes "No columns." in the sample
