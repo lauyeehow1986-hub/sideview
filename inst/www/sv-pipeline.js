@@ -256,6 +256,12 @@
     return cleanCols(step.cols, skip);
   }
 
+  // dplyr and arrow match NA keys to NA by default, dbplyr does not: a plain join on a lazy chain
+  // says so. Returns the argument text that follows `by = ...` ('' in memory).
+  function naMatchesArg(step, kind) {
+    return kind === 'duckdb' || kind === 'arrow' ? ', na_matches = "na"' : '';
+  }
+
   /**
    * The dplyr verb calls a step contributes to its table's chain.
    * `ctx` (optional) describes the chain at this point: `copy` adds copy = TRUE to a join
@@ -320,7 +326,7 @@
           }
         }
         return ['dplyr::' + type + '(' + rightOf() + ', by = ' + joinBy(step.by) +
-          strictTail + (ctx.copy ? ', copy = TRUE' : '') + ')'];
+          naMatchesArg(step, ctx.kind) + strictTail + (ctx.copy ? ', copy = TRUE' : '') + ')'];
       }
       case 'reshape': {
         if (step.type === 'pivot_wider') {
@@ -1783,11 +1789,11 @@
           ctx.cols = effectiveColsOf(s);
           kind = cbk.kind;
           con = cbk.con;
-          // The rule forms: `kind` is the chain's backend now that any cross-backend move above has
-          // happened, so with a rule it is null (in memory) or 'duckdb'.
+          // The chain's backend now that any cross-backend move above has happened.
+          ctx.kind = kind;
+          // The rule forms: with a rule it is null (in memory) or 'duckdb'.
           if (hasRule) {
             ctx.rule = true;
-            ctx.kind = kind;
             ctx.kindOf = function (col) {
               var tx = self.tables[s.table];
               return tx && tx.kinds ? tx.kinds[col] : null;

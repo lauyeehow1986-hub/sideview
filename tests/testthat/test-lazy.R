@@ -3324,3 +3324,26 @@ test_that("sv_lazy_spec_check matches sv_spec_check on duckdb and arrow", {
   }
   expect_error(sv_lazy_spec_check(dm, s, "NOPE"), "one dataset in the spec")
 })
+
+test_that("the generated duckdb join keeps the rows the key check counts", {
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("dbplyr")
+  left <- data.frame(k = c(1, 2, NA))
+  right <- data.frame(k = c(1, NA, NA))
+  con <- DBI::dbConnect(duckdb::duckdb())
+  withr::defer(DBI::dbDisconnect(con, shutdown = TRUE))
+  DBI::dbWriteTable(con, "l", left)
+  DBI::dbWriteTable(con, "r", right)
+  meta <- jsonlite::toJSON(list(l = list(lazy = "duckdb", codeRef = 'dplyr::tbl(con, "l")'),
+                                r = list(lazy = "duckdb", codeRef = 'dplyr::tbl(con, "r")')),
+                           auto_unbox = TRUE)
+  d <- sv_lazy_join_diagnostics(dplyr::tbl(con, "l"), dplyr::tbl(con, "r"), "k")
+  for (type in c("inner_join", "left_join", "full_join")) {
+    code <- run_pipeline_js(sprintf(
+      "const p = new P.Pipeline(); p.setPipe('|>'); p.setTables(%s);
+       p.addJoinKey('l', 'r', 'k', 'k', '%s'); out = p.compose();", meta, type))
+    got <- eval(parse(text = code), list2env(list(con = con), parent = globalenv()))
+    expect_identical(nrow(got), as.integer(d$rows[[type]]), label = type)
+    expect_identical(nrow(got), nrow(getExportedValue("dplyr", type)(left, right, by = "k")), label = type)
+  }
+})

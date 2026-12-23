@@ -233,24 +233,24 @@ test_that("joins across arrow, duckdb and data frames follow the design table, w
   tbl_v <- 'dplyr::tbl(con, "visits")'
   tbl_p <- 'dplyr::tbl(con, "patients")'
   expect_identical(join_code("duckdb", NULL), paste0(
-    tbl_v, ' |>\n  dplyr::left_join(patients, by = "id", copy = TRUE) |>\n  dplyr::collect()'))
+    tbl_v, ' |>\n  dplyr::left_join(patients, by = "id", na_matches = "na", copy = TRUE) |>\n  dplyr::collect()'))
   expect_identical(join_code("arrow", NULL),
-                   'visits |>\n  dplyr::left_join(patients, by = "id") |>\n  dplyr::collect()')
+                   'visits |>\n  dplyr::left_join(patients, by = "id", na_matches = "na") |>\n  dplyr::collect()')
   expect_identical(join_code("duckdb", "arrow"), paste0(
     tbl_v, ' |>\n  dplyr::left_join(dplyr::compute(arrow::to_duckdb(patients, con = dbplyr::remote_con(', tbl_v,
-    '))), by = "id") |>\n  dplyr::collect()'))
+    '))), by = "id", na_matches = "na") |>\n  dplyr::collect()'))
   expect_identical(join_code("arrow", "duckdb"), paste0(
     'dplyr::compute(arrow::to_duckdb(visits, con = dbplyr::remote_con(', tbl_p, '))) |>\n  dplyr::left_join(',
-    tbl_p, ', by = "id") |>\n  dplyr::collect()'))
+    tbl_p, ', by = "id", na_matches = "na") |>\n  dplyr::collect()'))
   expect_identical(join_code("arrow", "arrow"),
-                   'visits |>\n  dplyr::left_join(patients, by = "id") |>\n  dplyr::collect()')
+                   'visits |>\n  dplyr::left_join(patients, by = "id", na_matches = "na") |>\n  dplyr::collect()')
   expect_identical(join_code(NULL, "duckdb"), paste0(
     'dplyr::copy_to(dbplyr::remote_con(', tbl_p, '), visits, name = "sideview_visits", overwrite = TRUE) |>\n',
-    '  dplyr::left_join(', tbl_p, ', by = "id") |>\n  dplyr::collect()'))
+    '  dplyr::left_join(', tbl_p, ', by = "id", na_matches = "na") |>\n  dplyr::collect()'))
   expect_identical(join_code(NULL, "arrow"),
-                   'arrow::arrow_table(visits) |>\n  dplyr::left_join(patients, by = "id") |>\n  dplyr::collect()')
+                   'arrow::arrow_table(visits) |>\n  dplyr::left_join(patients, by = "id", na_matches = "na") |>\n  dplyr::collect()')
   expect_identical(join_code("duckdb", "duckdb"), paste0(
-    tbl_v, ' |>\n  dplyr::left_join(', tbl_p, ', by = "id") |>\n  dplyr::collect()'))
+    tbl_v, ' |>\n  dplyr::left_join(', tbl_p, ', by = "id", na_matches = "na") |>\n  dplyr::collect()'))
   # two data frames: no collect()
   expect_identical(join_code(NULL, NULL), 'visits |>\n  dplyr::left_join(patients, by = "id")')
   # the magrittr pipe is used when asked for
@@ -2358,4 +2358,22 @@ test_that("setTables keeps columns and partial", {
   expect_true(out$t$partial)
   expect_null(out$u$columns)
   expect_false(out$u$partial)
+})
+
+test_that("a plain join on a lazy chain writes na_matches", {
+  join_code <- function(l, r, type) {
+    compose_lazy(lazy_meta_json(l, r), sprintf("p.addJoinKey('visits', 'patients', 'k', 'k', '%s');", type))
+  }
+  for (kind in c("duckdb", "arrow")) {
+    for (type in c("inner_join", "left_join", "full_join", "right_join", "semi_join", "anti_join")) {
+      code <- join_code(kind, kind, type)
+      expect_parses(code)
+      expect_match(code, 'by = "k", na_matches = "na"', fixed = TRUE, label = paste(kind, type))
+    }
+  }
+  # after na_matches: copy, for a data frame joined onto a database chain
+  expect_match(join_code("duckdb", NULL, "left_join"), 'by = "k", na_matches = "na", copy = TRUE', fixed = TRUE)
+  mem <- join_code(NULL, NULL, "left_join")
+  expect_parses(mem)
+  expect_false(grepl("na_matches", mem, fixed = TRUE))
 })
