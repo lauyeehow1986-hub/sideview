@@ -244,9 +244,11 @@
       // duckdb would cast the text to a number and fail
       if (equality) {
         lhs = 'as.character(' + c + ')';
-        // R writes NaN as "NaN", duckdb and arrow as "nan"; no number is written as ""
-        if (val === 'NaN') lit = str('nan');
-        else if (val === 'nan') lit = str('');
+        // R writes a NaN of either sign as "NaN", duckdb and arrow as "nan" or "-nan";
+        // that only matters when the value is one of those spellings
+        if (/^(NaN|-?nan)$/.test(val)) {
+          lhs = 'dplyr::if_else(' + lhs + ' %in% c("nan", "-nan"), "NaN", ' + lhs + ')';
+        }
       }
     } else if (lazy && numeric) {
       // NaN is the largest number to duckdb and unequal to all to arrow; R's comparison drops it

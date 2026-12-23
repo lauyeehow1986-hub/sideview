@@ -65,6 +65,44 @@ test_that("the generated filter() keeps the contract's rows on every backend", {
   }
 })
 
+test_that("a NaN of either sign is the text NaN, as in R", {
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("arrow")
+  skip_if_not_installed("stringr")
+  # JSON has one NaN; 0/0 and -(0/0) differ in the sign bit, which duckdb writes as "-nan"
+  signed <- data.frame(x = c(1, 7, NA, NaN, Inf, 0 / 0, -(0 / 0)))
+  con <- DBI::dbConnect(duckdb::duckdb())
+  withr::defer(DBI::dbDisconnect(con, shutdown = TRUE))
+  DBI::dbWriteTable(con, "t", signed)
+  written <- DBI::dbGetQuery(con, "SELECT CAST(x AS VARCHAR) AS s FROM t")$s
+  expect_true(all(c("nan", "-nan") %in% written))
+
+  # no NaN here: whether "nan" sorts before "NaN" depends on the locale
+  plain <- data.frame(x = c(1, 7, NA, Inf))
+  check <- function(data, val, keep) {
+    for (op in names(keep)) {
+      case <- list(type = "double", data = data, filter = list(op = op, val = val))
+      for (runner in c("memory", "duckdb", "arrow", "code memory", "code duckdb", "code arrow")) {
+        got <- tryCatch(switch(runner,
+          memory = keep_memory(case),
+          duckdb = ,
+          arrow = keep_lazy(case, runner),
+          # a raw Arrow table cannot order a number against text: it warns and compares in R
+          withCallingHandlers(keep_code(case, sub("code ", "", runner)), warning = function(w) {
+            if (grepl("not supported in Arrow", conditionMessage(w))) invokeRestart("muffleWarning")
+          })
+        ), error = function(e) conditionMessage(e))
+        expect_equal(got, as.integer(keep[[op]]), label = sprintf("%s \"%s\" [%s]", op, val, runner))
+      }
+    }
+  }
+  check(signed, "NaN", list(equals = c(4, 6, 7), not_equals = c(1, 2, 5), gt = NULL,
+                            gte = c(4, 6, 7), lt = c(1, 2, 5), lte = c(1, 2, 4, 5, 6, 7)))
+  check(signed, "nan", list(equals = NULL, not_equals = c(1, 2, 4, 5, 6, 7)))
+  check(signed, "-nan", list(equals = NULL, not_equals = c(1, 2, 4, 5, 6, 7)))
+  check(plain, "nan", list(gt = NULL, gte = NULL, lt = c(1, 2, 4), lte = c(1, 2, 4)))
+})
+
 test_that("the contract names the operators R and the popover know", {
   ops <- filter_contract()$operators
   names <- vapply(ops, function(o) o$name, "")

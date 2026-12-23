@@ -22,6 +22,8 @@ contract_column <- function(type, values) {
 
 # The case's table: column `x`, or the case's own `columns` for a table-arity case.
 contract_frame <- function(case) {
+  # a table built in R, for values JSON cannot carry
+  if (!is.null(case$data)) return(case$data)
   cols <- case$columns %||% list(x = list(type = case$type, values = case$values))
   as.data.frame(lapply(cols, function(col) contract_column(col$type, col$values)))
 }
