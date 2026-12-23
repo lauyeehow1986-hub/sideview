@@ -1067,15 +1067,10 @@
     var cols = j.colsShown && Array.isArray(j.cols) ? j.cols.slice() : null;
     var f = { table: j.left.value, right: j.right.value, by: by, type: j.type.value, rule: rule, cols: cols };
     // "Missing keys never match": the step's when the join is in the pipeline, else the form's choice
-    var step = this.forwardStep(f.table, f.right);
+    // (it has no direction, so a step the other way round counts)
+    var step = this.joinStepFor(f.table, f.right);
     if (!rule && (step ? step.na_never : j.naNever === f.table + '\u0001' + f.right)) f.na_never = true;
     return f;
-  };
-
-  /** The join step from `a` to `b` in this direction, or null. */
-  ListView.prototype.forwardStep = function (a, b) {
-    var step = this.joinStepFor(a, b);
-    return step && step.table === a && step.right === b ? step : null;
   };
 
   function joinComplete(f) {
@@ -1179,29 +1174,31 @@
     }
   };
 
-  /** The missing-keys sentence of a check and the button that turns "Missing keys never match" on or off. */
+  /**
+   * The button that turns "Missing keys never match" on or off, next to the check's missing-keys
+   * line (sayJoin has written the sentences already).
+   */
   ListView.prototype.appendNaNever = function (host, f, d) {
     var self = this;
     var j = this.join;
     var on = !!f.na_never;
-    (d.warnings || []).forEach(function (t) {
-      if (/^Some key values are NaN/.test(t)) host.appendChild(el('p', null, t));
-    });
     if (!on && !(d.na_x > 0 || d.na_y > 0)) return;
-    var p = el('p', null, on ? 'Missing keys match nothing (na_matches = "never"). ' :
-      'dplyr matches NA to NA by default; SQL does not. ');
+    var p = Array.prototype.filter.call(host.querySelectorAll('p'), function (x) {
+      return /^Missing keys \(/.test(x.textContent);
+    })[0];
+    if (p) p.appendChild(document.createTextNode(' '));
+    else p = host.appendChild(el('p', null));
     var b = el('button', 'sideview-btn sideview-nanever-btn', on ? 'Let missing keys match' : 'Missing keys never match');
     b.type = 'button';
     b.setAttribute('data-sv-lv-action', 'na-never');
     b.addEventListener('click', function () {
-      var step = self.forwardStep(f.table, f.right);
+      var step = self.joinStepFor(f.table, f.right);
       j.naNever = on ? null : f.table + '\u0001' + f.right;
       j.naFocus = true;
       if (step) self.engine.pipeline.setNaNever(step.id, !on);
       self.onJoinCheck();
     });
     p.appendChild(b);
-    host.appendChild(p);
     var active = document.activeElement;
     if (j.naFocus && (!active || active === document.body || j.form.contains(active))) b.focus();
     j.naFocus = false;
@@ -1256,9 +1253,7 @@
     if (step && f.rule) eng.pipeline.setJoinRule(step.id, f.rule);
     // "No rule" clears a rule an earlier add left on the same pair, so the code matches the form
     else if (step && step.rule) eng.pipeline.setJoinRule(step.id, null);
-    if (step && !f.rule && step.table === f.table && step.right === f.right) {
-      eng.pipeline.setNaNever(step.id, !!f.na_never);
-    }
+    if (step && !f.rule) eng.pipeline.setNaNever(step.id, !!f.na_never);
     // the form's choice of columns (all ticked: none stored); a step in the other direction has another right table
     if (step && step.table === f.table && step.right === f.right) eng.pipeline.setJoinCols(step.id, f.cols);
     j.add.disabled = true;

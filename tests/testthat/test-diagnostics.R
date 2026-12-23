@@ -890,9 +890,39 @@ test_that("the join check's button turns \"Missing keys never match\" on and off
   sv_js(b, sprintf("(() => { const j = %s.listView.join; const set = (el, v) => { el.value = v; el.dispatchEvent(new Event('change', {bubbles: true})); }; set(j.left, 'x'); set(j.right, 'y'); set(j.pairs[0].pair.left, 'k'); set(j.pairs[0].pair.right, 'k'); j.check.click(); return true; })()", eng))
   lv <- "document.querySelector('[data-sv-lv-section=join] button.sideview-nanever-btn')"
   expect_true(sv_wait_js(b, sprintf("!!%s && %s.textContent === 'Missing keys never match'", lv, lv), timeout = 60))
+  # each sentence of the check is written once
+  times <- function(text) {
+    sv_js(b, sprintf("%s.listView.join.result.textContent.split('%s').length - 1", eng, text))
+  }
+  expect_equal(times("SQL does not"), 1)
   sv_js(b, sprintf("%s.click(); true", lv))
   expect_true(sv_wait_js(b, sprintf("!!%s && %s.textContent === 'Let missing keys match'", lv, lv), timeout = 60))
   expect_match(code(), "na_matches = \"never\"", fixed = TRUE)
   expect_true(sv_wait_js(b, sprintf("/inner 1\\b/.test(%s.listView.join.result.textContent)", eng), timeout = 60))
+  expect_equal(times("match nothing"), 1)
+  # a NaN warning (lazy tables only) is written once too
+  sv_js(b, sprintf("(() => { const e = %s, lvw = e.listView, f = lvw.readJoin(); const d = Object.assign({}, e.joinDiagFor(f)); d.warnings = d.warnings.concat(['Some key values are NaN.']); lvw.onJoinDiag(e.joinDiagSig(f), d); return true; })()", eng))
+  expect_equal(times("Some key values are NaN"), 1)
+
+  # the form runs the other way from the pipeline's x-to-y step: the flag is still that step's
+  form <- function(left, right) {
+    sv_js(b, sprintf("(() => { const j = %s.listView.join; const set = (el, v) => { el.value = v; el.dispatchEvent(new Event('change', {bubbles: true})); }; set(j.left, '%s'); set(j.right, '%s'); set(j.pairs[0].pair.left, 'k'); set(j.pairs[0].pair.right, 'k'); j.check.click(); return true; })()", eng, left, right))
+  }
+  button <- function(label) {
+    sv_wait_js(b, sprintf("!!%s && %s.textContent === '%s'", lv, lv, label), timeout = 20)
+  }
+  steps <- function() sv_js(b, sprintf("%s.pipeline.steps.filter(s => s.kind === 'join').length", eng))
+  form("y", "x")
+  expect_true(button("Let missing keys match"))
+  sv_js(b, sprintf("%s.click(); true", lv))
+  expect_true(button("Missing keys never match"))
+  expect_no_match(code(), "na_matches", fixed = TRUE)
+  sv_js(b, sprintf("%s.click(); true", lv))
+  expect_true(button("Let missing keys match"))
+  expect_match(code(), "na_matches = \"never\"", fixed = TRUE)
+  # Add merges into that step, and the code still says what the check said
+  sv_js(b, sprintf("%s.listView.join.add.click(); true", eng))
+  expect_equal(steps(), 1)
+  expect_match(code(), "na_matches = \"never\"", fixed = TRUE)
   expect_length(attr(b, "sv_errors")(), 0L)
 })
