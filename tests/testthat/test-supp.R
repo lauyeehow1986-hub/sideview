@@ -1966,3 +1966,21 @@ test_that("a SUPP check carries a class, prints as sentences and sends the same 
   expect_identical(sv_supp_check_json(chk(fx$supp_noqnam)), "{\"error\":\"Not in suppae: QNAM\"}")
   expect_false(grepl("parent_name|supp_name", sv_supp_check_json(chk(fx$suppae))))
 })
+
+test_that("suppCheck reads NaN and Inf from the wire like sv_supp_check()", {
+  parent <- data.frame(USUBJID = "s", AESEQ = c(1, NaN, Inf, -Inf, NA), AEVAL = c(Inf, NaN, -Inf, 1, NA))
+  supp <- data.frame(USUBJID = "s", IDVAR = "AESEQ", IDVARVAL = c("1", "Inf", "NaN", "2"),
+                     QNAM = "Q", QVAL = c(Inf, -Inf, NaN, 1), stringsAsFactors = FALSE)
+  r <- sv_supp_check(parent, supp, parent_name = "ae", supp_name = "suppae")
+  want <- jsonlite::fromJSON(sv_supp_check_json(r), simplifyVector = FALSE)
+  rows <- "const rows = d => d[Object.keys(d)[0]].map((_, i) => Object.fromEntries(Object.keys(d).map(k => [k, d[k][i]])));"
+  got <- run_pipeline_js(paste(wire_js(parent, "p"), wire_js(supp, "s"), rows,
+    "out = P.suppCheck(rows(p), rows(s), {parentName: 'ae', suppName: 'suppae',
+       parentTypes: {USUBJID: 'character', AESEQ: 'numeric', AEVAL: 'numeric'},
+       suppTypes: {QVAL: 'numeric'}, sampleN: 5});"))
+  for (f in c("status", "n_matched", "n_orphan", "orphan_samples", "bad_idvarval", "plan")) {
+    expect_equal(supp_canon(got[[f]]), supp_canon(want[[f]]), info = f)
+  }
+  # QVAL is the text R writes; the parent's own NaN and Inf are numbers, null in either JSON
+  expect_identical(lapply(got$preview, `[[`, "Q"), lapply(want$preview, `[[`, "Q"))
+})

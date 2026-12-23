@@ -62,6 +62,12 @@ rstudio bridge: R/rstudio.R
 - `sideview_code_update` carries `source`: `event` (echo of a client step; ignored), `auto_clean`
   (appended as a custom step), `copilot` (offered in the chat bubble only), `ai`/absent (replaces the pipeline).
 - Keep this list in sync when adding inputs/messages.
+- **NaN and Inf on the wire:** JSON writes NA, NaN, Inf and -Inf all as null. `sv_card_payload()` (and
+  `sideview_widget()`, after `sv_inexact_cols()`) ends with `sv_encode_card()`: a double column holding NaN or Inf
+  goes out as numbers, null (NA) and the strings `"NaN"`, `"Inf"`, `"-Inf"`, and the card's `encoded` names those
+  columns. The browser decodes them once, in `addCard` (`SideviewPipeline.decodeDoubles()`); `null` still means NA.
+  A server-rendered missing cell carries `data-na="1"` (text `NA`, or `NaN`), read by `cellValue()`, so the text
+  "NA" stays a value. Turn a number into R's text with `numText()` (`Inf`, not `Infinity`).
 - **Module routing (`ns`):** every input a module canvas sends is prefixed with the container's `data-sv-ns`
   (`review-column_mapped`; the gadget's prefix is `""`). Shiny allows one handler per custom message type, so
   `onMessage()` registers each type once and routes by the `ns` field of the message to the engine registry

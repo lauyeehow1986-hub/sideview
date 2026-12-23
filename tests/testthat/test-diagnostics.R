@@ -926,3 +926,21 @@ test_that("the join check's button turns \"Missing keys never match\" on and off
   expect_match(code(), "na_matches = \"never\"", fixed = TRUE)
   expect_length(attr(b, "sv_errors")(), 0L)
 })
+
+test_that("joinDiagnostics() reads NaN and Inf keys from the wire like sv_join_diagnostics()", {
+  x <- data.frame(k = c(1, NA, NaN, Inf, -Inf, 7, Inf, -Inf))
+  y <- data.frame(k = c(1, NaN, Inf, 9))
+  for (na in c("na", "never")) {
+    r <- sv_join_diagnostics(x, y, "k", na_matches = na)
+    js <- run_pipeline_js(paste(wire_js(x, "x"), wire_js(y, "y"), sprintf(
+      "out = P.joinDiagnostics(x, y, [{left: 'k', right: 'k'}], {sampleN: 50, xName: 'x', yName: 'y',
+         xTypes: {k: 'numeric'}, yTypes: {k: 'numeric'}, naNever: %s});", tolower(na == "never"))))
+    for (f in c("n_x", "distinct_x", "distinct_y", "matched_x", "matched_y", "na_x", "na_y",
+                "dup_keys_x", "match_rate_x", "relationship")) {
+      expect_equal(js[[f]], r[[f]], info = paste(na, f))
+    }
+    expect_equal(unlist(js$rows)[names(r$rows)], unlist(r$rows), info = na)
+    expect_identical(unlist(js$unmatched_x), r$unmatched_x, info = na)
+    expect_identical(unlist(js$unmatched_y), r$unmatched_y, info = na)
+  }
+})

@@ -75,7 +75,8 @@ sv_format_cells <- function(x) {
     }, character(1)))
   }
   out <- as.character(x)
-  out[is.na(x)] <- NA_character_
+  # NaN is missing to is.na(), but R prints it as NaN
+  out[is.na(x) & !(if (is.double(x)) is.nan(x) else FALSE)] <- NA_character_
   out
 }
 

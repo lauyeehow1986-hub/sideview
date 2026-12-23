@@ -148,9 +148,10 @@ sv_derived_wire <- function(d) {
 #'
 #' Drops the R `source` (never serialised), adds labels, `lazy`, `codeRef`, `dmKeys`,
 #' `dataSource` and the true row count. With `preview_rows` the data is cut to that many rows and
-#' `remote = TRUE` is added.
+#' `remote = TRUE` is added. The last step is `sv_encode_card()`; `encode = FALSE` leaves it to a
+#' caller that still has to read the data.
 #' @noRd
-sv_card_payload <- function(card, preview_rows = NULL) {
+sv_card_payload <- function(card, preview_rows = NULL, encode = TRUE) {
   if (is.data.frame(card$data)) {
     labels <- lapply(card$data, function(col) attr(col, "label", exact = TRUE))
     labels <- Filter(function(l) is.character(l) && length(l) == 1L, labels)
@@ -181,6 +182,43 @@ sv_card_payload <- function(card, preview_rows = NULL) {
   if (is.numeric(preview_rows) && length(preview_rows) == 1L && is.data.frame(card$data)) {
     card$data <- utils::head(card$data, preview_rows)
     card$remote <- TRUE
+  }
+  if (encode) card <- sv_encode_card(card)
+  card
+}
+
+# A double column holding NaN, Inf or -Inf.
+sv_has_special <- function(x) {
+  is.double(x) && is.numeric(x) && is.null(dim(x)) && !inherits(x, "integer64") &&
+    any(is.nan(x) | is.infinite(x))
+}
+
+#' Keep NaN and Inf apart from NA on the wire
+#'
+#' JSON writes NA, NaN, Inf and -Inf all as null. A double column holding one of the last three
+#' becomes a list column of numbers, NULL (for NA) and the strings "NaN", "Inf" and "-Inf", which
+#' `SideviewPipeline.decodeDoubles()` turns back. Every other column is returned untouched.
+#' @noRd
+sv_encode_doubles <- function(df) {
+  for (j in which(vapply(df, sv_has_special, logical(1)))) {
+    x <- as.numeric(df[[j]])
+    out <- as.list(x)
+    out[is.na(x)] <- list(NULL)
+    out[is.nan(x)] <- "NaN"
+    out[x %in% Inf] <- "Inf"
+    out[x %in% -Inf] <- "-Inf"
+    df[[j]] <- out
+  }
+  df
+}
+
+# A card payload with its data encoded; `encoded` names the changed columns (absent when none).
+sv_encode_card <- function(card) {
+  if (!is.data.frame(card$data)) return(card)
+  changed <- names(card$data)[vapply(card$data, sv_has_special, logical(1))]
+  if (length(changed)) {
+    card$data <- sv_encode_doubles(card$data)
+    card$encoded <- as.list(changed)
   }
   card
 }

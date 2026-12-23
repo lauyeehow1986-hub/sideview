@@ -27,28 +27,23 @@ test_that("the browser filter keeps the contract's rows", {
 })
 
 test_that("the browser filter reads the cells of a server-rendered card the same way", {
-  # sv_rows_html() writes as.character(), and "NA" for a missing value (NaN included), so these
-  # cases' rows depend on something the cell no longer says. Task 4 removes the exclusions.
-  ambiguous <- c(
-    # a missing value and the text "NA" look alike in a text column
-    "contains finds the text NA, not a missing value",
-    "equals the text NA is not a missing value",
-    "not_equals keeps the empty string and the text NA",
-    "not_equals on a factor",
-    "not_equals keeps the empty string (character, no NA text)",
-    "not_equals keeps the empty string (factor, no NA text)",
-    # NaN and a missing value look alike in a number column compared as text
-    "not_equals a double with text keeps NaN",
-    "not_equals a number R does not read",
-    "not_equals nan is not R's spelling",
-    "equals the text NaN"
-  )
-  all_cases <- filter_contract()$cases
-  expect_true(all(ambiguous %in% vapply(all_cases, function(case) case$name, "")))
-  cases <- Filter(function(case) !case$name %in% ambiguous, all_cases)
+  cases <- filter_contract()$cases
+  # what VirtualTable.initData() reads from each cell of sv_rows_html(): its text, whether it is
+  # a number cell, and whether it is marked missing
   got <- keep_js(cases, cells = function(case) {
-    x <- contract_frame(case)$x
-    ifelse(is.na(x), "NA", as.character(x))
+    df <- contract_frame(case)
+    html <- as.character(sideview:::sv_rows_html(df["x"], "x", nrow(df)))
+    cells <- regmatches(html, gregexpr("<td[^>]*>[^<]*</td>", html))[[1]]
+    stopifnot(length(cells) == nrow(df))
+    text <- sub("^<td[^>]*>([^<]*)</td>$", "\\1", cells)
+    for (e in list(c("&lt;", "<"), c("&gt;", ">"), c("&quot;", "\""), c("&#39;", "'"),
+                   c("&#13;", "\r"), c("&#10;", "\n"), c("&amp;", "&"))) {
+      text <- gsub(e[1], e[2], text, fixed = TRUE)
+    }
+    sprintf("%s.map(c => P.cellValue(c[0], c[1], c[2]))", jsonlite::toJSON(
+      lapply(seq_along(cells), function(i) list(
+        text[i], grepl("class=\"is-number\"", cells[i]), grepl("data-na=\"1\"", cells[i]))),
+      auto_unbox = TRUE))
   })
   for (i in seq_along(cases)) {
     expect_equal(got[[i]], contract_keep(cases[[i]]), label = contract_label(cases[[i]], "html"))

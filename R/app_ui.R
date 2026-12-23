@@ -202,6 +202,8 @@ sv_rows_html <- function(df, col_names, n) {
   rows <- seq_len(n)
   cells <- lapply(col_names, function(col) {
     values <- df[[col]]
+    # the browser reads a missing cell from data-na, not from its text ("NA" may be a value)
+    missing <- logical(length(rows))
     text <- vapply(rows, function(r) {
       val <- values[r]
       if (is.null(val) || length(val) == 0L) {
@@ -209,13 +211,15 @@ sv_rows_html <- function(df, col_names, n) {
       } else if (is.list(val) || length(val) > 1L) {
         "[list]"
       } else if (is.na(val)) {
-        "NA"
+        missing[r] <<- TRUE
+        if (is.double(val) && is.nan(val)) "NaN" else "NA"
       } else {
         as.character(val)
       }
     }, character(1))
-    open <- if (is.numeric(values)) "<td class=\"is-number\">" else "<td>"
-    paste0(open, htmltools::htmlEscape(text), "</td>", recycle0 = TRUE)
+    open <- if (is.numeric(values)) "<td class=\"is-number\"" else "<td"
+    na_attr <- ifelse(missing, " data-na=\"1\">", ">")
+    paste0(open, na_attr, htmltools::htmlEscape(text), "</td>", recycle0 = TRUE)
   })
   if (!n || !length(cells)) return(htmltools::HTML(strrep("<tr></tr>", n)))
   htmltools::HTML(paste0("<tr>", do.call(paste0, cells), "</tr>", collapse = "\n"))

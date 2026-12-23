@@ -161,10 +161,7 @@
     return function (raw) {
       if (raw === null || raw === undefined) return false;
       // the text as.character() gives the value
-      var text = typeof raw === 'boolean' ? (raw ? 'TRUE' : 'FALSE') : String(raw);
-      if (raw === Infinity || raw === -Infinity) text = raw > 0 ? 'Inf' : '-Inf';
-      // a server-rendered cell shows a missing value as "NA"; only a text column can hold that text
-      if (cls && cls !== 'text' && cls !== 'factor' && (text === 'NA' || text === '')) return false;
+      var text = typeof raw === 'boolean' ? (raw ? 'TRUE' : 'FALSE') : numText(raw);
       if (op === 'contains') return text.indexOf(val) !== -1;
 
       if (cls === 'number') {
@@ -189,6 +186,50 @@
       if (x !== null && y !== null && !isNaN(x) && !isNaN(y)) return compare(x, op, y);
       return equality && compare(text, op, val);
     };
+  }
+
+  // A value as text the way R writes it: Inf and -Inf, not JavaScript's Infinity.
+  function numText(v) {
+    return v === Infinity ? 'Inf' : v === -Infinity ? '-Inf' : String(v);
+  }
+
+  var SPECIAL_DOUBLES = { NaN: NaN, Inf: Infinity, '-Inf': -Infinity };
+
+  // A double column named in a card's `encoded` (R's sv_encode_doubles()): the strings "NaN", "Inf"
+  // and "-Inf" become numbers; null stays NA. Values already decoded pass through.
+  function decodeDoubles(values) {
+    return values.map(function (v) { return typeof v === 'string' ? SPECIAL_DOUBLES[v] : v; });
+  }
+
+  // The value of a server-rendered cell: null when it is marked missing (NaN when a number cell
+  // says so), an infinite number for "Inf" / "-Inf" in a number cell, else its text.
+  function cellValue(text, isNumber, isNa) {
+    if (isNumber && (text === 'NaN' || text === 'Inf' || text === '-Inf')) return SPECIAL_DOUBLES[text];
+    return isNa ? null : text;
+  }
+
+  /**
+   * The 0-based row numbers of `values` sorted 'asc' or 'desc', missing values (null, NaN) last
+   * both ways, as sv_rows_order(). Numbers, and text that reads as numbers, compare by value;
+   * everything else by `compareText`.
+   */
+  function sortRows(values, dir, compareText) {
+    var number = function (v) {
+      if (typeof v === 'number') return v;
+      // the whole text: parseFloat() would compare two dates by their year alone
+      var n = String(v).trim() === '' ? NaN : Number(v);
+      return isNaN(n) ? null : n;
+    };
+    var order = [];
+    for (var i = 0; i < values.length; i++) order.push(i);
+    return order.sort(function (a, b) {
+      var x = values[a], y = values[b];
+      var mx = isMissing(x), my = isMissing(y);
+      if (mx || my) return mx && my ? 0 : (mx ? 1 : -1);
+      var nx = number(x), ny = number(y);
+      var cmp = nx !== null && ny !== null ? (nx < ny ? -1 : nx > ny ? 1 : 0) : compareText(numText(x), numText(y));
+      return dir === 'desc' ? -cmp : cmp;
+    });
   }
 
   // -1, 0 or 1 for the first n places of two number arrays.
@@ -2675,7 +2716,7 @@
           parts.push(nanOwn && typeof v === 'number' && isNaN(v) ? NAN_KEY : NA_KEY);
           continue;
         }
-        var s = String(v);
+        var s = numText(v);
         if (fn && kinds[j] === 'character') s = fn(s);
         parts.push(s);
       }
@@ -3159,6 +3200,7 @@
 
   // R's format_key() for one number: up to 15 significant digits, no exponent.
   function numKey(v) {
+    if (!isFinite(v)) return numText(Number(v));
     var n = parseFloat(Number(v).toPrecision(15));
     var s = String(n);
     if (/e/i.test(s)) {
@@ -3232,7 +3274,8 @@
     } else if (kind === 'in_set') {
       var numeric = pk === 'numeric';
       var textOf = function (b) { return pk === 'logical' ? logicalText(b) : String(b); };
-      var set = new Set((rule.set || []).map(function (s) { return numeric ? Number(s) : textOf(s); }));
+      // rNumber: a set may name "Inf"
+      var set = new Set((rule.set || []).map(function (s) { return numeric ? rNumber(s) : textOf(s); }));
       for (i = 0; i < n; i++) {
         if (isMissing(col[i]) || !set.has(numeric ? Number(col[i]) : textOf(col[i]))) nFail++;
       }
@@ -3247,7 +3290,11 @@
       var keys = [], tally = new Map();
       for (i = 0; i < n; i++) {
         var parts = [];
-        for (j = 0; j < cols.length; j++) parts.push(isMissing(cols[j][i]) ? null : cols[j][i]);
+        for (j = 0; j < cols.length; j++) {
+          var cell = cols[j][i];
+          // JSON.stringify writes NaN and Inf as null; as in R they are values of their own
+          parts.push(typeof cell === 'number' && !isFinite(cell) ? String(cell) : cell);
+        }
         var k = JSON.stringify(parts);
         keys.push(k);
         tally.set(k, (tally.get(k) || 0) + 1);
@@ -3263,7 +3310,11 @@
       }
       if (u.size <= 50) {
         seen = Array.from(u);
-        seen = pk === 'numeric' ? seen.sort(function (a, b) { return a - b; }) : seen.sort();
+        seen = pk === 'numeric' ?
+          // an infinite value as text: it goes into rules and state, where JSON would write null
+          seen.sort(function (a, b) { return a < b ? -1 : a > b ? 1 : 0; })
+            .map(function (v) { return isFinite(v) ? v : numText(v); }) :
+          seen.sort();
       }
     }
     return { n: n, n_fail: nFail, seen: seen };
@@ -4038,7 +4089,7 @@
 
   // A missing value is the string "NA" once keys are pasted together, as in R.
   function suppChr(v) {
-    return v === null || v === undefined ? 'NA' : String(v);
+    return v === null || v === undefined ? 'NA' : numText(v);
   }
 
   // A key value as the check pastes it: a double as R's as.character() writes it (15 digits).
@@ -4295,9 +4346,9 @@
         if (!flags[j]) continue;
         var r = suppRows[j];
         out.push({
-          USUBJID: r.USUBJID === undefined || r.USUBJID === null ? null : String(r.USUBJID),
+          USUBJID: r.USUBJID === undefined || r.USUBJID === null ? null : numText(r.USUBJID),
           IDVAR: idvar[j],
-          IDVARVAL: r.IDVARVAL === undefined || r.IDVARVAL === null ? null : String(r.IDVARVAL),
+          IDVARVAL: r.IDVARVAL === undefined || r.IDVARVAL === null ? null : numText(r.IDVARVAL),
           QNAM: qnam[j]
         });
       }
@@ -4317,7 +4368,7 @@
         if (qnam[j] !== q || bad[j]) continue;
         var sk = iv !== '' ? skey[j] + '\r' + val[j] : skey[j];
         var qv = suppRows[j].QVAL;
-        look[sk] = qv === null || qv === undefined ? null : String(qv);
+        look[sk] = qv === null || qv === undefined ? null : numText(qv);
       }
       pv.forEach(function (o, j) {
         var pk = iv !== '' ? pvKey[j] + '\r' + suppKeyText(o[iv], types[iv]) : pvKey[j];
@@ -5258,6 +5309,10 @@
     condition: condition,
     headerCondition: headerCondition,
     filterRows: filterRows,
+    sortRows: sortRows,
+    decodeDoubles: decodeDoubles,
+    cellValue: cellValue,
+    numText: numText,
     verbs: verbs,
     describe: describe,
     RULE_SHAPES: RULE_SHAPES,

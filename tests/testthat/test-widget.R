@@ -349,3 +349,97 @@ test_that("save_sideview keeps the widget's style unless code_style is given", {
   save_sideview(mtcars, f)
   expect_identical(seen, "dplyr")
 })
+
+# ---- NaN, Inf and -Inf on the wire -------------------------------------------
+
+special_df <- function() {
+  data.frame(x = c(1, NA, NaN, Inf, -Inf), s = c("Inf", "NaN", NA, "-Inf", "NA"), n = 1:5,
+             stringsAsFactors = FALSE)
+}
+
+test_that("sv_encode_doubles writes NaN and Inf as strings and leaves other columns alone", {
+  df <- special_df()
+  df$ok <- c(1.5, NA, 2, 3, 4)
+  df$d <- as.Date("2024-01-01") + 0:4
+  got <- sv_encode_doubles(df)
+  expect_identical(got$x, list(1, NULL, "NaN", "Inf", "-Inf"))
+  for (col in c("s", "n", "ok", "d")) expect_identical(got[[col]], df[[col]], info = col)
+})
+
+test_that("a widget payload carries NaN and Inf and names the columns it encoded", {
+  card <- sideview_widget(t = special_df())$x$cards[[1]]
+  expect_identical(card$encoded, list("x"))
+  json <- as.character(htmlwidgets:::toJSON(card$data))
+  expect_match(json, '"x":[1,null,"NaN","Inf","-Inf"]', fixed = TRUE)
+  expect_match(json, '"s":["Inf","NaN",null,"-Inf","NA"]', fixed = TRUE)
+  # sv_inexact_cols() saw the doubles, not the strings
+  expect_identical(card$col_inexact, list("x"))
+  js <- run_pipeline_js(paste(wire_js(special_df(), "d"), "out = [d.x.map(String), d.s];"))
+  expect_identical(unlist(js[[1]]), c("1", "null", "NaN", "Infinity", "-Infinity"))
+  expect_identical(js[[2]], list("Inf", "NaN", NULL, "-Inf", "NA"))
+})
+
+test_that("a card without NaN or Inf has the payload it had", {
+  df <- data.frame(x = c(1.5, NA, 3), s = c("a", NA, "c"), stringsAsFactors = FALSE)
+  card <- sideview_widget(t = df)$x$cards[[1]]
+  expect_null(card$encoded)
+  expect_identical(card$data, df)
+  expect_null(sv_card_payload(sv_normalize(df, name = "t"))$encoded)
+})
+
+test_that("sortRows() gives sv_rows_order() with missing values last both ways", {
+  columns <- list(num = c(3, NaN, Inf, 1, NA, -Inf, 2, 1, Inf, 0),
+                  chr = c("b", NA, "a", "d", "c", NA, "a"),
+                  date = c("2024-03-01", NA, "2024-01-15", "2023-12-31", "2024-01-02"))
+  for (nm in names(columns)) {
+    df <- data.frame(x = columns[[nm]], stringsAsFactors = FALSE)
+    for (dir in c("asc", "desc")) {
+      js <- run_pipeline_js(paste(
+        wire_js(df, "d"),
+        sprintf("out = P.sortRows(d.x, '%s', (a, b) => a < b ? -1 : a > b ? 1 : 0);", dir)))
+      want <- sv_rows_order(df, sort = list(col = "x", dir = dir))
+      expect_identical(as.integer(unlist(js)) + 1L, want, info = paste(nm, dir))
+    }
+  }
+})
+
+test_that("a server-rendered cell marks a missing value and keeps NaN and Inf", {
+  df <- data.frame(x = c(1, NA, NaN, Inf, -Inf), s = c("NA", NA, "a", "b", "c"),
+                   stringsAsFactors = FALSE)
+  rows <- strsplit(as.character(sv_rows_html(df, names(df), 5L)), "\n")[[1]]
+  cells <- unlist(regmatches(rows, gregexpr("<td[^>]*>[^<]*</td>", rows)))
+  expect_identical(cells[c(1, 3, 5, 7, 9)], c(
+    '<td class="is-number">1</td>',
+    '<td class="is-number" data-na="1">NA</td>',
+    '<td class="is-number" data-na="1">NaN</td>',
+    '<td class="is-number">Inf</td>',
+    '<td class="is-number">-Inf</td>'))
+  expect_identical(cells[c(2, 4)], c("<td>NA</td>", '<td data-na="1">NA</td>'))
+  js <- run_pipeline_js("out = [
+    String(P.cellValue('NaN', true, true)), P.cellValue('NA', true, true), P.cellValue('NA', false, false),
+    String(P.cellValue('-Inf', true, false)), P.cellValue('Inf', false, false), P.cellValue('2', true, false)];")
+  expect_identical(js, list("NaN", NULL, "NA", "-Infinity", "Inf", "2"))
+})
+
+test_that("a widget card shows, sorts and filters NaN and Inf as R does", {
+  skip_if_no_browser()
+  df <- data.frame(x = c(3, NaN, Inf, 1, NA, -Inf), s = c("NA", NA, "a", "b", "c", "d"),
+                   stringsAsFactors = FALSE)
+  dir <- withr::local_tempdir()
+  file <- file.path(dir, "w.html")
+  suppressMessages(save_sideview(sideview_widget(t = df), file, selfcontained = FALSE))
+  b <- chromote::ChromoteSession$new()
+  withr::defer(b$close())
+  sv_navigate(b, paste0("file:///", normalizePath(file, winslash = "/")))
+  sv_wait_js(b, "document.querySelectorAll('.sideview-card tbody td').length > 0")
+  column <- function(i) sprintf(
+    "Array.from(document.querySelectorAll('.sideview-card tbody tr:not(.sideview-virtual-spacer)')).map(r => r.cells[%d].textContent).join(',')", i)
+  expect_identical(sv_js(b, column(0)), "3,NaN,Inf,1,NA,-Inf")
+  expect_identical(sv_js(b, column(1)), "NA,NA,a,b,c,d")
+  sv_js(b, "document.querySelector('.sideview-card')._virtualTable.sort(0, 'x', 'asc'); true")
+  expect_identical(sv_js(b, column(0)), "-Inf,1,3,Inf,NaN,NA")
+  sv_js(b, "document.querySelector('.sideview-card')._virtualTable.sort(0, 'x', 'desc'); true")
+  expect_identical(sv_js(b, column(0)), "Inf,3,1,-Inf,NaN,NA")
+  sv_js(b, "document.querySelector('.sideview-card')._virtualTable.filter(0, 'x', 'gt', '2'); true")
+  expect_identical(sv_js(b, column(0)), "Inf,3")
+})

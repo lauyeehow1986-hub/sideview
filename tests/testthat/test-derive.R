@@ -634,3 +634,14 @@ test_that("a derive request keeps na_never only as a single TRUE on a join with 
   expect_true(clean(TRUE)$na_never)
   for (bad in list(FALSE, "TRUE", 1, NULL)) expect_null(clean(bad)$na_never)
 })
+
+test_that("a derived card reaches the browser with its NaN and Inf", {
+  x <- data.frame(k = c(1, NaN, Inf, -Inf, NA), v = c(NaN, Inf, -Inf, 1, NA))
+  y <- data.frame(k = 99)
+  got <- sv_derive_rows("unmatched", list(x = x, y = y), list(by = list(list(x = "k", y = "k")), side = "x"))
+  card <- sv_card_payload(sv_normalize(got, name = "u"))
+  expect_identical(card$encoded, list("k", "v"))
+  js <- run_pipeline_js(paste(wire_js(got, "d"), "out = [d.k.map(String), d.v.map(String)];"))
+  expect_identical(unlist(js[[1]]), c("1", "NaN", "Infinity", "-Infinity", "null"))
+  expect_identical(unlist(js[[2]]), c("NaN", "Infinity", "-Infinity", "1", "null"))
+})

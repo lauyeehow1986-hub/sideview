@@ -1635,3 +1635,20 @@ test_that("a module does not show ai_values mistakes to the page's user", {
   )
   expect_length(cap$prompts, 1L)
 })
+
+test_that("a module payload encodes NaN and Inf on the preview rows", {
+  df <- data.frame(x = c(1, NA, NaN, Inf, -Inf, 6), s = c("Inf", "b", "c", "d", "e", "f"),
+                   stringsAsFactors = FALSE)
+  p <- sv_card_payload(sv_normalize(df, name = "t"), 5L)
+  expect_identical(p$encoded, list("x"))
+  expect_identical(p$data$x, list(1, NULL, "NaN", "Inf", "-Inf"))
+  expect_identical(p$data$s, df$s[1:5])
+  json <- as.character(shiny:::toJSON(list(card = p)))
+  expect_match(json, '"x":[1,null,"NaN","Inf","-Inf"]', fixed = TRUE)
+  expect_match(json, '"encoded":["x"]', fixed = TRUE)
+  # only the preview counts: no special value among the rows sent, no `encoded`
+  expect_null(sv_card_payload(sv_normalize(df[c(1, 2, 6), ], name = "t"), 5L)$encoded)
+  # the rows R sends later read as R prints them
+  w <- sv_rows_window(df, list(offset = 0, limit = 10))
+  expect_identical(w$columns$x, c("1", NA, "NaN", "Inf", "-Inf", "6"))
+})

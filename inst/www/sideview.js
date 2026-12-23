@@ -158,8 +158,7 @@ function sendToShiny(name, value) {
         this.colNames.forEach(function (cn) { extracted[cn] = []; });
         existingRows.forEach(function (tr) {
           self.colNames.forEach(function (cn, colIdx) {
-            var cell = tr.cells[colIdx];
-            extracted[cn].push(cell ? cell.textContent : '');
+            extracted[cn].push(domCellValue(tr.cells[colIdx]));
           });
         });
         this.data = extracted;
@@ -238,9 +237,24 @@ function sendToShiny(name, value) {
     return '';
   };
 
+  function compareCellText(a, b) {
+    return _sideviewCollator
+      ? _sideviewCollator.compare(a, b)
+      : a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+  }
+
   // What a cell shows for a value: "NA" for a missing one. The card render and cellText share it.
   function cellDisplay(val) {
-    return (val === null || val === undefined) ? 'NA' : val;
+    if (val === null || val === undefined) return 'NA';
+    return typeof val === 'number' ? global.SideviewPipeline.numText(val) : val;
+  }
+
+  // The value of a server-rendered cell (see sv_rows_html()).
+  function domCellValue(cell) {
+    if (!cell) return '';
+    return global.SideviewPipeline.cellValue(cell.textContent,
+      !!(cell.classList && cell.classList.contains('is-number')),
+      !!(cell.hasAttribute && cell.hasAttribute('data-na')));
   }
 
   /**
@@ -400,30 +414,9 @@ function sendToShiny(name, value) {
         this.reapplyFilter();
       }
     } else {
-      var indices = [];
-      for (var i = 0; i < this.totalRows; i++) indices.push(i);
-
-      var self = this;
-      indices.sort(function (a, b) {
-        var valA = self.getCellValue(a, colName, colIndex);
-        var valB = self.getCellValue(b, colName, colIndex);
-
-        var numA = parseFloat(valA);
-        var numB = parseFloat(valB);
-        var isNum = !isNaN(numA) && !isNaN(numB) && valA !== '' && valB !== '' && valA !== 'NA' && valB !== 'NA';
-
-        var cmp = 0;
-        if (isNum) {
-          cmp = numA - numB;
-        } else {
-          var strA = String(valA || '');
-          var strB = String(valB || '');
-          cmp = _sideviewCollator
-            ? _sideviewCollator.compare(strA, strB)
-            : strA.localeCompare(strB, undefined, { numeric: true, sensitivity: 'base' });
-        }
-        return direction === 'asc' ? cmp : -cmp;
-      });
+      var values = [];
+      for (var i = 0; i < this.totalRows; i++) values.push(this.getCellValue(i, colName, colIndex));
+      var indices = global.SideviewPipeline.sortRows(values, direction, compareCellText);
 
       this.activeSortIndices = indices;
       if (this.currentFilter) {
@@ -3554,10 +3547,21 @@ function sendToShiny(name, value) {
       body.appendChild(table);
 
       // Initialize VirtualTable for high-performance DOM viewport
+      // NaN and Inf arrive as strings in the columns `encoded` names; decode them here, once, into
+      // a copy, so the card data itself stays as it was sent
+      var values = cardData.data;
+      var encoded = asArray(cardData.encoded);
+      if (encoded.length) {
+        values = Object.assign({}, values);
+        encoded.forEach(function (col) {
+          if (values[col]) values[col] = global.SideviewPipeline.decodeDoubles(asArray(values[col]));
+        });
+      }
+
       var vTable = new VirtualTable(table, {
         rowHeight: self.rowHeightNow(),
         buffer: 10,
-        data: cardData.data,
+        data: values,
         colNames: colNames,
         colTypes: colTypes
       });
@@ -7273,7 +7277,7 @@ function sendToShiny(name, value) {
     box.classList.add('is-' + (d.status === 'warning' ? 'warn' : d.status));
     var preview = rowsBasis(this.cardElByName(s.table)) === 'preview' || rowsBasis(this.cardElByName(s.supp)) === 'preview';
     var sample = function (r) {
-      var v = function (x) { return x === null || x === undefined ? 'NA' : String(x); };
+      var v = function (x) { return x === null || x === undefined ? 'NA' : global.SideviewPipeline.numText(x); };
       return [v(r.USUBJID), r.IDVAR === '' ? '(subject)' : v(r.IDVAR), v(r.IDVARVAL), v(r.QNAM)].join(' ');
     };
     var samples = function (head, list) {
@@ -7300,7 +7304,7 @@ function sendToShiny(name, value) {
     var newCols = d.columns.map(function (c) { return String(c && c.name); });
     var shown = keyCols.concat(newCols.filter(function (c) { return keyCols.indexOf(c) < 0; }));
     var cell = function (v) {
-      return v === null || v === undefined ? '<td class="is-na">NA</td>' : '<td>' + esc(v) + '</td>';
+      return v === null || v === undefined ? '<td class="is-na">NA</td>' : '<td>' + esc(cellDisplay(v)) + '</td>';
     };
     var html = [
       '<p class="sideview-joincheck-title sideview-suppcheck-title">' + esc(title) + '</p>',
@@ -8661,7 +8665,7 @@ function sendToShiny(name, value) {
           body.push(names.map(function (nm) {
             if (hide.indexOf(s.name + '.' + nm) >= 0) return '[hidden]';
             var v = x.cols[nm][i];
-            return v === null || v === undefined ? '' : String(v);
+            return v === null || v === undefined ? '' : P.numText(v);
           }));
         }
         samples.push({ name: s.name, header: names, rows: body });
@@ -10210,22 +10214,9 @@ function sendToShiny(name, value) {
         btn.classList.add('active');
         setIcon(btn, nextState === 'asc' ? 'sortAsc' : 'sortDesc');
 
-        rows.sort(function (a, b) {
-          var cellA = a.cells[colIndex] ? a.cells[colIndex].textContent.trim() : '';
-          var cellB = b.cells[colIndex] ? b.cells[colIndex].textContent.trim() : '';
-
-          var numA = parseFloat(cellA);
-          var numB = parseFloat(cellB);
-          var isNum = !isNaN(numA) && !isNaN(numB) && cellA !== '' && cellB !== '';
-
-          var cmp = 0;
-          if (isNum) {
-            cmp = numA - numB;
-          } else {
-            cmp = cellA.localeCompare(cellB, undefined, { numeric: true, sensitivity: 'base' });
-          }
-          return nextState === 'asc' ? cmp : -cmp;
-        });
+        var sortValues = rows.map(function (tr) { return domCellValue(tr.cells[colIndex]); });
+        rows = global.SideviewPipeline.sortRows(sortValues, nextState, compareCellText)
+          .map(function (i) { return rows[i]; });
 
         var cardNameFallback = cardEl.dataset.cardName || 'df';
         var arrangeCodeFallback = self.recordSort(cardNameFallback, colName, nextState);
@@ -10421,10 +10412,7 @@ function sendToShiny(name, value) {
       } else {
         var rows = table.querySelectorAll('tbody tr');
         totalRowsCount = rows.length;
-        var cells = Array.prototype.map.call(rows, function (tr) {
-          var cell = tr.cells[colIndex];
-          return cell ? cell.textContent : '';
-        });
+        var cells = Array.prototype.map.call(rows, function (tr) { return domCellValue(tr.cells[colIndex]); });
         var hits = {};
         global.SideviewPipeline.filterRows({ x: cells }, { x: colType }, { col: 'x', op: op, val: val })
           .forEach(function (row) { hits[row] = true; });

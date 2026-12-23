@@ -57,18 +57,29 @@ keep_lazy <- function(case, kind) {
   })
 }
 
-# filterRows() in node, one call for all cases. `cells` turns a case's values into the cells it
-# gets: by default the contract's own values, which keep NaN and Inf (the widget's JSON sends
-# null for those until Task 4).
-keep_js <- function(cases, cells = function(case) case$values) {
-  payload <- lapply(cases, function(case) {
-    list(columns = list(x = I(cells(case))), types = list(x = case$type),
-         spec = c(list(col = "x"), case$filter))
-  })
-  out <- run_pipeline_js(sprintf(
-    "out = %s.map(c => P.filterRows(c.columns, c.types, c.spec));",
-    jsonlite::toJSON(payload, auto_unbox = TRUE, null = "null", digits = NA)
-  ))
+# The data of a card as the widget sends it (sv_encode_card(), then htmlwidgets' own JSON), as
+# JavaScript statements that leave it, decoded once, in `const <var>` (an object of columns).
+wire_js <- function(df, var) {
+  card <- sideview:::sv_encode_card(list(data = df))
+  sprintf("const %1$s = %2$s; for (const c of %3$s) %1$s[c] = P.decodeDoubles(%1$s[c]);",
+          var, htmlwidgets:::toJSON(card$data), jsonlite::toJSON(as.list(card$encoded), auto_unbox = TRUE))
+}
+
+# filterRows() in node, one call for all cases. By default the cells are what the widget holds:
+# the case's column through the wire. `cells(case)` gives a JavaScript expression for them instead.
+keep_js <- function(cases, cells = NULL) {
+  body <- vapply(seq_along(cases), function(i) {
+    case <- cases[[i]]
+    get_cells <- if (is.null(cells)) {
+      paste(wire_js(contract_frame(case)["x"], "d"), "const cells = d.x;")
+    } else {
+      paste0("const cells = ", cells(case), ";")
+    }
+    sprintf("{ %s out.push(P.filterRows({x: cells}, %s, %s)); }", get_cells,
+            jsonlite::toJSON(list(x = case$type), auto_unbox = TRUE),
+            jsonlite::toJSON(c(list(col = "x"), case$filter), auto_unbox = TRUE, null = "null"))
+  }, "")
+  out <- run_pipeline_js(paste(c("out = [];", body), collapse = "\n"))
   lapply(out, function(kept) as.integer(unlist(kept)) + 1L)
 }
 
