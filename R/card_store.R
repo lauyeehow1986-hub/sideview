@@ -163,8 +163,11 @@ sv_card_payload <- function(card, preview_rows = NULL, encode = TRUE) {
     if (any(num)) card$numeric_cols <- as.list(names(card$data)[num])
     # jsonlite cannot write haven's classes: the values go out plain
     for (j in which(vapply(card$data, inherits, logical(1), "haven_labelled"))) {
+      missing <- is.na(card$data[[j]])
       plain <- unclass(card$data[[j]])
       attributes(plain) <- NULL
+      # a declared missing value (SPSS na_values / na_range) goes out as NA; NaN stays NaN
+      plain[missing & !(if (is.double(plain)) is.nan(plain) else FALSE)] <- NA
       card$data[[j]] <- plain
     }
   }

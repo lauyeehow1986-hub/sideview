@@ -519,3 +519,25 @@ test_that("a labelled column filters in the widget as R filters it, and the code
   types <- sv_js(b, "document.querySelector('.sideview-container')._sideviewInstance.tableSchemas()[0].columns.map(c => c.type).join(',')")
   expect_identical(types, "numeric,haven_labelled")
 })
+
+test_that("a declared missing value is missing in the widget", {
+  skip_if_no_browser()
+  skip_if_not_installed("haven")
+  df <- data.frame(v = haven::labelled_spss(c(1, 99, NA, 2, NaN), na_values = 99),
+                   r = haven::labelled_spss(c(1, 2, 50, NA, 60), na_range = c(40, 60)),
+                   s = haven::labelled_spss(c("a", "z", "b", NA, "c"), na_values = "z"))
+  rows <- "Array.from(document.querySelectorAll('.sideview-card tbody tr:not(.sideview-virtual-spacer)')).map(r => +r.dataset.rowIndex + 1).join(',')"
+  for (col in names(df)) for (op in c("is_na", "not_na")) {
+    filter <- list(col = col, op = op, val = "")
+    st <- new_sideview_state(cards = list(list(
+      id = "card_1", name = "t", x = 40, y = 40, width = 420, height = 320, minimized = FALSE,
+      sorts = list(), filters = list(filter))))
+    file <- file.path(withr::local_tempdir(), "w.html")
+    suppressMessages(save_sideview(sideview_widget(t = df, state = st), file, selfcontained = FALSE))
+    b <- chromote::ChromoteSession$new()
+    withr::defer(b$close())
+    sv_navigate(b, paste0("file:///", normalizePath(file, winslash = "/")))
+    sv_wait_js(b, "!!(document.querySelector('.sideview-card') || {})._virtualTable && !!document.querySelector('.sideview-card')._virtualTable.currentFilter")
+    expect_identical(sv_js(b, rows), paste(sv_rows_order(df, filter = filter), collapse = ","), info = paste(col, op))
+  }
+})
