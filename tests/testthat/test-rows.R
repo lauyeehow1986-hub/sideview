@@ -156,3 +156,19 @@ test_that("filters that differ only in their options do not share a cached row o
   expect_equal(count(inf = TRUE), 2L)
   expect_equal(count(sentinels = "1"), 2L)
 })
+
+test_that("a filter on a column the table does not have is refused, for every operator", {
+  df <- data.frame(n = c(1, NA, 3))
+  for (op in sv_filter_ops) {
+    err <- expect_error(sv_rows_window(df, list(filter = list(col = "gone", op = op, val = "1"))),
+                        class = "sv_filter_refused")
+    expect_identical(conditionMessage(err), "Unknown filter column: gone")
+  }
+  # a forged request can send anything as the column
+  expect_error(sv_rows_order(df, filter = list(col = c("n", "n"), op = "is_na", val = "")),
+               class = "sv_filter_refused")
+  # no filter, or no column, is still no filter
+  expect_identical(sv_rows_order(df, filter = NULL), 1:3)
+  expect_identical(sv_rows_order(df, filter = list(op = "is_na", val = "")), 1:3)
+  expect_identical(sv_rows_order(df, filter = list(col = NULL, op = "equals", val = "1")), 1:3)
+})

@@ -156,6 +156,17 @@ sv_card_payload <- function(card, preview_rows = NULL, encode = TRUE) {
     labels <- lapply(card$data, function(col) attr(col, "label", exact = TRUE))
     labels <- Filter(function(l) is.character(l) && length(l) == 1L, labels)
     if (length(labels)) card$col_labels <- labels
+    # col_types keeps the class name, so say which of the other classes R filters as numbers
+    num <- vapply(card$data, function(x) {
+      is.numeric(x) && !class(x)[1] %in% c("numeric", "integer")
+    }, logical(1))
+    if (any(num)) card$numeric_cols <- as.list(names(card$data)[num])
+    # jsonlite cannot write haven's classes: the values go out plain
+    for (j in which(vapply(card$data, inherits, logical(1), "haven_labelled"))) {
+      plain <- unclass(card$data[[j]])
+      attributes(plain) <- NULL
+      card$data[[j]] <- plain
+    }
   }
   if (!is.null(card$cdisc)) card$cdisc <- sv_cdisc_wire_tag(card$cdisc)
   if (!is.null(card$col_types) && is.character(card$col_types)) {

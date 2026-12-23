@@ -1652,3 +1652,30 @@ test_that("a module payload encodes NaN and Inf on the preview rows", {
   w <- sv_rows_window(df, list(offset = 0, limit = 10))
   expect_identical(w$columns$x, c("1", NA, "NaN", "Inf", "-Inf", "6"))
 })
+
+test_that("a refused filter gets an error reply with the module's ns, and the session answers on", {
+  cards <- list(d = data.frame(n = c(1, NA, 3), s = c("a", "", NA)))
+  shiny::testServer(sideviewServer, args = list(id = "cv", cards = cards), {
+    px <- session$getReturned()
+    session$setInputs(sideview_ready = list(nonce = 1))
+    id <- px$ctl$store$get("d")$id
+    ask <- function(version, filter) {
+      session$setInputs(sideview_rows_request = list(card_id = id, version = version, offset = 0L,
+                                                     limit = 10L, filter = filter))
+      m <- msgs(session, "sideview_rows")
+      m[[length(m)]]$message
+    }
+    bad <- list(
+      list(filter = list(col = "n", op = "bogus", val = ""), error = "Unknown filter operator"),
+      list(filter = list(col = "n", op = "is_na", val = "", blank = TRUE), error = "text column"),
+      list(filter = list(col = "gone", op = "is_na", val = ""), error = "Unknown filter column: gone"))
+    for (i in seq_along(bad)) {
+      reply <- ask(i, bad[[i]]$filter)
+      expect_match(reply$error, bad[[i]]$error, fixed = TRUE)
+      expect_identical(reply$ns, session$ns(""))
+    }
+    good <- ask(9, list(col = "s", op = "is_na", val = "", blank = TRUE))
+    expect_null(good$error)
+    expect_equal(good$total, 2L)
+  })
+})

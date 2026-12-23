@@ -70,6 +70,8 @@ function sendToShiny(name, value) {
     this.buffer = this.options.buffer !== undefined ? this.options.buffer : 10;
     this.colNames = this.options.colNames ? this.options.colNames.slice() : [];
     this.colTypes = this.options.colTypes || {};
+    // columns R treats as numbers although their class name (in colTypes) does not say so
+    this.numericCols = this.options.numericCols || [];
     this.data = this.options.data || null;
 
     this.totalRows = 0;
@@ -192,6 +194,14 @@ function sendToShiny(name, value) {
   VirtualTable.prototype.sourceColName = function (colName) {
     var pos = this.colNames.indexOf(colName);
     return pos >= 0 && this.sourceColNames[pos] !== undefined ? this.sourceColNames[pos] : colName;
+  };
+
+  // The type a filter goes by: "numeric" for a column R calls numeric, else its class name.
+  VirtualTable.prototype.filterType = function (colName) {
+    var source = this.sourceColName(colName);
+    if (this.numericCols.indexOf(source) >= 0) return 'numeric';
+    // a UI rename leaves colTypes under the source name
+    return this.colTypes[colName] || this.colTypes[source] || '';
   };
 
   VirtualTable.prototype.attachScrollListener = function () {
@@ -474,8 +484,7 @@ function sendToShiny(name, value) {
     var colIndex = this.currentFilter.colIndex;
     var values = [];
     for (var i = 0; i < this.totalRows; i++) values.push(this.getCellValue(i, colName, colIndex));
-    // a UI rename leaves colTypes under the source name
-    var type = this.colTypes[colName] || this.colTypes[this.sourceColName(colName)];
+    var type = this.filterType(colName);
     var kept = {};
     global.SideviewPipeline.filterRows({ x: values }, { x: type },
       missingOptions({ col: 'x', op: this.currentFilter.operator, val: this.currentFilter.value }, this.currentFilter))
@@ -3573,7 +3582,8 @@ function sendToShiny(name, value) {
         buffer: 10,
         data: values,
         colNames: colNames,
-        colTypes: colTypes
+        colTypes: colTypes,
+        numericCols: asArray(cardData.numeric_cols)
       });
       cardEl._virtualTable = table._virtualTable = vTable;
     } else if (cardData.html_content) {
@@ -7358,8 +7368,11 @@ function sendToShiny(name, value) {
       var el = card.element;
       if (!el) return;
       var cols = [];
+      var vt = el._virtualTable;
       el.querySelectorAll('thead th[data-col-name]').forEach(function (th) {
-        cols.push({ name: th.dataset.colName, type: th.dataset.colType || '' });
+        var name = th.dataset.colName;
+        var numeric = vt && vt.numericCols.indexOf(vt.sourceColName(name)) >= 0;
+        cols.push({ name: name, type: numeric ? 'numeric' : th.dataset.colType || '' });
       });
       out.push({ name: card.name || el.dataset.cardName, columns: cols });
     });
@@ -10286,9 +10299,11 @@ function sendToShiny(name, value) {
     var th = btn.closest ? btn.closest('th') : null;
     var colType = (th && th.dataset && th.dataset.colType) ||
                   (vt && vt.colTypes ? vt.colTypes[colName] : '') || '';
-    var typeKnown = colType !== '';
-    var isTextCol = !!TEXT_COL_TYPES[colType];
-    var isNumericCol = !!NUMERIC_COL_TYPES[colType];
+    // what the filter goes by; the popover still names the class
+    var filterType = vt ? vt.filterType(colName) : colType;
+    var typeKnown = filterType !== '';
+    var isTextCol = !!TEXT_COL_TYPES[filterType];
+    var isNumericCol = !!NUMERIC_COL_TYPES[filterType];
 
     var popover = document.createElement('div');
     popover.className = 'sideview-filter-popover';
@@ -10425,7 +10440,7 @@ function sendToShiny(name, value) {
         totalRowsCount = rows.length;
         var cells = Array.prototype.map.call(rows, function (tr) { return domCellValue(tr.cells[colIndex]); });
         var hits = {};
-        global.SideviewPipeline.filterRows({ x: cells }, { x: colType }, { col: 'x', op: op, val: val })
+        global.SideviewPipeline.filterRows({ x: cells }, { x: filterType }, { col: 'x', op: op, val: val })
           .forEach(function (row) { hits[row] = true; });
         rows.forEach(function (tr, i) {
           if (hits[i]) {
@@ -10441,7 +10456,7 @@ function sendToShiny(name, value) {
 
       var numericForCode = typeKnown ? isNumericCol : !isNaN(Number(val));
       var lazyKind = self.tableLazyKind(cardName);
-      var condExpr = global.SideviewPipeline.headerCondition(colName, op, val, numericForCode, lazyKind, colType);
+      var condExpr = global.SideviewPipeline.headerCondition(colName, op, val, numericForCode, lazyKind, filterType);
 
       // The preview holds one header filter per table, and so does the pipeline.
       cardEl.querySelectorAll('.sideview-filter-btn.active').forEach(function (b) {
@@ -10450,7 +10465,7 @@ function sendToShiny(name, value) {
       self.pipeline.add({
         kind: 'filter', key: headerFilterKey(cardName), table: cardName,
         conds: [condExpr], source: 'header',
-        specs: [{ col: colName, op: op, val: val, numeric: numericForCode, type: colType, header: true }],
+        specs: [{ col: colName, op: op, val: val, numeric: numericForCode, type: filterType, header: true }],
         condCols: [colName]
       }, 'filter');
       var filterCode = self.generatedCode;

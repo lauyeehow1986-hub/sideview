@@ -409,8 +409,8 @@ test_that("lazy row windows clamp and memoise like the in-memory path", {
 
   for (req in list(list(offset = -5, limit = 0), list(offset = 3, limit = 99999),
                    list(), list(offset = "7", limit = "4"),
-                   list(sort = list(col = "nope", dir = "asc"),
-                        filter = list(col = "nope", op = "equals", val = "1")))) {
+                   # an unknown sort column is still ignored; an unknown filter column is refused (below)
+                   list(sort = list(col = "nope", dir = "asc")))) {
     expect_equal(sv_lazy_rows_window(tbl, req), sv_rows_window(df, req), tolerance = 1e-12)
   }
 
@@ -3441,4 +3441,20 @@ test_that("a sentinel matches no date-time, on a lazy card as in memory", {
   req <- list(filter = list(col = "t", op = "is_na", val = "", sentinels = "2024-01-01 10:00:00"))
   expect_equal(sv_rows_window(df, req)$total, 1L)
   expect_equal(sv_lazy_rows_window(dplyr::tbl(con, "dt"), req)$total, 1)
+})
+
+test_that("a filter on a column a lazy table does not have is refused as in memory", {
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("dbplyr")
+  con <- DBI::dbConnect(duckdb::duckdb())
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  DBI::dbWriteTable(con, "t", data.frame(n = c(1, NA, 3)))
+  tbl <- dplyr::tbl(con, "t")
+  for (op in sv_filter_ops) {
+    err <- expect_error(sv_lazy_rows_window(tbl, list(offset = 0, limit = 5,
+                                                      filter = list(col = "gone", op = op, val = "1"))),
+                        class = "sv_filter_refused")
+    expect_identical(conditionMessage(err), "Unknown filter column: gone")
+  }
+  expect_equal(sv_lazy_rows_window(tbl, list(offset = 0, limit = 5, filter = list(op = "is_na", val = "")))$total, 3)
 })

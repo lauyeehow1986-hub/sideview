@@ -22,6 +22,14 @@ sv_filter_refuse <- function(message) {
                  list(message = message, call = NULL)))
 }
 
+# A filter that names a column the table does not have is refused: ignoring it would show the whole
+# table as if it were filtered. No filter, or no `col`, is no filter. Used by both R twins.
+sv_filter_check_col <- function(filter, cols) {
+  col <- filter$col
+  if (is.null(col) || (is.character(col) && length(col) == 1L && col %in% cols)) return(invisible(NULL))
+  sv_filter_refuse(paste("Unknown filter column:", paste(format(unlist(col)), collapse = ", ")))
+}
+
 #' The values typed into a sentinel box
 #'
 #' Split on commas, with space, tab, CR and LF trimmed, empty items dropped and first occurrences
@@ -124,7 +132,8 @@ sv_filter_condition <- function(col, op, value, numeric = FALSE, opts = list()) 
 # not_na, optionally blank, inf and sentinels.
 sv_rows_order <- function(df, sort = NULL, filter = NULL) {
   idx <- seq_len(nrow(df))
-  if (!is.null(filter) && !is.null(filter$col) && filter$col %in% names(df)) {
+  sv_filter_check_col(filter, names(df))
+  if (!is.null(filter) && !is.null(filter$col)) {
     opts <- sv_filter_opts(filter, df[[filter$col]])
     cond <- sv_filter_condition(
       filter$col, opts$op, filter$val %||% "",

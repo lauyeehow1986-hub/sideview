@@ -662,7 +662,8 @@ sv_lazy_rows_window <- function(tbl, req, order_cache = NULL) {
 
   keep <- NULL
   filter <- req$filter
-  if (!is.null(filter) && !is.null(filter$col) && filter$col %in% cols) {
+  sv_filter_check_col(filter, cols)
+  if (!is.null(filter) && !is.null(filter$col)) {
     fcol <- zero[[filter$col]]
     opts <- sv_filter_opts(filter, fcol)
     keep <- sv_lazy_filter_expr(

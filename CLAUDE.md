@@ -63,7 +63,10 @@ rstudio bridge: R/rstudio.R
   `not_na` have `val = ""` and optional `blank` (character and factor columns), `inf` (numeric columns) and
   `sentinels` (the comma-separated text as typed). R in memory, lazy, JS and the generated code read them alike
   (`inst/extdata/filter-contract.json`). A spec R refuses raises `sv_filter_refused`: an `error` reply in
-  `sideview_rows`, never the lazy-to-preview fallback.
+  `sideview_rows`, never the lazy-to-preview fallback. A filter naming a column the table does not have is refused
+  too. A card payload lists in `numeric_cols` the columns R filters as numbers under another class name (a
+  haven-labelled double, integer64); `VirtualTable.filterType()` reads it, `col_types` keeps the class name, and
+  haven-labelled values go out as plain vectors (jsonlite cannot write the class).
 - `sideview_code_update` carries `source`: `event` (echo of a client step; ignored), `auto_clean`
   (appended as a custom step), `copilot` (offered in the chat bubble only), `ai`/absent (replaces the pipeline).
 - Keep this list in sync when adding inputs/messages.

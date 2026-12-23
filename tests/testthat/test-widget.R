@@ -472,3 +472,50 @@ test_that("a widget restores a saved is_na filter with its options, and saves it
   b <- restored(list(col = "s", op = "not_na", val = "", blank = TRUE, sentinels = "Unknown"))
   expect_identical(sv_js(b, column), "Inf,-99")
 })
+
+test_that("a labelled column filters in the widget as R filters it, and the code says the same", {
+  skip_if_no_browser()
+  skip_if_not_installed("haven")
+  df <- data.frame(n = haven::labelled(c(1, -99, Inf, NA), c(Missing = -99), label = "Score"),
+                   s = haven::labelled(c("a", " ", "Unknown", NA), c(A = "a"), label = "Answer"))
+  open <- function(filter = NULL) {
+    st <- if (!is.null(filter)) new_sideview_state(cards = list(list(
+      id = "card_1", name = "t", x = 40, y = 40, width = 420, height = 320, minimized = FALSE,
+      sorts = list(), filters = list(filter))))
+    file <- file.path(withr::local_tempdir(.local_envir = parent.frame()), "w.html")
+    suppressMessages(save_sideview(sideview_widget(t = df, state = st), file, selfcontained = FALSE))
+    b <- chromote::ChromoteSession$new()
+    withr::defer(b$close(), envir = parent.frame())
+    sv_navigate(b, paste0("file:///", normalizePath(file, winslash = "/")))
+    sv_wait_js(b, "!!(document.querySelector('.sideview-card') || {})._virtualTable")
+    b
+  }
+  rows <- "Array.from(document.querySelectorAll('.sideview-card tbody tr:not(.sideview-virtual-spacer)')).map(r => +r.dataset.rowIndex + 1).join(',')"
+  in_r <- function(filter) paste(sv_rows_order(df, filter = filter), collapse = ",")
+
+  for (filter in list(
+    list(col = "n", op = "is_na", val = "", inf = TRUE, sentinels = "-99.0"),
+    list(col = "n", op = "not_na", val = "", inf = TRUE, sentinels = "-99.0"),
+    list(col = "s", op = "is_na", val = "", blank = TRUE, sentinels = "Unknown"),
+    list(col = "s", op = "not_na", val = "", blank = TRUE, sentinels = "Unknown"))) {
+    b <- open(filter)
+    sv_wait_js(b, "!!document.querySelector('.sideview-card')._virtualTable.currentFilter")
+    expect_identical(sv_js(b, rows), in_r(filter), info = paste(filter$col, filter$op))
+  }
+
+  # the header popover: the rows and the code it writes read "-99.0" as the number R reads
+  b <- open()
+  expect_match(sv_js(b, "document.querySelector('.sideview-card th').textContent"), "(haven_labelled)", fixed = TRUE)
+  sv_stk_click(b, ".sideview-filter-btn[data-col-name=\"n\"]")
+  sv_js(b, "(() => { document.querySelector('.sideview-filter-select').value = 'equals';
+    document.querySelector('.sideview-filter-input').value = '-99.0'; return true; })()")
+  sv_stk_click(b, ".sideview-filter-apply")
+  expect_identical(sv_js(b, rows), in_r(list(col = "n", op = "equals", val = "-99.0")))
+  code <- sv_js(b, "document.querySelector('.sideview-container')._sideviewInstance.generatedCode")
+  expect_match(code, "dplyr::filter(n == -99", fixed = TRUE)
+
+  # the drawer builder knows the column is numeric too
+  sv_js(b, "(() => { document.querySelector('.sideview-container')._sideviewInstance.pipeline.clear(); return true; })()")
+  types <- sv_js(b, "document.querySelector('.sideview-container')._sideviewInstance.tableSchemas()[0].columns.map(c => c.type).join(',')")
+  expect_identical(types, "numeric,haven_labelled")
+})
