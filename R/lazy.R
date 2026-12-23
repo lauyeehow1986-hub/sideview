@@ -569,7 +569,8 @@ sv_lazy_filter_expr <- function(col, op, value, numeric = FALSE, kind = NULL, tz
   lit <- if (num_ok) as.numeric(format(as.numeric(value), digits = 15)) else value
   # NaN is "not a number" to R (the comparison is NA, the row is dropped) but the
   # largest number to duckdb, so comparisons on doubles skip it explicitly.
-  cmp <- function(e) if (isTRUE(numeric) && double) rlang::expr(!isnan(!!sym) & !!e) else e
+  # (a text comparison reads NaN as "NaN", and R keeps that row)
+  cmp <- function(e) if (num_ok && double) rlang::expr(!isnan(!!sym) & !!e) else e
   switch(op,
     contains = {
       target <- sv_lazy_text_expr(sym, kind, tz, tz_range)

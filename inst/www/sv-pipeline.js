@@ -102,6 +102,155 @@
     return 'TRUE';
   }
 
+  // A column type (class(col)[1], an Arrow type name, data-col-type) as the filters tell them apart.
+  // null: unknown to them (an ordered factor, a difftime, no type).
+  function colClass(type) {
+    var t = String(type || '');
+    if (NUMERIC_TYPES[t] || /^(u?int\d+|integer64|(half)?float\d*|decimal)/.test(t)) return 'number';
+    if (/^(character|chr|(large_)?(utf8|string))$/.test(t)) return 'text';
+    if (/^(factor|fct|dictionary)/.test(t)) return 'factor';
+    if (/^(logical|lgl|bool)/.test(t)) return 'logical';
+    if (/^date/i.test(t) && !/^datetime/i.test(t)) return 'date';
+    if (/^(POSIXct|POSIXlt|timestamp|datetime)/i.test(t)) return 'datetime';
+    return null;
+  }
+
+  // The number as.numeric() reads in a cell or a typed value; null when it reads none.
+  function rNumber(v) {
+    if (typeof v === 'number') return v;
+    var m = /^\s*([+-]?)(.*?)\s*$/.exec(String(v));
+    var body = m[2];
+    var sign = m[1] === '-' ? -1 : 1;
+    if (/^inf(inity)?$/i.test(body)) return sign * Infinity;
+    if (/^nan$/i.test(body)) return NaN;
+    if (/^((\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?|0[xX][0-9a-fA-F]+)$/.test(body)) return sign * Number(body);
+    return null;
+  }
+
+  // [year, month, day, hour, minute, second] of a cell or a typed value; null when it is no date.
+  function dateParts(v) {
+    var m = /^\s*(\d{1,4})([-\/])(\d{1,2})\2(\d{1,2})(?:[T ](\d{1,2}):(\d{1,2})(?::(\d{1,2}(?:\.\d+)?))?)?/
+      .exec(String(v));
+    if (!m) return null;
+    var parts = [m[1], m[3], m[4], m[5] || 0, m[6] || 0, m[7] || 0].map(Number);
+    var d = new Date(Date.UTC(2000, parts[1] - 1, parts[2]));
+    return d.getUTCMonth() === parts[1] - 1 && d.getUTCDate() === parts[2] ? parts : null;
+  }
+
+  function compare(a, op, b) {
+    switch (op) {
+      case 'equals': return a === b;
+      case 'not_equals': return a !== b;
+      case 'gt': return a > b;
+      case 'gte': return a >= b;
+      case 'lt': return a < b;
+      case 'lte': return a <= b;
+    }
+    return true;
+  }
+
+  // The test one cell has to pass, as the generated dplyr::filter() reads it: case-sensitive,
+  // fixed-string `contains`, and missing values never match.
+  function cellTest(type, op, val) {
+    var cls = colClass(type);
+    var asked = cls === 'number' ? rNumber(val) : null;
+    // format(x, digits = 15), as the R code writes the number
+    if (asked !== null && isFinite(asked)) asked = Number(asked.toPrecision(15));
+    var day = cls === 'date' ? dateParts(val) : null;
+    var equality = op === 'equals' || op === 'not_equals';
+    return function (raw) {
+      if (raw === null || raw === undefined) return false;
+      // the text as.character() gives the value
+      var text = typeof raw === 'boolean' ? (raw ? 'TRUE' : 'FALSE') : String(raw);
+      if (raw === Infinity || raw === -Infinity) text = raw > 0 ? 'Inf' : '-Inf';
+      // a server-rendered cell shows a missing value as "NA"; only a text column can hold that text
+      if (cls && cls !== 'text' && cls !== 'factor' && (text === 'NA' || text === '')) return false;
+      if (op === 'contains') return text.indexOf(val) !== -1;
+
+      if (cls === 'number') {
+        // a value R reads no number in is compared as text; "greater than" has no answer then
+        if (asked === null || isNaN(asked)) return equality && compare(text, op, val);
+        var n = rNumber(raw);
+        return n !== null && !isNaN(n) && compare(n, op, asked);
+      }
+      if (cls === 'date') {
+        var cell = dateParts(text);
+        if (!day || !cell) return false;
+        return compare(cell.slice(0, 3).join() === day.slice(0, 3).join() ? 0 : order(cell, day, 3), op, 0);
+      }
+      if (cls === 'text') {
+        return compare(equality ? text : text.localeCompare(val), op, equality ? val : 0);
+      }
+      if (cls === 'factor' || cls === 'logical') return equality && compare(text, op, val);
+      // a date-time, or a column of unknown type: by instant or by number when both read as one
+      var at = dateParts(text), when = dateParts(val);
+      if (at && when) return compare(order(at, when, 6), op, 0);
+      var x = rNumber(text), y = rNumber(val);
+      if (x !== null && y !== null && !isNaN(x) && !isNaN(y)) return compare(x, op, y);
+      return equality && compare(text, op, val);
+    };
+  }
+
+  // -1, 0 or 1 for the first n places of two number arrays.
+  function order(a, b, n) {
+    for (var i = 0; i < n; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
+    return 0;
+  }
+
+  /**
+   * The 0-based numbers of the rows a header filter keeps; the twin of sv_rows_order()'s filter.
+   * `columns` is {name: array of cells}, `types` {name: column type}, `spec` {col, op, val}.
+   * Cells are JSON values or the text of a server-rendered cell. No sorting, no DOM.
+   */
+  function filterRows(columns, types, spec) {
+    var cells = columns[spec.col] || [];
+    var val = String(spec.val === null || spec.val === undefined ? '' : spec.val);
+    var test = cellTest(types && types[spec.col], spec.op, val);
+    var kept = [];
+    for (var i = 0; i < cells.length; i++) if (test(cells[i])) kept.push(i);
+    return kept;
+  }
+
+  /**
+   * The header filter's condition as R code: what condition() writes, except that the value is
+   * always what was typed ("NA" is that text), and that on an arrow or duckdb table (`lazy`) the
+   * code keeps the rows the card shows. `type` is the column's type.
+   */
+  function headerCondition(col, op, val, numeric, lazy, type) {
+    var c = ident(col);
+    var cls = colClass(type);
+    // R's text of a logical is "TRUE" / "FALSE"; duckdb's is "true", and it reads "t" or "yes" as TRUE
+    var asText = 'dplyr::if_else(' + c + ', "TRUE", "FALSE")';
+    if (op === 'contains') {
+      if (lazy && !numeric && cls === 'logical') {
+        return 'stringr::str_detect(' + asText + ', ' + str(regexEscape(val)) + ')';
+      }
+      // str_detect() takes text only
+      var cast = numeric || cls === 'factor' || cls === 'date' || cls === 'datetime' || type === 'ordered';
+      return condition(col, op, val, cast, lazy);
+    }
+    var signs = { equals: '==', not_equals: '!=', gt: '>', gte: '>=', lt: '<', lte: '<=' };
+    if (!signs[op]) return 'TRUE';
+    var equality = op === 'equals' || op === 'not_equals';
+    var lit = numeric && val !== '' && !isNaN(Number(val)) ? String(Number(val)) : str(val);
+    var lhs = c;
+    var guard = '';
+    var asked = rNumber(val);
+    if (lazy && !numeric && cls === 'logical' && equality && val !== 'TRUE' && val !== 'FALSE') lhs = asText;
+    if (lazy && numeric && (asked === null || isNaN(asked))) {
+      // duckdb would cast the text to a number and fail
+      if (equality) lhs = 'as.character(' + c + ')';
+    } else if (lazy && numeric) {
+      // NaN is the largest number to duckdb and unequal to all to arrow; R's comparison drops it
+      if (lazy === 'arrow') {
+        if (op === 'not_equals') guard = ' & !is.na(' + c + ')';
+      } else if (op === 'gt' || op === 'gte' || op === 'not_equals') {
+        guard = ' & !isnan(' + c + ')';
+      }
+    }
+    return lhs + ' ' + signs[op] + ' ' + lit + guard;
+  }
+
   var JOIN_TYPES = ['left_join', 'inner_join', 'full_join', 'right_join', 'semi_join', 'anti_join'];
 
   function joinBy(pairs) {
@@ -342,11 +491,13 @@
           str(step.namesTo || 'name') + ', values_to = ' + str(step.valuesTo || 'value') + ')'];
       }
       case 'filter': {
-        // "contains" is written for the engine the chain is in when this step runs (a data frame
+        // A condition is written for the engine the chain is in when this step runs (a data frame
         // moved into duckdb by an earlier join cannot use grepl()): step.specs[i] holds its parts.
+        // `header` marks the header filter's own; other steps keep parts for "contains" only.
         var specs = step.specs || [];
         var conds = (step.conds || []).map(function (c, i) {
           var sp = specs[i];
+          if (sp && sp.header) return headerCondition(sp.col, sp.op, sp.val, sp.numeric, ctx.kind, sp.type);
           return sp && sp.op === 'contains'
             ? condition(sp.col, sp.op, sp.val, sp.numeric, ctx.kind)
             : c;
@@ -5095,6 +5246,8 @@
     str: str,
     literal: literal,
     condition: condition,
+    headerCondition: headerCondition,
+    filterRows: filterRows,
     verbs: verbs,
     describe: describe,
     RULE_SHAPES: RULE_SHAPES,

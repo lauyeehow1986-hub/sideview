@@ -8,12 +8,6 @@
   'use strict';
 
   // Helper to safely dispatch Shiny input values
-    // Helper to escape non-syntactic R column identifiers
-  function escapeColIdentifier(name) {
-    if (!name) return '';
-    return /^[a-zA-Z.][a-zA-Z0-9._]*$/.test(name) ? name : '`' + name.replace(/`/g, '\\`') + '`';
-  }
-
 function sendToShiny(name, value) {
     if (typeof global.Shiny !== 'undefined' && typeof global.Shiny.setInputValue === 'function') {
       global.Shiny.setInputValue(name, value, { priority: 'event' });
@@ -165,7 +159,7 @@ function sendToShiny(name, value) {
         existingRows.forEach(function (tr) {
           self.colNames.forEach(function (cn, colIdx) {
             var cell = tr.cells[colIdx];
-            extracted[cn].push(cell ? cell.textContent.trim() : '');
+            extracted[cn].push(cell ? cell.textContent : '');
           });
         });
         this.data = extracted;
@@ -473,44 +467,21 @@ function sendToShiny(name, value) {
       this.filteredIndices = null;
       return;
     }
-    var self = this;
     var colName = this.currentFilter.colName;
     var colIndex = this.currentFilter.colIndex;
-    var op = this.currentFilter.operator;
-    var val = this.currentFilter.value;
-    // Same semantics as the generated dplyr::filter() code: case-sensitive,
-    // fixed-string `contains`, and missing values never match.
-    var strVal = String(val === null || val === undefined ? '' : val);
-    var numVal = parseFloat(val);
-    var isNumFilter = !isNaN(numVal);
+    var values = [];
+    for (var i = 0; i < this.totalRows; i++) values.push(this.getCellValue(i, colName, colIndex));
+    // a UI rename leaves colTypes under the source name
+    var type = this.colTypes[colName] || this.colTypes[this.sourceColName(colName)];
+    var kept = {};
+    global.SideviewPipeline.filterRows({ x: values }, { x: type },
+      { col: 'x', op: this.currentFilter.operator, val: this.currentFilter.value })
+      .forEach(function (row) { kept[row] = true; });
 
     var baseIndices = this.activeSortIndices !== null
       ? this.activeSortIndices
       : Array.from({ length: this.totalRows }, function (_, i) { return i; });
-
-    this.filteredIndices = baseIndices.filter(function (idx) {
-      var raw = self.getCellValue(idx, colName, colIndex);
-      if (raw === null || raw === undefined) return false;
-      var text = String(raw).trim();
-      var numCell = parseFloat(text);
-
-      if (op === 'contains') {
-        return text.indexOf(strVal) !== -1;
-      } else if (op === 'equals') {
-        return isNumFilter && !isNaN(numCell) ? numCell === numVal : text === strVal;
-      } else if (op === 'not_equals') {
-        return isNumFilter && !isNaN(numCell) ? numCell !== numVal : text !== strVal;
-      } else if (op === 'gt') {
-        return !isNaN(numCell) && numCell > numVal;
-      } else if (op === 'gte') {
-        return !isNaN(numCell) && numCell >= numVal;
-      } else if (op === 'lt') {
-        return !isNaN(numCell) && numCell < numVal;
-      } else if (op === 'lte') {
-        return !isNaN(numCell) && numCell <= numVal;
-      }
-      return true;
-    });
+    this.filteredIndices = baseIndices.filter(function (idx) { return kept[idx]; });
   };
 
   VirtualTable.prototype.setColumnHighlight = function (colName, color) {
@@ -10283,32 +10254,6 @@ function sendToShiny(name, value) {
   var NUMERIC_COL_TYPES = { numeric: 1, integer: 1, double: 1, dbl: 1, int: 1, num: 1 };
   var TEXT_COL_TYPES = { character: 1, factor: 1, logical: 1, chr: 1, fct: 1, lgl: 1 };
 
-  function rStringLiteral(value) {
-    return '"' + String(value)
-      .replace(/\\/g, '\\\\')
-      .replace(/"/g, '\\"')
-      .replace(/\n/g, '\\n') + '"';
-  }
-
-  // lazy (arrow / duckdb): grepl() has no translation there; same code as SideviewPipeline.condition().
-  function filterConditionCode(colName, op, val, isNumericCol, lazy) {
-    var escCol = escapeColIdentifier(colName);
-    var numOk = isNumericCol && val !== '' && !isNaN(Number(val));
-    var lit = numOk ? String(Number(val)) : rStringLiteral(val);
-    switch (op) {
-      case 'contains':
-        if (lazy) return global.SideviewPipeline.condition(colName, 'contains', val, isNumericCol, lazy);
-        return 'grepl(' + rStringLiteral(val) + ', ' + escCol + ', fixed = TRUE)';
-      case 'equals': return escCol + ' == ' + lit;
-      case 'not_equals': return escCol + ' != ' + lit;
-      case 'gt': return escCol + ' > ' + lit;
-      case 'gte': return escCol + ' >= ' + lit;
-      case 'lt': return escCol + ' < ' + lit;
-      case 'lte': return escCol + ' <= ' + lit;
-    }
-    return 'TRUE';
-  }
-
   SideviewEngine.prototype.closeActivePopover = function () {
     var pop = this._activePopover;
     if (pop && pop._closePopover) {
@@ -10476,32 +10421,15 @@ function sendToShiny(name, value) {
       } else {
         var rows = table.querySelectorAll('tbody tr');
         totalRowsCount = rows.length;
-        var numVal = parseFloat(val);
-        var isNumFilter = !isNaN(numVal);
-
-        rows.forEach(function (tr) {
+        var cells = Array.prototype.map.call(rows, function (tr) {
           var cell = tr.cells[colIndex];
-          var text = cell ? cell.textContent.trim() : '';
-          var numCell = parseFloat(text);
-          var match = false;
-
-          if (op === 'contains') {
-            match = text.indexOf(val) !== -1;
-          } else if (op === 'equals') {
-            match = isNumFilter && !isNaN(numCell) ? numCell === numVal : text === val;
-          } else if (op === 'not_equals') {
-            match = isNumFilter && !isNaN(numCell) ? numCell !== numVal : text !== val;
-          } else if (op === 'gt') {
-            match = !isNaN(numCell) && numCell > numVal;
-          } else if (op === 'gte') {
-            match = !isNaN(numCell) && numCell >= numVal;
-          } else if (op === 'lt') {
-            match = !isNaN(numCell) && numCell < numVal;
-          } else if (op === 'lte') {
-            match = !isNaN(numCell) && numCell <= numVal;
-          }
-
-          if (match) {
+          return cell ? cell.textContent : '';
+        });
+        var hits = {};
+        global.SideviewPipeline.filterRows({ x: cells }, { x: colType }, { col: 'x', op: op, val: val })
+          .forEach(function (row) { hits[row] = true; });
+        rows.forEach(function (tr, i) {
+          if (hits[i]) {
             tr.classList.remove('sideview-row-filtered');
             matchedCount++;
           } else {
@@ -10513,7 +10441,8 @@ function sendToShiny(name, value) {
       btn.classList.add('active');
 
       var numericForCode = typeKnown ? isNumericCol : !isNaN(Number(val));
-      var condExpr = filterConditionCode(colName, op, val, numericForCode, !!self.tableLazyKind(cardName));
+      var lazyKind = self.tableLazyKind(cardName);
+      var condExpr = global.SideviewPipeline.headerCondition(colName, op, val, numericForCode, lazyKind, colType);
 
       // The preview holds one header filter per table, and so does the pipeline.
       cardEl.querySelectorAll('.sideview-filter-btn.active').forEach(function (b) {
@@ -10522,7 +10451,7 @@ function sendToShiny(name, value) {
       self.pipeline.add({
         kind: 'filter', key: headerFilterKey(cardName), table: cardName,
         conds: [condExpr], source: 'header',
-        specs: [op === 'contains' ? { col: colName, op: op, val: val, numeric: numericForCode } : null],
+        specs: [{ col: colName, op: op, val: val, numeric: numericForCode, type: colType, header: true }],
         condCols: [colName]
       }, 'filter');
       var filterCode = self.generatedCode;
