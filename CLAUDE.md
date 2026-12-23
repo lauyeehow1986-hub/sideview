@@ -59,6 +59,11 @@ rstudio bridge: R/rstudio.R
   `sideview_code_style` (`{style, ns}`: `dplyr`/`pharmaverse`, display and codegen only; sent before `sideview_state_set`, whose pipeline `style` wins),
   `sideview_llm` (module without `llm_fn`: hide the AI bar and Copilot tab),
   `sideview_toast` (`{text, type, id?, card?}`: a notice from R, e.g. the lazy-to-preview fallback; a toast with the same `id` is updated in place, as for codebook progress; `card` is the id of the card the notice is about: the browser then sets that card's `data-rows-basis` to `preview`, as for a lost link).
+- Header filter spec (`sideview_rows_request$filter`, and `filters` in saved state): `{col, op, val}`; `is_na` /
+  `not_na` have `val = ""` and optional `blank` (character and factor columns), `inf` (numeric columns) and
+  `sentinels` (the comma-separated text as typed). R in memory, lazy, JS and the generated code read them alike
+  (`inst/extdata/filter-contract.json`). A spec R refuses raises `sv_filter_refused`: an `error` reply in
+  `sideview_rows`, never the lazy-to-preview fallback.
 - `sideview_code_update` carries `source`: `event` (echo of a client step; ignored), `auto_clean`
   (appended as a custom step), `copilot` (offered in the chat bubble only), `ai`/absent (replaces the pipeline).
 - Keep this list in sync when adding inputs/messages.

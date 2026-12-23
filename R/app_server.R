@@ -100,7 +100,8 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
     full <- Filter(card_full, cards)
     if (!length(full)) return(f_preview())
     tryCatch(f_lazy(), error = function(e) {
-      if (inherits(e, c("sv_lazy_cross_con", "sv_lazy_not_duckdb"))) stop(e)
+      # a refused filter is about the request, not the table
+      if (inherits(e, c("sv_lazy_cross_con", "sv_lazy_not_duckdb", "sv_filter_refused"))) stop(e)
       full <- full[!duplicated(vapply(full, function(cd) cd$id, ""))]
       dead <- Filter(function(cd) !card_alive(cd), full)
       if (!length(dead)) stop(e)

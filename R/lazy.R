@@ -507,6 +507,29 @@ sv_lazy_text_expr <- function(sym, kind, tz = NULL, tz_range = NULL) {
   )
 }
 
+# is_na for a lazy (duckdb) column; twin of sv_missing_condition(). On duckdb is.na() of a double
+# misses NaN, and trimws() takes spaces only.
+sv_lazy_missing_expr <- function(sym, numeric, kind, opts) {
+  parts <- list(rlang::expr(is.na(!!sym)))
+  if (identical(kind, "double")) parts <- c(parts, rlang::expr(isnan(!!sym)))
+  # the text R's trimws() and %in% would see
+  text <- if (identical(kind, "character")) sym else sv_lazy_text_expr(sym, kind)
+  if (isTRUE(opts$blank)) {
+    parts <- c(parts, rlang::expr(stringr::str_detect(!!text, "^[ \\t\\r\\n]*$")))
+  }
+  if (isTRUE(opts$inf)) parts <- c(parts, rlang::expr(isinf(!!sym)))
+  values <- sv_filter_sentinels(opts$sentinels %||% "", numeric)
+  if (length(values)) {
+    parts <- c(parts, if (isTRUE(numeric)) {
+      values <- as.numeric(vapply(as.numeric(values), format, character(1), digits = 15))
+      rlang::expr(!!sym %in% !!values)
+    } else {
+      rlang::expr(!!text %in% !!values)
+    })
+  }
+  Reduce(function(a, b) rlang::expr(!!a | !!b), parts)
+}
+
 #' Filter expression for a lazy table
 #'
 #' The twin of `sv_filter_condition()`, but as a language object built from
@@ -526,17 +549,25 @@ sv_lazy_text_expr <- function(sym, kind, tz = NULL, tz_range = NULL) {
 #' @param fct For a factor column, `list(ordered, levels)` (see
 #'   `sv_lazy_factor_of()`). R compares a factor by level only when it is ordered;
 #'   `>` and the like on an unordered factor match nothing.
+#' @param opts For `"is_na"` and `"not_na"`, from `sv_filter_opts()`.
 #' @return A language object for `dplyr::filter()`.
 #' @noRd
 sv_lazy_filter_expr <- function(col, op, value, numeric = FALSE, kind = NULL, tz = NULL, tz_range = NULL,
-                                date = FALSE, fct = NULL) {
+                                date = FALSE, fct = NULL, opts = list()) {
   kind <- kind %||% (if (isTRUE(numeric)) "other" else "character")
   double <- identical(kind, "double")
+  sym <- rlang::sym(col)
+  # first: the early returns below (time zones, dates, logicals, factors) read a value
+  if (op %in% c("is_na", "not_na")) {
+    # R's %in% matches no date-time against text
+    if (!is.null(tz)) opts$sentinels <- NULL
+    missing <- sv_lazy_missing_expr(sym, numeric, kind, opts)
+    return(if (op == "is_na") missing else rlang::expr(!(!!missing)))
+  }
   value <- as.character(value)
   num_ok <- isTRUE(numeric) && !is.na(suppressWarnings(as.numeric(value)))
-  sym <- rlang::sym(col)
   ops <- c("equals", "not_equals", "gt", "gte", "lt", "lte")
-  if (op != "contains" && !op %in% ops) stop("Unknown filter operator: ", op)
+  if (op != "contains" && !op %in% ops) sv_filter_refuse(paste("Unknown filter operator:", op))
   if (!is.null(tz) && op != "contains") {
     return(sv_lazy_tz_cmp_expr(sym, op, value))
   }
@@ -620,7 +651,7 @@ sv_lazy_rows_window <- function(tbl, req, order_cache = NULL) {
   zones <- attr(tbl, "sv_tz")
   factors <- attr(tbl, "sv_factors")
   # the row count depends on the filter only, so a new sort reuses it
-  count_key <- paste(unlist(req$filter %||% list()), collapse = "\u001f")
+  count_key <- paste(deparse(req$filter), collapse = "")
   # 0 rows: the column classes and names, nothing else
   zero <- dplyr::collect(utils::head(tbl, 0L))
   cols <- names(zero)
@@ -633,16 +664,18 @@ sv_lazy_rows_window <- function(tbl, req, order_cache = NULL) {
   filter <- req$filter
   if (!is.null(filter) && !is.null(filter$col) && filter$col %in% cols) {
     fcol <- zero[[filter$col]]
+    opts <- sv_filter_opts(filter, fcol)
     keep <- sv_lazy_filter_expr(
-      filter$col, filter$op %||% "equals", filter$val %||% "",
+      filter$col, opts$op, filter$val %||% "",
       numeric = is.numeric(fcol),
       kind = sv_lazy_kind(fcol),
       tz = zone_of(filter$col),
-      tz_range = if (identical(filter$op %||% "equals", "contains") && !is.null(zone_of(filter$col))) {
+      tz_range = if (identical(opts$op, "contains") && !is.null(zone_of(filter$col))) {
         sv_lazy_us_range(tbl, filter$col)
       },
       date = inherits(fcol, "Date"),
-      fct = sv_lazy_factor_of(factors, filter$col, fcol)
+      fct = sv_lazy_factor_of(factors, filter$col, fcol),
+      opts = opts
     )
   }
   sort <- req$sort

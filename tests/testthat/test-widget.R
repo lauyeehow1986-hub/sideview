@@ -443,3 +443,32 @@ test_that("a widget card shows, sorts and filters NaN and Inf as R does", {
   sv_js(b, "document.querySelector('.sideview-card')._virtualTable.filter(0, 'x', 'gt', '2'); true")
   expect_identical(sv_js(b, column(0)), "Inf,3")
 })
+
+test_that("a widget restores a saved is_na filter with its options, and saves it again", {
+  skip_if_no_browser()
+  df <- data.frame(x = c(3, NaN, Inf, 1, NA, -99), s = c("Unknown", " ", "a", "", NA, "b"),
+                   stringsAsFactors = FALSE)
+  restored <- function(filter) {
+    st <- new_sideview_state(cards = list(list(
+      id = "card_1", name = "t", x = 40, y = 40, width = 420, height = 320, minimized = FALSE,
+      sorts = list(), filters = list(filter))))
+    file <- file.path(withr::local_tempdir(.local_envir = parent.frame()), "w.html")
+    suppressMessages(save_sideview(sideview_widget(t = df, state = st), file, selfcontained = FALSE))
+    b <- chromote::ChromoteSession$new()
+    withr::defer(b$close(), envir = parent.frame())
+    sv_navigate(b, paste0("file:///", normalizePath(file, winslash = "/")))
+    sv_wait_js(b, "!!(document.querySelector('.sideview-card') || {})._virtualTable && !!document.querySelector('.sideview-card')._virtualTable.currentFilter")
+    b
+  }
+  column <- "Array.from(document.querySelectorAll('.sideview-card tbody tr:not(.sideview-virtual-spacer)')).map(r => r.cells[0].textContent).join(',')"
+  saved <- "JSON.stringify(document.querySelector('.sideview-card')._virtualTable.currentFilter)"
+
+  b <- restored(list(col = "x", op = "is_na", val = "", inf = TRUE, sentinels = "-99"))
+  expect_identical(sv_js(b, column), "NaN,Inf,NA,-99")
+  now <- jsonlite::fromJSON(sv_js(b, saved))
+  expect_identical(now[c("operator", "value", "inf", "sentinels")],
+                   list(operator = "is_na", value = "", inf = TRUE, sentinels = "-99"))
+
+  b <- restored(list(col = "s", op = "not_na", val = "", blank = TRUE, sentinels = "Unknown"))
+  expect_identical(sv_js(b, column), "Inf,-99")
+})

@@ -3411,3 +3411,34 @@ test_that("NaN keys on duckdb and arrow: the check counts what the written join 
   d <- sv_join_diagnostics(join_side(plain, "duckdb", fx$con, "nx"), plain, "k", na_matches = "never")
   expect_false(note %in% d$warnings)
 })
+
+test_that("a lazy card does not share a cached count between filters that differ in their options", {
+  skip_if_not_installed("duckdb")
+  con <- DBI::dbConnect(duckdb::duckdb())
+  withr::defer(DBI::dbDisconnect(con, shutdown = TRUE))
+  DBI::dbWriteTable(con, "opt", data.frame(s = c("a", NA, "", "x"), n = c(1, NA, Inf, 4)))
+  tbl <- dplyr::tbl(con, "opt")
+  cache <- new.env(parent = emptyenv())
+  total <- function(col, ...) {
+    sv_lazy_rows_window(tbl, list(filter = list(col = col, op = "is_na", val = "", ...)), cache)$total
+  }
+  expect_equal(total("s"), 1)
+  expect_equal(total("s", blank = TRUE), 2)
+  expect_equal(total("s", sentinels = "x"), 2)
+  expect_equal(total("s", sentinels = "a, x"), 3)
+  expect_equal(total("n"), 1)
+  expect_equal(total("n", inf = TRUE), 2)
+  expect_equal(total("n", sentinels = "4"), 2)
+  expect_error(total("n", blank = TRUE), class = "sv_filter_refused")
+})
+
+test_that("a sentinel matches no date-time, on a lazy card as in memory", {
+  skip_if_not_installed("duckdb")
+  df <- data.frame(t = as.POSIXct(c("2024-01-01 10:00:00", NA), tz = "UTC"))
+  con <- DBI::dbConnect(duckdb::duckdb())
+  withr::defer(DBI::dbDisconnect(con, shutdown = TRUE))
+  DBI::dbWriteTable(con, "dt", df)
+  req <- list(filter = list(col = "t", op = "is_na", val = "", sentinels = "2024-01-01 10:00:00"))
+  expect_equal(sv_rows_window(df, req)$total, 1L)
+  expect_equal(sv_lazy_rows_window(dplyr::tbl(con, "dt"), req)$total, 1)
+})

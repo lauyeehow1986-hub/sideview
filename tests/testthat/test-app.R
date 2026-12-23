@@ -1405,3 +1405,37 @@ test_that("a wide table builds its page without slowing down badly", {
   elapsed <- system.time(htmltools::renderTags(render_card_tag(card)))[["elapsed"]]
   expect_lt(elapsed, 15)
 })
+
+test_that("a refused filter gets an error reply and the session stays open", {
+  cards <- sv_normalize(data.frame(n = c(1, NA, 3), s = c("a", "", NA)), name = "d")
+  cards <- if (inherits(cards, "sideview_card")) list(cards) else cards
+  id <- cards[[1]]$id
+  shiny::testServer(sideview_server(cards), {
+    ask <- function(filter) {
+      session$setInputs(sideview_rows_request = list(card_id = id, version = stats::runif(1), offset = 0,
+                                                     limit = 10, filter = filter))
+      m <- msgs_of(session, "sideview_rows")
+      m[[length(m)]]$message
+    }
+    expect_match(ask(list(col = "n", op = "bogus", val = ""))$error, "Unknown filter operator")
+    expect_match(ask(list(col = "n", op = "is_na", val = "", blank = TRUE))$error, "text column")
+    expect_match(ask(list(col = "s", op = "is_na", val = "", inf = TRUE))$error, "number column")
+    expect_match(ask(list(col = "n", op = "is_na", val = "", sentinels = list(1, 2)))$error,
+                 "one piece of text")
+    expect_equal(ask(list(col = "s", op = "is_na", val = "", blank = TRUE))$total, 2L)
+  })
+})
+
+test_that("a refused filter on a lazy card does not fall back to the preview", {
+  fx <- lazy_server_fixture()
+  shiny::testServer(sideview_server(list(fx$v)), {
+    session$setInputs(sideview_rows_request = list(
+      card_id = fx$v$id, version = 1, offset = 0, limit = 5,
+      filter = list(col = "id", op = "is_na", val = "", blank = TRUE)))
+    m <- msgs_of(session, "sideview_rows")
+    expect_match(m[[1]]$message$error, "text column")
+    expect_length(msgs_of(session, "sideview_toast"), 0)
+    session$setInputs(sideview_rows_request = list(card_id = fx$v$id, version = 2, offset = 0, limit = 5))
+    expect_equal(msgs_of(session, "sideview_rows")[[2]]$message$total, 1000)
+  })
+})

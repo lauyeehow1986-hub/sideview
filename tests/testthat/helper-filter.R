@@ -92,7 +92,8 @@ contract_code <- function(case, kind) {
   } else {
     case$type
   }
-  args <- list("x", case$filter$op, case$filter$val, numeric, if (kind != "memory") kind, type)
+  opts <- case$filter[setdiff(names(case$filter), c("op", "val"))]
+  args <- list("x", case$filter$op, case$filter$val, numeric, if (kind != "memory") kind, type, opts)
   run_pipeline_js(sprintf("out = P.headerCondition(...%s);",
                           jsonlite::toJSON(args, auto_unbox = TRUE, null = "null")))
 }

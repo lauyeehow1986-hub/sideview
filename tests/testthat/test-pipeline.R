@@ -2433,3 +2433,69 @@ test_that("dm orphans under \"never\": a missing child key is not an orphan", {
     "out = {n: [P.dmOrphanCount(chk, true, 1, true).n, P.dmOrphanCount(chk, true, 1, false).n]};"))
   expect_equal(as.integer(unlist(out$n)), c(1L, 2L))
 })
+
+test_that("is_na and not_na are written for the engine the step runs on", {
+  out <- run_pipeline_js("
+    const both = {blank: true, inf: true};
+    const h = (op, num, kind, type, o) => P.headerCondition('x', op, '', num, kind, type, o);
+    out = {
+      num: h('is_na', true, null, 'numeric', {inf: true, sentinels: '-99'}),
+      numDuck: h('is_na', true, 'duckdb', 'numeric', {inf: true}),
+      numArrow: h('is_na', true, 'arrow', 'float64', {inf: true}),
+      notDuck: h('not_na', true, 'duckdb', 'numeric', {}),
+      chr: h('is_na', false, null, 'character', {blank: true, sentinels: 'NA, Unknown'}),
+      chrDuck: h('not_na', false, 'duckdb', 'character', {blank: true}),
+      fctArrow: h('is_na', false, 'arrow', 'dictionary', {blank: true, sentinels: 'a'}),
+      time: h('is_na', false, 'duckdb', 'POSIXct', {sentinels: 'a'}),
+      plain: P.condition('x', 'is_na', '', true, 'duckdb'),
+      bad: h('is_na', true, null, 'numeric', {sentinels: '-99, abc'})
+    };
+  ")
+  blank <- "stringr::str_detect(x, \"^[ \\\\t\\\\r\\\\n]*$\")"
+  expect_equal(out$num, "is.na(x) | is.infinite(x) | x %in% c(-99)")
+  expect_equal(out$numDuck, "is.na(x) | isnan(x) | isinf(x)")
+  expect_equal(out$numArrow, "is.na(x) | is.infinite(x)")
+  expect_equal(out$notDuck, "!(is.na(x) | isnan(x))")
+  expect_equal(out$chr, "is.na(x) | trimws(x) == \"\" | x %in% c(\"NA\", \"Unknown\")")
+  expect_equal(out$chrDuck, paste0("!(is.na(x) | ", blank, ")"))
+  expect_equal(out$fctArrow, paste0("is.na(x) | ", sub("(x,", "(as.character(x),", blank, fixed = TRUE),
+                                    " | as.character(x) %in% c(\"a\")"))
+  expect_equal(out$time, "is.na(x)")
+  expect_equal(out$plain, "is.na(x) | isnan(x)")
+  # a box that cannot be read applies nothing
+  expect_equal(out$bad, "TRUE")
+})
+
+test_that("the browser reads a sentinel box as sv_filter_sentinels() does", {
+  boxes <- list(list(" -99 ,\t999,,-99\r\n", TRUE), list("NA, Unknown,NA", FALSE),
+                list("a\"b, c\\d", FALSE), list("", TRUE), list("  ", FALSE),
+                list("-99, abc", TRUE), list(" , ,", FALSE), list("1., +.5, 2e3, Inf", TRUE))
+  out <- run_pipeline_js(sprintf("out = %s.map(b => P.filterSentinels(b[0], b[1]));",
+                                 jsonlite::toJSON(boxes, auto_unbox = TRUE)))
+  for (i in seq_along(boxes)) {
+    r <- tryCatch(list(values = sv_filter_sentinels(boxes[[i]][[1]], boxes[[i]][[2]]), error = NULL),
+                  error = function(e) list(values = character(0), error = conditionMessage(e)))
+    expect_identical(as.character(unlist(out[[i]]$values)), r$values, label = boxes[[i]][[1]])
+    expect_identical(out[[i]]$error, r$error, label = boxes[[i]][[1]])
+  }
+  kept <- run_pipeline_js(
+    "out = P.filterRows({x: [1, null]}, {x: 'numeric'}, {col: 'x', op: 'is_na', val: '', sentinels: 'abc'});")
+  expect_equal(unlist(kept), c(0, 1))
+})
+
+test_that("a filter step's is_na is written again from its spec, on the chain's engine", {
+  out <- run_pipeline_js("
+    const p = new P.Pipeline();
+    p.setTables({labs: {lazy: 'duckdb', codeRef: 'labs'}});
+    p.add({kind:'filter', table:'labs', conds:['is.na(v)'], condCols:['v'], combine:'and',
+      specs:[{col:'v', op:'is_na', val:'', numeric:true, type:'numeric'}]});
+    const spec = p.compose();
+    const old = new P.Pipeline();
+    old.setTables({labs: {lazy: 'duckdb', codeRef: 'labs'}});
+    old.add({kind:'filter', table:'labs', conds:['is.na(v)'], condCols:['v'], combine:'and'});
+    out = {spec: spec, old: old.compose()};
+  ")
+  expect_match(out$spec, "dplyr::filter(is.na(v) | isnan(v))", fixed = TRUE)
+  expect_match(out$old, "dplyr::filter(is.na(v))", fixed = TRUE)
+  expect_parses(out$spec)
+})

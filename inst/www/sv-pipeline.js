@@ -74,8 +74,9 @@
    * The value is written as an escaped regular expression, not stringr::fixed(): dbplyr turns
    * fixed() into a plain regex on duckdb, so fixed(".") matched every row there. An escaped
    * pattern means the same on arrow and on duckdb (both use RE2), wherever the step ends up.
+   * `lazy` is 'duckdb' or 'arrow'. `opts` ({blank, inf, sentinels}) is for is_na / not_na.
    */
-  function condition(col, op, val, numeric, lazy) {
+  function condition(col, op, val, numeric, lazy, opts) {
     var c = ident(col);
     var lit = literal(val, numeric);
     switch (op) {
@@ -91,8 +92,8 @@
       case 'gte': return c + ' >= ' + lit;
       case 'lt': return c + ' < ' + lit;
       case 'lte': return c + ' <= ' + lit;
-      case 'is_na': return 'is.na(' + c + ')';
-      case 'not_na': return '!is.na(' + c + ')';
+      case 'is_na':
+      case 'not_na': return missingCode(c, c, op, numeric, lazy, opts || {});
       case 'in': {
         var vals = String(val).split(',').map(function (x) { return x.trim(); })
           .filter(function (x) { return x !== ''; });
@@ -100,6 +101,62 @@
       }
     }
     return 'TRUE';
+  }
+
+  /**
+   * The values typed into a sentinel box, as {values, error}; the twin of sv_filter_sentinels().
+   * Split on commas, [ \t\r\n] trimmed, empty items dropped, first occurrences kept.
+   */
+  function filterSentinels(text, numeric) {
+    var s = String(text === null || text === undefined ? '' : text);
+    var values = [];
+    s.split(',').forEach(function (item) {
+      var v = item.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '');
+      if (v !== '' && values.indexOf(v) < 0) values.push(v);
+    });
+    var error = !values.length && s.indexOf(',') >= 0 ? 'Type at least one value.' : null;
+    if (numeric) {
+      var bad = values.filter(function (v) { return !SUPP_DBL_RE.test(v); });
+      if (bad.length) error = '"' + bad[0] + '" is not a number.';
+    }
+    return { values: error ? [] : values, error: error };
+  }
+
+  // The number the R code writes for a typed one: format(x, digits = 15), Inf stays Inf.
+  function typedNumber(n) {
+    return isFinite(n) ? Number(n.toPrecision(15)) : n;
+  }
+
+  function numberCode(n) {
+    return isFinite(n) ? String(typedNumber(n)) : (n > 0 ? 'Inf' : '-Inf');
+  }
+
+  // Blank: the empty string, or only space, tab, CR and LF, on every runtime.
+  var BLANK_PATTERN = '^[ \\t\\r\\n]*$';
+  var BLANK_RE = new RegExp(BLANK_PATTERN);
+
+  // is_na / not_na as R code; the twin of sv_missing_condition() (in memory) and
+  // sv_lazy_missing_expr(). `text` is the column as the text R sees, for a lazy table.
+  function missingCode(c, text, op, numeric, lazy, opts) {
+    var sentinels = filterSentinels(opts.sentinels, numeric);
+    // a box that cannot be read applies nothing
+    if (sentinels.error) return 'TRUE';
+    var parts = ['is.na(' + c + ')'];
+    // is.na() of a duckdb double misses NaN
+    if (lazy === 'duckdb' && numeric) parts.push('isnan(' + c + ')');
+    if (opts.blank) {
+      // duckdb's trimws() takes spaces only, and arrow has none
+      parts.push(lazy ? 'stringr::str_detect(' + text + ', ' + str(BLANK_PATTERN) + ')' : 'trimws(' + c + ') == ""');
+    }
+    // is.infinite() fails on a duckdb integer
+    if (opts.inf) parts.push((lazy === 'duckdb' ? 'isinf(' : 'is.infinite(') + c + ')');
+    if (sentinels.values.length) {
+      var lits = sentinels.values.map(function (v) { return numeric ? numberCode(Number(v)) : str(v); });
+      parts.push((lazy && !numeric ? text : c) + ' %in% c(' + lits.join(', ') + ')');
+    }
+    var cond = parts.join(' | ');
+    if (op === 'is_na') return cond;
+    return parts.length === 1 ? '!' + cond : '!(' + cond + ')';
   }
 
   // A column type (class(col)[1], an Arrow type name, data-col-type) as the filters tell them apart.
@@ -151,8 +208,9 @@
 
   // The test one cell has to pass, as the generated dplyr::filter() reads it: case-sensitive,
   // fixed-string `contains`, and missing values never match.
-  function cellTest(type, op, val) {
+  function cellTest(type, op, val, opts) {
     var cls = colClass(type);
+    if (op === 'is_na' || op === 'not_na') return missingTest(cls, op, opts || {});
     var asked = cls === 'number' ? rNumber(val) : null;
     // format(x, digits = 15), as the R code writes the number
     if (asked !== null && isFinite(asked)) asked = Number(asked.toPrecision(15));
@@ -186,6 +244,26 @@
       if (x !== null && y !== null && !isNaN(x) && !isNaN(y)) return compare(x, op, y);
       return equality && compare(text, op, val);
     };
+  }
+
+  // The cell test of is_na / not_na.
+  function missingTest(cls, op, opts) {
+    var sentinels = filterSentinels(opts.sentinels, cls === 'number');
+    // a box that cannot be read applies nothing
+    if (sentinels.error) return function () { return true; };
+    var numbers = cls === 'number' ? sentinels.values.map(function (v) { return typedNumber(Number(v)); }) : [];
+    function missing(raw) {
+      if (raw === null || raw === undefined || (typeof raw === 'number' && isNaN(raw))) return true;
+      if (cls === 'number') {
+        var n = rNumber(raw);
+        if (n === null) return false;
+        return isNaN(n) || (!!opts.inf && !isFinite(n)) || numbers.indexOf(n) >= 0;
+      }
+      var text = typeof raw === 'boolean' ? (raw ? 'TRUE' : 'FALSE') : numText(raw);
+      // R's %in% matches no date-time against text
+      return (!!opts.blank && BLANK_RE.test(text)) || (cls !== 'datetime' && sentinels.values.indexOf(text) >= 0);
+    }
+    return function (raw) { return missing(raw) === (op === 'is_na'); };
   }
 
   // A value as text the way R writes it: Inf and -Inf, not JavaScript's Infinity.
@@ -240,13 +318,14 @@
 
   /**
    * The 0-based numbers of the rows a header filter keeps; the twin of sv_rows_order()'s filter.
-   * `columns` is {name: array of cells}, `types` {name: column type}, `spec` {col, op, val}.
+   * `columns` is {name: array of cells}, `types` {name: column type}, `spec` {col, op, val} and,
+   * for is_na / not_na, optionally blank, inf and sentinels.
    * Cells are JSON values or the text of a server-rendered cell. No sorting, no DOM.
    */
   function filterRows(columns, types, spec) {
     var cells = columns[spec.col] || [];
     var val = String(spec.val === null || spec.val === undefined ? '' : spec.val);
-    var test = cellTest(types && types[spec.col], spec.op, val);
+    var test = cellTest(types && types[spec.col], spec.op, val, spec);
     var kept = [];
     for (var i = 0; i < cells.length; i++) if (test(cells[i])) kept.push(i);
     return kept;
@@ -255,13 +334,24 @@
   /**
    * The header filter's condition as R code: what condition() writes, except that the value is
    * always what was typed ("NA" is that text), and that on an arrow or duckdb table (`lazy`) the
-   * code keeps the rows the card shows. `type` is the column's type.
+   * code keeps the rows the card shows. `type` is the column's type, `opts` {blank, inf, sentinels}.
    */
-  function headerCondition(col, op, val, numeric, lazy, type) {
+  function headerCondition(col, op, val, numeric, lazy, type, opts) {
     var c = ident(col);
     var cls = colClass(type);
     // R's text of a logical is "TRUE" / "FALSE"; duckdb's is "true", and it reads "t" or "yes" as TRUE
     var asText = 'dplyr::if_else(' + c + ', "TRUE", "FALSE")';
+    if (op === 'is_na' || op === 'not_na') {
+      var o = opts || {};
+      var text = c;
+      if (lazy) {
+        if (cls === 'logical') text = asText;
+        else if (cls === 'factor' || cls === 'date' || type === 'ordered') text = 'as.character(' + c + ')';
+        // R's %in% matches no date-time against text; the database would read the text as a time
+        if (cls === 'datetime') o = { blank: o.blank, inf: o.inf };
+      }
+      return missingCode(c, text, op, cls ? cls === 'number' : !!numeric, lazy, o);
+    }
     if (op === 'contains') {
       if (lazy && !numeric && cls === 'logical') {
         return 'stringr::str_detect(' + asText + ', ' + str(regexEscape(val)) + ')';
@@ -276,8 +366,7 @@
     var asked = rNumber(val);
     var number = asked !== null && !isNaN(asked);
     // as sv_filter_condition() writes it: the number as.numeric() reads, to 15 digits (Inf stays Inf)
-    var lit = numeric && number ? (isFinite(asked) ? String(Number(asked.toPrecision(15))) :
-      (asked > 0 ? 'Inf' : '-Inf')) : str(val);
+    var lit = numeric && number ? numberCode(asked) : str(val);
     var lhs = c;
     var guard = '';
     if (lazy && !numeric && cls === 'logical' && equality && val !== 'TRUE' && val !== 'FALSE') lhs = asText;
@@ -544,11 +633,14 @@
       case 'filter': {
         // A condition is written for the engine the chain is in when this step runs (a data frame
         // moved into duckdb by an earlier join cannot use grepl()): step.specs[i] holds its parts.
-        // `header` marks the header filter's own; other steps keep parts for "contains" only.
+        // `header` marks the header filter's own; other steps keep parts for "contains", "is_na" and
+        // "not_na" only.
         var specs = step.specs || [];
         var conds = (step.conds || []).map(function (c, i) {
           var sp = specs[i];
-          if (sp && sp.header) return headerCondition(sp.col, sp.op, sp.val, sp.numeric, ctx.kind, sp.type);
+          if (sp && (sp.header || sp.op === 'is_na' || sp.op === 'not_na')) {
+            return headerCondition(sp.col, sp.op, sp.val, sp.numeric, ctx.kind, sp.type, sp);
+          }
           return sp && sp.op === 'contains'
             ? condition(sp.col, sp.op, sp.val, sp.numeric, ctx.kind)
             : c;
@@ -5309,6 +5401,7 @@
     condition: condition,
     headerCondition: headerCondition,
     filterRows: filterRows,
+    filterSentinels: filterSentinels,
     sortRows: sortRows,
     decodeDoubles: decodeDoubles,
     cellValue: cellValue,

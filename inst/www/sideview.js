@@ -427,13 +427,23 @@ function sendToShiny(name, value) {
     this.render();
   };
 
-  VirtualTable.prototype.filter = function (colIndex, colName, operator, value) {
+  // The optional fields of an "is missing" / "is not missing" filter; `from` may carry any of them.
+  function missingOptions(into, from) {
+    ['blank', 'inf', 'sentinels'].forEach(function (k) {
+      if (from && from[k]) into[k] = from[k];
+    });
+    return into;
+  }
+
+  VirtualTable.prototype.filter = function (colIndex, colName, operator, value, opts) {
     if (!colName && this.colNames[colIndex]) {
       colName = this.colNames[colIndex];
     }
-    this.currentFilter = { colIndex: colIndex, colName: colName, operator: operator, value: value };
+    this.currentFilter = missingOptions(
+      { colIndex: colIndex, colName: colName, operator: operator, value: value }, opts);
     if (this.remote) {
-      this.remote.spec.filter = { col: this.sourceColName(colName), op: operator, val: String(value) };
+      this.remote.spec.filter = missingOptions(
+        { col: this.sourceColName(colName), op: operator, val: String(value) }, opts);
       if (this.scrollContainer) this.scrollContainer.scrollTop = 0;
       this.resetRemote();
       return null; // the matching row count arrives asynchronously (onRemoteCount)
@@ -468,7 +478,7 @@ function sendToShiny(name, value) {
     var type = this.colTypes[colName] || this.colTypes[this.sourceColName(colName)];
     var kept = {};
     global.SideviewPipeline.filterRows({ x: values }, { x: type },
-      { col: 'x', op: this.currentFilter.operator, val: this.currentFilter.value })
+      missingOptions({ col: 'x', op: this.currentFilter.operator, val: this.currentFilter.value }, this.currentFilter))
       .forEach(function (row) { kept[row] = true; });
 
     var baseIndices = this.activeSortIndices !== null
@@ -8734,7 +8744,8 @@ function sendToShiny(name, value) {
       sorts.push({ col: vt.sortState.colName, dir: vt.sortState.direction });
     }
     if (vt && vt.currentFilter && vt.currentFilter.colName) {
-      filters.push({ col: vt.currentFilter.colName, op: vt.currentFilter.operator, val: String(vt.currentFilter.value) });
+      filters.push(missingOptions({ col: vt.currentFilter.colName, op: vt.currentFilter.operator,
+        val: String(vt.currentFilter.value) }, vt.currentFilter));
     }
     return { sorts: sorts, filters: filters };
   }
@@ -8826,7 +8837,7 @@ function sendToShiny(name, value) {
     var f = filter && thFor('sideview-filter-btn', filter.col);
     if (f && f.th && filter.op && filter.val !== undefined && filter.val !== null) {
       f.btn.classList.add('active');
-      vt.filter(f.th.cellIndex, filter.col, filter.op, String(filter.val));
+      vt.filter(f.th.cellIndex, filter.col, filter.op, String(filter.val), filter);
     }
   };
 
@@ -9949,16 +9960,16 @@ function sendToShiny(name, value) {
         if (!col || (val === '' && op !== 'is_na' && op !== 'not_na')) return null;
         var t = typeOf(col);
         var numeric = t ? !!P.NUMERIC_TYPES[t] : P.literal(val, true) !== P.str(val);
-        return { col: col, op: op, val: val, numeric: numeric };
+        return { col: col, op: op, val: val, numeric: numeric, type: t };
       }).filter(Boolean);
-      var lazyTable = !!self.tableLazyKind(table);
-      var conds = parts.map(function (c) { return P.condition(c.col, c.op, c.val, c.numeric, lazyTable); });
+      var lazyKind = self.tableLazyKind(table);
+      var conds = parts.map(function (c) { return P.condition(c.col, c.op, c.val, c.numeric, lazyKind); });
       if (!conds.length) problem = 'Enter a value for at least one condition.';
       else {
         step = {
           kind: 'filter', table: table, conds: conds, combine: fieldValue(builder, 'combine'),
-          // "contains" is rewritten for the chain's engine when the code is composed
-          specs: parts.map(function (c) { return c.op === 'contains' ? c : null; }),
+          // these are rewritten for the chain's engine when the code is composed
+          specs: parts.map(function (c) { return /^(contains|is_na|not_na)$/.test(c.op) ? c : null; }),
           condCols: parts.map(function (c) { return c.col; })
         };
       }
