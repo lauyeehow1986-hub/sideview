@@ -65,7 +65,7 @@ test_that("summary fields, samples and warnings describe the join", {
   expect_identical(d$unmatched_x, c("3", "4"))
   expect_identical(d$unmatched_y, c("5", "6"))
   expect_identical(d$status, "warn")
-  expect_match(d$warnings, "na_matches", all = FALSE)
+  expect_match(d$warnings, "dplyr matches NA to NA by default", all = FALSE)
   expect_length(d$type_issues, 0)
 
   expect_output(print(d), "Join of patients and visits by id is one to many.", fixed = TRUE)
@@ -314,7 +314,7 @@ test_that("no rule changes nothing but adds strict_args", {
                                "unmatched_y", "type_issues", "hints", "x_name", "y_name", "strict_args", "warnings",
                                "status"))
   expect_null(d$rule)
-  expect_match(d$warnings, "na_matches = \"na\"", fixed = TRUE, all = FALSE)
+  expect_match(d$warnings, "dplyr matches NA to NA by default", fixed = TRUE, all = FALSE)
   expect_identical(d$strict_args$left_join, list(relationship = "one-to-many"))
   expect_identical(names(d$strict_args), c("left_join", "inner_join", "right_join", "full_join"))
   all <- sv_join_diagnostics(data.frame(k = 1:3), data.frame(k = 1:3), "k")
@@ -738,4 +738,161 @@ test_that("a lazy duckdb card answers a rule request like the data frame", {
     for (k in c("unmatched_x", "unmatched_y", "hints")) { a[[k]] <- NULL; b[[k]] <- NULL }
     expect_equal(a, b, tolerance = 1e-12)
   }
+})
+
+# ---- "Missing keys never match" (na_matches = "never") ----
+
+dplyr_rows_na <- function(x, y, by, na) {
+  j <- function(f, ...) nrow(getExportedValue("dplyr", f)(x, y, by = by, na_matches = na, ...))
+  c(vapply(c("left_join", "inner_join", "full_join", "right_join"), j, integer(1), relationship = "many-to-many"),
+    semi_join = j("semi_join"), anti_join = j("anti_join"))
+}
+
+js_diag <- function(x, y, never) {
+  run_pipeline_js(sprintf(
+    "const x = %s; const y = %s; out = P.joinDiagnostics(x, y, [{left: 'k', right: 'k'}],
+       {sampleN: 50, xName: 'x', yName: 'y', naNever: %s});",
+    jsonlite::toJSON(as.list(x), na = "null"), jsonlite::toJSON(as.list(y), na = "null"),
+    tolower(never)))
+}
+
+na_keys <- function() {
+  list(x = data.frame(k = c(1, 2, NA, NA, 3)), y = data.frame(k = c(1, NA, NA, NA, 4)))
+}
+
+test_that("na_matches is read by the check: R and JS agree with dplyr under \"na\" and \"never\"", {
+  t <- na_keys()
+  for (na in c("na", "never")) {
+    r <- sv_join_diagnostics(t$x, t$y, "k", sample_n = 50, na_matches = na)
+    expect_equal(unlist(r$rows), dplyr_rows_na(t$x, t$y, "k", na), info = na)
+    expect_equal(c(r$n_x, r$n_y, r$na_x, r$na_y), c(5, 5, 2, 3), info = na)
+    js <- js_diag(t$x, t$y, na == "never")
+    for (f in c("n_x", "n_y", "distinct_x", "distinct_y", "distinct_matched", "matched_x", "matched_y",
+                "na_x", "na_y", "dup_keys_x", "dup_keys_y", "match_rate_x", "match_rate_y")) {
+      expect_equal(js[[f]], r[[f]], info = paste(na, f))
+    }
+    expect_identical(js$relationship, r$relationship, info = na)
+    expect_equal(unlist(js$rows), unlist(r$rows), info = na)
+    expect_setequal(unlist(js$unmatched_x), r$unmatched_x)
+    expect_setequal(unlist(js$unmatched_y), r$unmatched_y)
+    expect_identical(unlist(js$warnings) %||% character(0), r$warnings, info = na)
+    expect_identical(js$strict_args, r$strict_args, info = na)
+  }
+  w_na <- sv_join_diagnostics(t$x, t$y, "k")$warnings
+  expect_true("Missing keys (2 in x, 3 in y): dplyr matches NA to NA by default; SQL does not." %in% w_na)
+  w_never <- sv_join_diagnostics(t$x, t$y, "k", na_matches = "never")$warnings
+  expect_true("Missing keys (2 in x, 3 in y): they match nothing (na_matches = \"never\")." %in% w_never)
+  expect_error(sv_join_diagnostics(t$x, t$y, "k", na_matches = "sometimes"), "should be one of")
+})
+
+test_that("strict_args under \"never\" run without error in the written join", {
+  t <- list(x = data.frame(k = c(1, 2, NA, NA)), y = data.frame(k = c(1, 2, NA, NA)))
+  d <- sv_join_diagnostics(t$x, t$y, "k", na_matches = "never")
+  for (type in names(d$strict_args)) {
+    args <- c(list(t$x, t$y, by = "k", na_matches = "never"), d$strict_args[[type]])
+    expect_no_error(do.call(getExportedValue("dplyr", type), args))
+  }
+  expect_true(length(d$strict_args) > 0L)
+})
+
+test_that("NaN and NA are different keys; under \"never\" neither matches in memory", {
+  x <- data.frame(k = c(1, NA, NaN))
+  expect_equal(sv_join_diagnostics(x, x, "k")$rows$inner_join, 3)
+  expect_equal(sv_join_diagnostics(x, x, "k", na_matches = "never")$rows$inner_join, 1)
+  mixed <- data.frame(k = c(NaN, NaN))
+  only_na <- data.frame(k = c(NA_real_))
+  d <- sv_join_diagnostics(mixed, only_na, "k")
+  expect_equal(d$rows$inner_join, nrow(dplyr::inner_join(mixed, only_na, by = "k")))
+  expect_equal(c(d$na_x, d$na_y), c(2, 1))
+  expect_identical(d$unmatched_x, "NaN")
+  expect_identical(d$unmatched_y, "NA")
+  # a two-column key
+  x2 <- data.frame(a = c(1, NA, NaN, NA), b = c("p", "p", NA, NA))
+  expect_equal(sv_join_diagnostics(x2, x2, c("a", "b"))$rows$inner_join, 4)
+  expect_equal(sv_join_diagnostics(x2, x2, c("a", "b"), na_matches = "never")$rows$inner_join, 1)
+  # the browser twin, with real NaN values
+  js <- run_pipeline_js(
+    "const c = {k: [1, null, NaN]}; const d = {k: [NaN, NaN]}; const n = {k: [null]};
+     const by = [{left: 'k', right: 'k'}];
+     out = [P.joinDiagnostics(c, c, by, {}).rows.inner_join,
+            P.joinDiagnostics(c, c, by, {naNever: true}).rows.inner_join,
+            P.joinDiagnostics(d, n, by, {sampleN: 5})];")
+  expect_equal(js[[1]], 3)
+  expect_equal(js[[2]], 1)
+  expect_equal(js[[3]]$rows$inner_join, 0)
+  expect_identical(unlist(js[[3]]$unmatched_x), "NaN")
+  expect_identical(unlist(js[[3]]$unmatched_y), "NA")
+})
+
+test_that("join_diagnostics_request reads na_never, echoes it and ignores anything else", {
+  t <- na_keys()
+  cards <- list(sv_normalize(t$x, name = "x"), sv_normalize(t$y, name = "y"))
+  shiny::testServer(sideview_server(cards), {
+    ask <- function(id, ...) {
+      session$setInputs(join_diagnostics_request = list(
+        id = id, left = "x", right = "y", by = list(list(left = "k", right = "k")), ...))
+      msgs <- session$userData$custom_messages
+      msgs[[length(msgs)]]$message
+    }
+    on <- ask("s1", na_never = TRUE)
+    expect_true(on$na_never)
+    expect_equal(on$rows$inner_join, 1)
+    offer <- Filter(function(o) identical(o$args$side, "x"), on$derive_offers)[[1]]
+    expect_true(offer$args$na_never)
+    expect_equal(offer$n, 4L)
+    for (bad in list("yes", 1, list(TRUE, TRUE), FALSE)) {
+      off <- ask(paste0("s", length(session$userData$custom_messages) + 2), na_never = bad)
+      expect_null(off$na_never)
+      expect_equal(off$rows$inner_join, 7)
+    }
+  })
+})
+
+test_that("the join check's button turns \"Missing keys never match\" on and off", {
+  skip_if_no_browser()
+  app <- sv_start_app(paste0(
+    "local({ x <- data.frame(k = c(1, 2, NA, NA, 3), a = 1:5); y <- data.frame(k = c(1, NA, NA, NA, 4), b = 1:5);",
+    "sideview(x, y, run = FALSE) })"))
+  b <- sv_open_page(app$url, 1400, 900)
+  withr::defer({
+    try(b$close(), silent = TRUE)
+    try(app$proc$kill(), silent = TRUE)
+  })
+  eng <- "document.querySelector('.sideview-container')._sideviewInstance"
+  sv_js(b, sprintf("(() => { const e = %s; e.addConnections([{fromTable: 'x', fromCol: 'k', toTable: 'y', toCol: 'k', type: 'inner_join'}]); return true; })()", eng))
+  sv_js(b, "document.querySelector('.sideview-drawer').classList.remove('collapsed'); document.querySelector('.sideview-drawer-tab[data-tab=discrepancy]').click(); true")
+  code <- function() sv_js(b, sprintf("%s.pipeline.compose()", eng))
+  inner <- "Array.from(document.querySelectorAll('.sideview-joincheck-rows tr')).filter(r => r.cells[0].textContent === 'inner_join').map(r => r.cells[1].textContent)[0]"
+  press <- function(label, rows) {
+    sel <- "document.querySelector('.sideview-joincheck button.sideview-nanever-btn')"
+    expect_true(sv_wait_js(b, sprintf("(() => { const x = %s; if (!x || x.textContent !== '%s') return false; x.scrollIntoView({block: 'center'}); const r = x.getBoundingClientRect(); const h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return h === x; })()", sel, label), timeout = 60))
+    pt <- sv_js(b, sprintf("(() => { const r = %s.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()", sel))
+    for (type in c("mousePressed", "mouseReleased")) {
+      b$Input$dispatchMouseEvent(type = type, x = pt$x, y = pt$y, button = "left", clickCount = 1)
+    }
+    expect_true(sv_wait_js(b, sprintf("%s === '%s'", inner, rows), timeout = 60))
+  }
+  expect_true(sv_wait_js(b, sprintf("%s === '7'", inner), timeout = 60))
+  expect_no_match(code(), "na_matches", fixed = TRUE)
+  press("Missing keys never match", "1")
+  expect_match(code(), "na_matches = \"never\"", fixed = TRUE)
+  # Export report hands R the flag, so its join check agrees with the code
+  sent <- sv_js(b, sprintf("(() => { const e = %s, send = e.send; let got = null; e.send = (n, p) => { got = p; return true; }; e.exportReport(); e.send = send; return got.joins[0].na_never; })()", eng))
+  expect_true(sent)
+  # keyboard focus stays on the button that replaced the clicked one
+  expect_true(sv_wait_js(b, "document.activeElement.textContent === 'Let missing keys match'"))
+  press("Let missing keys match", "7")
+  expect_no_match(code(), "na_matches", fixed = TRUE)
+
+  # the list view's join check has the same button, and it changes the same step
+  sv_js(b, sprintf("%s.setView('list'); true", eng))
+  sv_js(b, "(() => { const s = document.querySelector('[data-sv-lv-section=join]'); const sel = s.querySelectorAll('select'); window.svJoin = s; return sel.length; })()")
+  sv_js(b, sprintf("(() => { const j = %s.listView.join; const set = (el, v) => { el.value = v; el.dispatchEvent(new Event('change', {bubbles: true})); }; set(j.left, 'x'); set(j.right, 'y'); set(j.pairs[0].pair.left, 'k'); set(j.pairs[0].pair.right, 'k'); j.check.click(); return true; })()", eng))
+  lv <- "document.querySelector('[data-sv-lv-section=join] button.sideview-nanever-btn')"
+  expect_true(sv_wait_js(b, sprintf("!!%s && %s.textContent === 'Missing keys never match'", lv, lv), timeout = 60))
+  sv_js(b, sprintf("%s.click(); true", lv))
+  expect_true(sv_wait_js(b, sprintf("!!%s && %s.textContent === 'Let missing keys match'", lv, lv), timeout = 60))
+  expect_match(code(), "na_matches = \"never\"", fixed = TRUE)
+  expect_true(sv_wait_js(b, sprintf("/inner 1\\b/.test(%s.listView.join.result.textContent)", eng), timeout = 60))
+  expect_length(attr(b, "sv_errors")(), 0L)
 })

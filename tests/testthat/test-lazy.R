@@ -3347,3 +3347,67 @@ test_that("the generated duckdb join keeps the rows the key check counts", {
     expect_identical(nrow(got), nrow(getExportedValue("dplyr", type)(left, right, by = "k")), label = type)
   }
 })
+
+# ---- "Missing keys never match" ----
+
+test_that("lazy join diagnostics with NA keys equal in-memory under \"na\" and \"never\"", {
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("dbplyr")
+  skip_if_not_installed("arrow")
+  fx <- lazy_fixture()
+  x <- data.frame(k = c(1, 2, NA, NA, 3), g = c("a", NA, "a", NA, "c"), stringsAsFactors = FALSE)
+  y <- data.frame(k = c(1, NA, NA, NA, 4), g = c("a", NA, "a", "b", "d"), stringsAsFactors = FALSE)
+  combos <- join_combos()
+  for (by in list("k", c("k", "g"))) {
+    for (na in c("na", "never")) {
+      want <- sv_join_diagnostics(x, y, by, x_name = "left", y_name = "right", na_matches = na)
+      for (i in seq_len(nrow(combos))) {
+        got <- sv_join_diagnostics(join_side(x, combos$x[i], fx$con, "jx"), join_side(y, combos$y[i], fx$con, "jy"),
+                                   by, x_name = "left", y_name = "right", na_matches = na)
+        expect_equal(got, want, tolerance = 1e-12,
+                     label = paste(na, paste(by, collapse = ","), combos$x[i], "x", combos$y[i]))
+      }
+    }
+  }
+})
+
+test_that("NaN keys on duckdb and arrow: the check counts what the written join does, and says so", {
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("dbplyr")
+  skip_if_not_installed("arrow")
+  fx <- lazy_fixture()
+  x <- data.frame(k = c(1, NA, NaN), a = 1:3)
+  y <- data.frame(k = c(1, NA, NaN), b = 1:3)
+  note <- "Some key values are NaN. duckdb and Arrow match NaN to NaN even with na_matches = \"never\"."
+  want_na <- sv_join_diagnostics(x, y, "k")
+  for (kind in c("duckdb", "arrow")) {
+    lx <- join_side(x, kind, fx$con, "nx")
+    ly <- join_side(y, kind, fx$con, "ny")
+    # parquet-like storage: duckdb must really hold a NaN, not a NULL
+    on <- sv_join_diagnostics(lx, ly, "k", na_matches = "never")
+    off <- sv_join_diagnostics(lx, ly, "k")
+    expect_equal(off, want_na, tolerance = 1e-12, label = kind)
+    expect_equal(off$rows$inner_join, 3, info = kind)
+    expect_equal(on$rows$inner_join, 2, info = kind)
+    expect_equal(c(on$na_x, on$na_y), c(2, 2), info = kind)
+    expect_true(note %in% on$warnings, info = kind)
+    expect_false(note %in% off$warnings, info = kind)
+    for (type in c("inner_join", "left_join", "full_join")) {
+      for (na in c("na", "never")) {
+        got <- dplyr::collect(getExportedValue("dplyr", type)(lx, ly, by = "k", na_matches = na))
+        expect_equal(nrow(got), (if (na == "na") off else on)$rows[[type]], info = paste(kind, type, na))
+      }
+    }
+    # unmatched rows follow the same matching
+    for (na in c("na", "never")) {
+      args <- list(by = list(list(x = "k", y = "k")), side = "x", na_never = na == "never")
+      rows <- dplyr::collect(sv_derive_rows("unmatched", list(x = lx, y = ly), args))
+      d <- if (na == "na") off else on
+      expect_equal(nrow(rows), d$n_x - d$matched_x, info = paste(kind, na))
+    }
+  }
+  # no NaN key: no warning, whatever the flag
+  plain <- data.frame(k = c(1, NA))
+  d <- sv_join_diagnostics(join_side(plain, "duckdb", fx$con, "nx"), plain, "k", na_matches = "never")
+  expect_false(note %in% d$warnings)
+})

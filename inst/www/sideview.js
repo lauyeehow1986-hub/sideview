@@ -4604,7 +4604,7 @@ function sendToShiny(name, value) {
     });
     var idCol = args.id_col && String(args.id_col) !== 'source' ? String(args.id_col) : null;
     return JSON.stringify([args.side || null, args.rdomain || null, by, stableJson(args.rule),
-      stableJson(asArray(args.fixes).length ? sortedFixes(args.fixes) : null), idCol]);
+      stableJson(asArray(args.fixes).length ? sortedFixes(args.fixes) : null), idCol, args.na_never === true]);
   }
 
   /** The name of a derived card that already holds what `rec` ({op, inputs, args}) would build, or null. */
@@ -6356,6 +6356,7 @@ function sendToShiny(name, value) {
       by: (s.by || []).map(function (p) { return { left: p.left, right: p.right }; })
     };
     if (s.rule) req.rule = JSON.parse(JSON.stringify(s.rule));
+    else if (s.na_never) req.na_never = true;
     if (this.hasR()) {
       this.joinDiagPending[sig] = quiet ? 'quiet' : true;
       this.requestJoinDiag(req, 0);
@@ -6433,7 +6434,8 @@ function sendToShiny(name, value) {
     var y = this.cardColumns(req.right, colsY);
     if (x.error || y.error) return { error: x.error || y.error };
     return global.SideviewPipeline.joinDiagnostics(x.cols, y.cols, req.by, {
-      xName: req.left, yName: req.right, xTypes: x.types, yTypes: y.types, rule: rule
+      xName: req.left, yName: req.right, xTypes: x.types, yTypes: y.types, rule: rule,
+      naNever: req.na_never === true
     });
   };
 
@@ -6588,6 +6590,17 @@ function sendToShiny(name, value) {
     var hasDrops = !!rule && d.rule_dropped_x !== undefined && d.rule_dropped_y !== undefined;
     var rowTypes = global.SideviewPipeline.JOIN_TYPES;
     var rowUnknown = rowTypes.some(function (j) { return d.rows[j] === undefined; });
+    // "Missing keys never match": ends the missing-keys warning, or stands alone when the flag is on
+    // and there is none. A rule writes its own na_matches.
+    var naButton = s.rule ? '' : '<button type="button" class="sideview-btn sideview-nanever-btn" data-action="na-never"' +
+      ' data-step-id="' + esc(s.id) + '">' + (s.na_never ? 'Let missing keys match' : 'Missing keys never match') +
+      '</button>';
+    var naAt = -1;
+    d.warnings.forEach(function (t, i) { if (naAt < 0 && /^Missing keys \(/.test(t)) naAt = i; });
+    var warnings = d.warnings.length ? '<ul class="sideview-joincheck-list sideview-joincheck-warnings">' +
+      d.warnings.map(function (t, i) { return '<li>' + esc(t) + (i === naAt && naButton ? ' ' + naButton : '') + '</li>'; })
+        .join('') + '</ul>' : '';
+    var naAlone = naAt < 0 && s.na_never && naButton ? '<p>' + naButton + '</p>' : '';
     var html = [
       '<p class="sideview-joincheck-title">Join check: <code>' + esc(s.table) + '</code> → <code>' +
         esc(s.right) + '</code> by <code>' + esc(by) + '</code>' +
@@ -6598,7 +6611,8 @@ function sendToShiny(name, value) {
         { n: d.n_y, total: tableRows(this.cardElByName(s.right)), name: s.right }
       ]),
       list(d.type_issues, 'sideview-joincheck-errors'),
-      list(d.warnings, 'sideview-joincheck-warnings'),
+      warnings,
+      naAlone,
       // R-only field: key-check notes from the CDISC catalogue (the widget's diagnostics never carry it)
       (Array.isArray(d.cdisc_notes) && d.cdisc_notes.length)
         ? '<p class="sideview-joincheck-cdisc-title">CDISC</p>' + list(d.cdisc_notes, 'sideview-joincheck-cdisc') : '',
@@ -6628,7 +6642,26 @@ function sendToShiny(name, value) {
       d.unmatched_y.length ? '<p>Not in ' + esc(s.table) + ': ' + keys(d.unmatched_y) + '</p>' : '',
       hints.length ? '<p>Possible fixes:</p>' + list(hints, 'sideview-joincheck-hints') : ''
     ];
+    // a redraw keeps the focus on the button; after a press the new one takes it, once the check is
+    // back, unless the user has moved on
+    var had = box.querySelector('[data-action="na-never"]');
+    var keep = !!had && had === document.activeElement;
     box.innerHTML = html.join('');
+    var again = box.querySelector('[data-action="na-never"]');
+    if (!again) return;
+    var active = document.activeElement;
+    if (keep || (this._naFocus === s.id && (!active || active === document.body || box.contains(active)))) {
+      again.focus();
+    }
+    if (this._naFocus === s.id) this._naFocus = null;
+  };
+
+  /** Turn a join step's "Missing keys never match" on or off; the key check reruns under its new signature. */
+  SideviewEngine.prototype.toggleNaNever = function (stepId) {
+    var step = this.pipeline.find(stepId);
+    if (!step) return;
+    this._naFocus = step.id;
+    this.pipeline.setNaNever(step.id, !step.na_never);
   };
 
   /**
@@ -8624,6 +8657,7 @@ function sendToShiny(name, value) {
         steps: steps, code: code, render: true,
         joins: joins.map(function (s) {
           return { left: s.table, right: s.right, type: s.type || 'left_join', rule: s.rule || null,
+            na_never: !!s.na_never && !s.rule,
             by: (s.by || []).map(function (q) { return { left: q.left, right: q.right }; }) };
         })
       });
@@ -10022,6 +10056,8 @@ function sendToShiny(name, value) {
         if (offer) self.requestDerive(offer);
         return;
       }
+      var naBtn = e.target.closest('[data-action="na-never"]');
+      if (naBtn) { self.toggleNaNever(naBtn.getAttribute('data-step-id')); return; }
       var suppRefresh = e.target.closest('[data-supp-refresh]');
       if (suppRefresh) { self.refreshSuppStep(suppRefresh.dataset.suppRefresh); return; }
       var colsBtn = e.target.closest('[data-cols-action]');

@@ -133,7 +133,12 @@ rstudio bridge: R/rstudio.R
   `sv_join_diagnostics(rule =)` (R/join_rules.R), `sv_lazy_join_diagnostics(rule =)` (R/lazy.R) and
   `joinDiagnostics(..., { rule })` (sv-pipeline.js) agree with dplyr's `join_by()`; a rule that does not hold
   gives `{error}` with none of the usual fields, and the engine shows that as the key-check error state.
-  `join_diagnostics_request` is `{id, left, right, by, rule?}` (`id` = `pipeline.joinSig()`; a rule column missing
+  A join step's `na_never` ("Missing keys never match"; absent when off, ignored with a rule; `pipeline.setNaNever()`)
+  writes `na_matches = "never"` and is read by the three twins (`na_matches =` in R, `naNever` in JS) and by the
+  "Open unmatched rows" twins. With no rule NaN is its own key, as in dplyr; duckdb and Arrow match NaN to NaN even
+  under `"never"`, and the lazy check says so. `joinSig()` gains a fifth element only with the flag.
+  `join_diagnostics_request` is `{id, left, right, by, rule?, na_never?}` (only a single `true` counts; the reply
+  echoes it) (`id` = `pipeline.joinSig()`; a rule column missing
   from a table answers `Not in <table>: <col>` like a key); the reply adds `rule`, `rule_kind`, `rule_dropped_x/y`
   and `strict_args`, which the engine hands to `pipeline.setJoinCheck(id, strict_args)` for Strict.
 - **Strict applicability:** the join check runs on the two original cards, so `relationship =` / `unmatched =` are written only where that check still holds. `Pipeline.strictApplies(step)` (sv-pipeline.js) returns `{ok, reason}`: not ok when a card is lazy, when an earlier enabled filter, join, summarise, pivot or custom step is on the left table's chain, or when the right table has steps of its own. `compose()`, the Strict checkbox (`joinOptionsHtml`: disabled, title = reason) and `strictLine()` all ask it; the step keeps its `strict` flag. Do not duplicate the test.

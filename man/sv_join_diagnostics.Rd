@@ -11,7 +11,8 @@ sv_join_diagnostics(
   sample_n = 5L,
   x_name = "x",
   y_name = "y",
-  rule = NULL
+  rule = NULL,
+  na_matches = c("na", "never")
 )
 }
 \arguments{
@@ -34,6 +35,11 @@ window's whole-number \code{from} and \code{to} (days, -3650 to 3650) and, for
 \code{"before"}/\code{"after"}, \code{inclusive}. The check then counts the rows the rule
 keeps, with \code{na_matches = "never"}: under a rule a missing key matches
 nothing. A rule that does not hold (see the message) is an error.}
+
+\item{na_matches}{As in dplyr's joins: \code{"na"} (default) matches \code{NA} to \code{NA} and
+\code{NaN} to \code{NaN}; \code{"never"} matches neither. Rows with a missing key stay in the
+totals and in \code{na_x} / \code{na_y}. On a duckdb or Arrow table \code{NaN} still matches
+\code{NaN}, as their joins do, and the check says so. Ignored with a \code{rule}.}
 }
 \value{
 An object of class \code{sv_join_diagnostics}: a list with \code{by}

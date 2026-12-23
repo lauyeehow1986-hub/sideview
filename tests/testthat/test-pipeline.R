@@ -2377,3 +2377,59 @@ test_that("a plain join on a lazy chain writes na_matches", {
   expect_parses(mem)
   expect_false(grepl("na_matches", mem, fixed = TRUE))
 })
+
+test_that("a join step with na_never writes na_matches = \"never\" on every backend; a rule ignores it", {
+  never <- "p.setNaNever(p.steps[0].id, true);"
+  join <- function(l, r, extra = never) {
+    compose_lazy(lazy_meta_json(l, r), paste(sprintf(join_js, "left_join"), extra))
+  }
+  for (kind in list(NULL, "duckdb", "arrow")) {
+    code <- join(kind, kind)
+    expect_match(code, "by = \"id\", na_matches = \"never\"", fixed = TRUE, info = kind %||% "memory")
+    expect_no_match(code, "na_matches = \"na\"", fixed = TRUE)
+    expect_parses(code)
+  }
+  ruled <- "p.add({kind: 'join', table: 'visits', right: 'patients', type: 'left_join', by: [{left: 'id', right: 'id'}], na_never: true, rule: {shape: 'before', xCol: 'sbp', yCol: 'age', inclusive: true}});"
+  r <- run_pipeline_js(paste(
+    "const p = new P.Pipeline(); p.setTables({visits: {columns: ['id','sbp'], kinds: {id: 'integer', sbp: 'numeric'}}, patients: {columns: ['id','age'], kinds: {id: 'integer', age: 'numeric'}}});",
+    ruled, "const a = p.joinSig(p.steps[0]); const c = p.compose(); delete p.steps[0].na_never;",
+    "out = [a, p.joinSig(p.steps[0]), c, p.compose()];"))
+  expect_identical(r[[1]], r[[2]])
+  expect_identical(r[[3]], r[[4]])
+})
+
+test_that("joinSig() is 0.17's without the flag; setNaNever() is one undo step", {
+  r <- run_pipeline_js(paste(
+    "const p = new P.Pipeline(); p.addJoinKey('visits', 'patients', 'id', 'id', 'left_join');",
+    "const s = p.steps[0]; const before = p.joinSig(s), code = p.compose();",
+    "p.setNaNever(s, true); const on = p.joinSig(p.steps[0]), onCode = p.compose(), flag = p.steps[0].na_never;",
+    "p.undo(); const undone = [p.joinSig(p.steps[0]), p.compose()];",
+    "p.redo(); p.setNaNever(p.steps[0].id, false);",
+    "out = {before, code, on, onCode, flag, undone, off: p.joinSig(p.steps[0]), absent: !('na_never' in p.steps[0])};"))
+  expect_identical(r$before, "[\"visits\",\"patients\",[[\"id\",\"id\"]],null]")
+  expect_false(identical(r$on, r$before))
+  expect_true(r$flag)
+  expect_match(r$onCode, "na_matches = \"never\"", fixed = TRUE)
+  expect_identical(unlist(r$undone), c(r$before, r$code))
+  expect_identical(r$off, r$before)
+  expect_true(r$absent)
+})
+
+test_that("a na_never join is written as a dplyr join, not derive_vars_merged()", {
+  r <- run_pipeline_js(paste(
+    "const p = new P.Pipeline(); p.addJoinKey('adae', 'adsl', 'id', 'id', 'left_join'); p.setStyle('pharmaverse');",
+    "p.setTables({adae: {columns: ['id','a']}, adsl: {columns: ['id','b']}});",
+    "p.setNaNever(p.steps[0].id, true);",
+    "out = [p.mergedFor(p.steps[0]), p.compose()];"))
+  expect_false(r[[1]]$ok)
+  expect_identical(r[[1]]$reason, "\"Missing keys never match\" has no derive_vars_merged() form")
+  expect_no_match(r[[2]], "derive_vars_merged", fixed = TRUE)
+  expect_match(r[[2]], "dplyr::left_join(adsl, by = \"id\", na_matches = \"never\")", fixed = TRUE)
+})
+
+test_that("dm orphans under \"never\": a missing child key is not an orphan", {
+  out <- run_pipeline_js(paste(
+    "const chk = { n_x: 3, matched_x: 1, na_x: 1, na_y: 1 };",
+    "out = {n: [P.dmOrphanCount(chk, true, 1, true).n, P.dmOrphanCount(chk, true, 1, false).n]};"))
+  expect_equal(as.integer(unlist(out$n)), c(1L, 2L))
+})

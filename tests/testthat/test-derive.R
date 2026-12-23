@@ -596,3 +596,41 @@ test_that("a saved state rebuilds the compare cards", {
   expect_identical(lapply(built, function(cd) cd$derived$op), lapply(before, function(cd) cd$derived$op))
   for (i in 1:3) expect_equal(built[[i]]$data, before[[i]]$data, ignore_attr = TRUE)
 })
+
+test_that("unmatched rows of a \"never\" join list the NA-key rows; R and the code agree", {
+  x <- data.frame(k = c(1, NA, NaN, 5), a = 1:4)
+  y <- data.frame(k = c(1, NA, NaN), b = 1:3)
+  d <- sv_join_diagnostics(x, y, "k", na_matches = "never")
+  for (side in c("x", "y")) {
+    args <- list(by = list(list(x = "k", y = "k")), side = side, na_never = TRUE)
+    got <- sv_derive_rows("unmatched", list(x = x, y = y), args)
+    expect_equal(nrow(got), if (side == "x") d$n_x - d$matched_x else d$n_y - d$matched_y, info = side)
+    code <- run_pipeline_js(sprintf(
+      "const p = new P.Pipeline(); p.setPipe('|>'); p.setTables({x: {columns: ['k','a']}, y: {columns: ['k','b']}});
+       p.add({kind: 'derive', op: 'unmatched', table: 'u', inputs: ['x', 'y'], args: %s}); out = p.compose();",
+      jsonlite::toJSON(args, auto_unbox = TRUE)))
+    expect_match(code, "na_matches = \"never\"", fixed = TRUE)
+    env <- list2env(list(x = x, y = y), parent = globalenv())
+    eval(parse(text = code), env)
+    expect_equal(as.data.frame(get("u", env)), as.data.frame(got), info = side)
+  }
+  expect_identical(sv_derive_rows("unmatched", list(x = x, y = y),
+                                  list(by = list(list(x = "k", y = "k")), side = "x", na_never = TRUE))$a,
+                   2:4)
+  # without the flag the NA and NaN keys match their own kind
+  expect_identical(sv_unmatched(x, y, "k")$a, 4L)
+})
+
+test_that("a derive request keeps na_never only as a single TRUE on a join with no rule", {
+  store <- sv_card_store()
+  sv_store_add <- store$add
+  sv_store_add(sv_normalize(data.frame(k = c(1, NA)), name = "x"))
+  sv_store_add(sv_normalize(data.frame(k = c(1, NA)), name = "y"))
+  clean <- function(na_never) {
+    sv_derive_clean(list(op = "unmatched", inputs = list("x", "y"),
+                         args = list(by = list(list(x = "k", y = "k")), side = "x", na_never = na_never)),
+                    store)$args
+  }
+  expect_true(clean(TRUE)$na_never)
+  for (bad in list(FALSE, "TRUE", 1, NULL)) expect_null(clean(bad)$na_never)
+})

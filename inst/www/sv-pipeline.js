@@ -257,8 +257,10 @@
   }
 
   // dplyr and arrow match NA keys to NA by default, dbplyr does not: a plain join on a lazy chain
-  // says so. Returns the argument text that follows `by = ...` ('' in memory).
+  // says so. With na_never ("Missing keys never match") a join with no rule writes "never" on every
+  // backend; a rule writes its own. Returns the argument text that follows `by = ...`.
   function naMatchesArg(step, kind) {
+    if (step.na_never && !step.rule) return ', na_matches = "never"';
     return kind === 'duckdb' || kind === 'arrow' ? ', na_matches = "na"' : '';
   }
 
@@ -1220,7 +1222,7 @@
     var code;
     if (!hasRule) {
       code = 'dplyr::anti_join(' + head + ', ' + right + ', by = ' + joinBy(kp) +
-        ', na_matches = "na"' + copy + ')';
+        ', na_matches = "' + (args.na_never ? 'never' : 'na') + '"' + copy + ')';
     } else if (op === 'unmatched') {
       code = 'dplyr::anti_join(' + head + ', ' + right + ', by = ' + joinBy(kp) +
         ', na_matches = "never"' + copy + ')';
@@ -1923,12 +1925,14 @@
    * many child rows with a missing part have a partner: then every one is taken to have none, so that
    * a true result is always right, but an orphan can go unseen.
    */
-  function dmOrphanCount(chk, toRight, width) {
+  function dmOrphanCount(chk, toRight, width, never) {
     var side = toRight ? 'x' : 'y';
     var alone = chk['n_' + side] - chk['matched_' + side];  // child rows with no partner
     var missing = chk['na_' + side];
     var dropped = chk['rule_dropped_' + side];
     if (dropped !== undefined) return { n: Math.max(0, alone - dropped - missing), exact: true };
+    // under na_matches = "never" no missing key has a partner: all of them are among `alone`
+    if (never) return { n: Math.max(0, alone - missing), exact: true };
     // one key column: a missing key in the parent is the partner of every missing key in the child
     if (width === 1 && chk[toRight ? 'na_y' : 'na_x'] > 0) missing = 0;
     // several key columns with missing parts on both sides: the counts cannot say how many are orphans
@@ -2118,7 +2122,7 @@
         note(parent + ': the key ' + refs.join(', ') + ' has missing values; ' +
           'dm::dm_examine_constraints() will report it', true);
       }
-      var count = dmOrphanCount(chk, toRight, by.length);
+      var count = dmOrphanCount(chk, toRight, by.length, !!s.na_never && !s.rule);
       if (count.n > 0) {
         note(child + ': some keys have no row in ' + parent + '; dm::dm_examine_constraints() will report it',
           true);
@@ -2481,6 +2485,7 @@
   // has the full data but no R session. Keys compare like dplyr (NA matches NA).
 
   var NA_KEY = '\u0001NA';
+  var NAN_KEY = '\u0001NaN';
   var KEY_SEP = '\u001f';
 
   function isMissing(v) {
@@ -2497,14 +2502,18 @@
     return t || 'unknown';
   }
 
-  function joinKeys(cols, names, kinds, fn) {
+  // `nanOwn` gives NaN its own key, as in dplyr (NaN matches NaN, not NA).
+  function joinKeys(cols, names, kinds, fn, nanOwn) {
     var n = names.length ? (cols[names[0]] || []).length : 0;
     var out = new Array(n);
     for (var i = 0; i < n; i++) {
       var parts = [];
       for (var j = 0; j < names.length; j++) {
         var v = cols[names[j]][i];
-        if (isMissing(v)) { parts.push(NA_KEY); continue; }
+        if (isMissing(v)) {
+          parts.push(nanOwn && typeof v === 'number' && isNaN(v) ? NAN_KEY : NA_KEY);
+          continue;
+        }
         var s = String(v);
         if (fn && kinds[j] === 'character') s = fn(s);
         parts.push(s);
@@ -2520,14 +2529,19 @@
     return m;
   }
 
-  function joinCounts(kx, ky) {
+  // `noX` / `noY` flag rows whose key matches nothing (na_matches = "never"): they stay in the totals
+  // and the distinct and repeated keys, but pair with no row.
+  function joinCounts(kx, ky, noX, noY) {
     var cx = tally(kx), cy = tally(ky);
+    var never = new Set();
+    kx.forEach(function (k, i) { if (noX && noX[i]) never.add(k); });
+    ky.forEach(function (k, j) { if (noY && noY[j]) never.add(k); });
     var inner = 0, matchedX = 0, matchedY = 0, distinctMatched = 0;
     var manyX = false, manyY = false, dupX = 0, dupY = 0;
     var unmatchedX = [], unmatchedY = [];
     cx.forEach(function (nx, k) {
       if (nx > 1) dupX++;
-      var ny = cy.get(k);
+      var ny = never.has(k) ? 0 : cy.get(k);
       if (ny) {
         inner += nx * ny; matchedX += nx; distinctMatched++;
         if (nx > 1) manyX = true;
@@ -2538,7 +2552,7 @@
     });
     cy.forEach(function (ny, k) {
       if (ny > 1) dupY++;
-      if (cx.has(k)) matchedY += ny; else unmatchedY.push(k);
+      if (cx.has(k) && !never.has(k)) matchedY += ny; else unmatchedY.push(k);
     });
     var rel = !distinctMatched ? 'no matches' : manyX && manyY ? 'many-to-many' :
       manyY ? 'one-to-many' : manyX ? 'many-to-one' : 'one-to-one';
@@ -2557,7 +2571,7 @@
   }
 
   function decodeKey(k) {
-    return k.split(NA_KEY).join('NA').split(KEY_SEP).join(', ');
+    return k.split(NAN_KEY).join('NaN').split(NA_KEY).join('NA').split(KEY_SEP).join(', ');
   }
 
   function fmtN(n) {
@@ -2681,12 +2695,16 @@
       rule = normalizeRule(rule);
       ruleKind = kmX[rule[ruleSlots(rule.shape)[0].slot]];
     }
-    var kx = joinKeys(xCols, byX, kindsX), ky = joinKeys(yCols, byY, kindsY);
-    var core = joinCounts(kx, ky);
-    var nX = kx.length, nY = ky.length;
+    // a rule writes na_matches = "never" itself and counts NA and NaN as one missing key
+    var never = !rule && !!opts.naNever;
     var rowNa = function (cols, names, i) {
       return names.some(function (c) { return isMissing(cols[c][i]); });
     };
+    var kx = joinKeys(xCols, byX, kindsX, null, !rule), ky = joinKeys(yCols, byY, kindsY, null, !rule);
+    var noX = never ? kx.map(function (k, i) { return rowNa(xCols, byX, i); }) : null;
+    var noY = never ? ky.map(function (k, j) { return rowNa(yCols, byY, j); }) : null;
+    var core = joinCounts(kx, ky, noX, noY);
+    var nX = kx.length, nY = ky.length;
     var anyNa = function (cols, names) {
       var n = 0;
       for (var i = 0; i < (names.length ? cols[names[0]].length : 0); i++) {
@@ -2794,7 +2812,8 @@
           var hit = function (p) { return p.filter(function (c) { return c > 0; }).length; };
           alt = { matched_x: hit(ap.px), matched_y: hit(ap.py) };
         } else {
-          alt = joinCounts(joinKeys(xCols, byX, kindsX, f.fn), joinKeys(yCols, byY, kindsY, f.fn));
+          alt = joinCounts(joinKeys(xCols, byX, kindsX, f.fn, true), joinKeys(yCols, byY, kindsY, f.fn, true),
+            noX, noY);
         }
         var ex = alt.matched_x - core.matched_x, ey = alt.matched_y - core.matched_y;
         if (ex > 0 || ey > 0) d.hints.push({ fix: f.fix, label: f.label, extra_x: ex, extra_y: ey });
@@ -2813,7 +2832,8 @@
     if (d.na_x || d.na_y) {
       w.push('Missing keys (' + fmtN(d.na_x) + ' in ' + xName + ', ' + fmtN(d.na_y) + ' in ' + yName + '): ' +
         (rule ? 'with a date rule they match nothing (na_matches = "never").' :
-          'dplyr matches NA to NA by default (na_matches = "na").'));
+          never ? 'they match nothing (na_matches = "never").' :
+          'dplyr matches NA to NA by default; SQL does not.'));
     }
     d.warnings = w;
     d.status = d.type_issues.length ? 'error' : w.length ? 'warn' : 'ok';
@@ -3455,6 +3475,18 @@
     });
   };
 
+  /** "Missing keys never match" on a join step (`step` or its id): one undo step. */
+  Pipeline.prototype.setNaNever = function (step, on) {
+    var self = this;
+    var id = step && typeof step === 'object' ? step.id : step;
+    var found = this.find(id);
+    if (!found || found.kind !== 'join' || !!found.na_never === !!on) return false;
+    return this.change('na_never', function () {
+      var s = self.find(id);
+      if (on) s.na_never = true; else delete s.na_never;
+    });
+  };
+
   /** The first problem with a join step's rule, from the tables' column kinds; null when fine or absent. */
   Pipeline.prototype.joinRuleProblem = function (step) {
     if (!step || !step.rule) return null;
@@ -3467,8 +3499,11 @@
 
   /** What identifies a join for the join check: the tables, the key pairs and the rule. */
   Pipeline.prototype.joinSig = function (step) {
-    return JSON.stringify([step.table, step.right,
-      (step.by || []).map(function (p) { return [p.left, p.right]; }), step.rule || null]);
+    var key = [step.table, step.right,
+      (step.by || []).map(function (p) { return [p.left, p.right]; }), step.rule || null];
+    // only with the flag, so a step without it keeps its signature
+    if (step.na_never && !step.rule) key.push('never');
+    return JSON.stringify(key);
   };
 
   /**
@@ -3588,6 +3623,7 @@
     var no = function (n, reason) { return { ok: false, reason: reason, rule: n }; };
     if ((step.type || 'left_join') !== 'left_join') return no(1, 'derive_vars_merged() is a left join');
     if (step.rule) return no(2, 'a date rule has no derive_vars_merged() form');
+    if (step.na_never) return no(2, '"Missing keys never match" has no derive_vars_merged() form');
     var steps = this.steps.filter(function (x) { return x.enabled !== false; });
     var at = indexOfStep(steps, step);
     // rule 3: the first lazy table on the chain (an earlier lazy join moves it out of memory)

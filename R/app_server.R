@@ -302,6 +302,9 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
     cx <- card_store$get(req$left)
     cy <- card_store$get(req$right)
     rule <- sv_rule_from_shiny(req$rule)
+    # the join's "Missing keys never match" (module clients are untrusted: only a single TRUE counts)
+    na_never <- isTRUE(req$na_never) && is.null(rule)
+    na_matches <- if (na_never) "never" else "na"
     # the rule's columns must exist too, with the same message as a missing key; a malformed
     # rule (no shape, a non-text column) is left for the rule check to word
     if (!is.null(rule) && is.character(rule$shape) && length(rule$shape) == 1L) {
@@ -336,11 +339,11 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
           sv_lazy_join_diagnostics(
             side(cx, cy), side(cy, cx),
             by = by_cols, x_name = req$left, y_name = req$right, con_env = con_env,
-            rule = rule
+            rule = rule, na_matches = na_matches
           )
         },
         function() sv_join_diagnostics(cx$data, cy$data, by = by_cols, x_name = req$left, y_name = req$right,
-                                        rule = rule)
+                                        rule = rule, na_matches = na_matches)
       ))
     }, error = function(e) list(error = conditionMessage(e)))
     if (is.null(result$error) && !isFALSE(cdisc) && !is.null(cx) && !is.null(cy)) {
@@ -367,10 +370,11 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
     if (is.null(result$error)) {
       # as.list so zero or one offers stay a JSON array
       result$derive_offers <- tryCatch(
-        as.list(sv_derive_offers_join(result, req$left, req$right, by_cols, rule)),
+        as.list(sv_derive_offers_join(result, req$left, req$right, by_cols, rule, na_never)),
         error = function(e) list()
       )
     }
+    if (na_never) result$na_never <- TRUE
     result$id <- req$id
     result$left <- req$left
     result$right <- req$right

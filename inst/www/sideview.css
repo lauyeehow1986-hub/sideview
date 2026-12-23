@@ -4811,3 +4811,6 @@ html.sv-standalone body {
   color: var(--sv-text);
   background: var(--sv-surface-secondary);
 }
+
+/* "Missing keys never match", at the end of the missing-keys warning */
+.sideview-container .sideview-nanever-btn { margin: 2px 0; }

@@ -77,11 +77,13 @@ sv_derive_rows <- function(op, tables, args) {
   keep <- if (side == "x") x else y
 
   if (is.null(rule)) {
-    # na_matches = "na": a missing key matches a missing key, as in a default dplyr join
+    # na_matches = "na": a missing key matches a missing key, as in a default dplyr join. With
+    # args$na_never (the join's "Missing keys never match") it matches nothing
+    na_how <- if (isTRUE(args$na_never)) "never" else "na"
     out <- if (side == "x") {
-      dplyr::anti_join(x, y, by = stats::setNames(by_y, by_x), na_matches = "na")
+      dplyr::anti_join(x, y, by = stats::setNames(by_y, by_x), na_matches = na_how)
     } else {
-      dplyr::anti_join(y, x, by = stats::setNames(by_x, by_y), na_matches = "na")
+      dplyr::anti_join(y, x, by = stats::setNames(by_x, by_y), na_matches = na_how)
     }
     return(out)
   }
@@ -278,7 +280,7 @@ sv_supp_orphans <- function(parent, supp, rdomain = NULL, what = c("orphans", "b
 # The derived-card buttons for a join check `d` (decision 1: R offers them, offers with n == 0 are dropped).
 # The counts are the rows the derived card will hold: with a rule, `unmatched` is the rows with no key
 # partner and `outside_window` the rows the rule dropped. A key-type clash (decision 2) offers nothing.
-sv_derive_offers_join <- function(d, x_name, y_name, by, rule = NULL) {
+sv_derive_offers_join <- function(d, x_name, y_name, by, rule = NULL, na_never = FALSE) {
   if (!is.list(d) || !is.null(d$error) || length(d$type_issues)) return(list())
   dropped_x <- if (is.null(rule)) 0 else d$rule_dropped_x %||% 0
   dropped_y <- if (is.null(rule)) 0 else d$rule_dropped_y %||% 0
@@ -286,8 +288,9 @@ sv_derive_offers_join <- function(d, x_name, y_name, by, rule = NULL) {
   names_of <- c(x = x_name, y = y_name)
   other <- c(x = y_name, y = x_name)
   make <- function(op, side, n, label) {
-    list(op = op, inputs = c(x_name, y_name),
-         args = list(by = sv_derive_by_pairs(by), rule = rule, side = side), n = as.integer(n), label = label)
+    args <- list(by = sv_derive_by_pairs(by), rule = rule, side = side)
+    if (na_never && is.null(rule)) args$na_never <- TRUE
+    list(op = op, inputs = c(x_name, y_name), args = args, n = as.integer(n), label = label)
   }
   out <- list()
   for (side in c("x", "y")) {
@@ -578,6 +581,8 @@ sv_derive_clean <- function(req, store, con_env = NULL, card_full = sv_card_is_l
     args$rule <- sv_join_rule_normalize(rule)
   } else if (identical(op, "outside_window")) {
     stop("outside_window needs a date rule.", call. = FALSE)
+  } else if (isTRUE(sv_field(raw, "na_never"))) {
+    args$na_never <- TRUE
   }
   list(op = op, inputs = inputs, args = args, name = name)
 }

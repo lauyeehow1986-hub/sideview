@@ -600,3 +600,16 @@ test_that("rules survive a JSON round trip: one-element set, null left", {
   expect_identical(sv_state_json(sv_load_state(tf)), js)
   expect_null(sv_state_from_json('{"version":"0.3.0"}')$rules)
 })
+
+test_that("the na_never flag of a join round-trips through the state JSON and the pipeline", {
+  json <- paste0('{"version":"0.3.0","pipeline":{"active_tab":"pipeline","pipe":"|>",',
+                 '"steps":[{"kind":"join","table":"a","right":"b","type":"left_join",',
+                 '"by":[{"left":"id","right":"id"}],"na_never":true,"id":"s1","enabled":true}]}}')
+  state <- sv_state_from_json(json)
+  back <- sv_state_json(state)
+  expect_match(back, "\"na_never\": ?true")
+  code <- run_pipeline_js(sprintf(
+    "const p = new P.Pipeline(); p.load(%s.pipeline); out = [p.steps[0].na_never, p.compose()];", back))
+  expect_true(code[[1]])
+  expect_match(code[[2]], "na_matches = \"never\"", fixed = TRUE)
+})

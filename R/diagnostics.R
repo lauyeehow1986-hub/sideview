@@ -39,6 +39,10 @@
 #'   `"before"`/`"after"`, `inclusive`. The check then counts the rows the rule
 #'   keeps, with `na_matches = "never"`: under a rule a missing key matches
 #'   nothing. A rule that does not hold (see the message) is an error.
+#' @param na_matches As in dplyr's joins: `"na"` (default) matches `NA` to `NA` and
+#'   `NaN` to `NaN`; `"never"` matches neither. Rows with a missing key stay in the
+#'   totals and in `na_x` / `na_y`. On a duckdb or Arrow table `NaN` still matches
+#'   `NaN`, as their joins do, and the check says so. Ignored with a `rule`.
 #'
 #' @return An object of class `sv_join_diagnostics`: a list with `by`
 #'   (data frame of `x`/`y` columns), `n_x`, `n_y`, `distinct_x`, `distinct_y`,
@@ -64,11 +68,13 @@
 #' patients <- data.frame(id = c(1, 2, 3, 4), age = c(40, 51, 62, 33))
 #' visits <- data.frame(id = c(1, 1, 2, 5), visit = 1:4)
 #' sv_join_diagnostics(patients, visits, by = "id")
-sv_join_diagnostics <- function(x, y, by, sample_n = 5L, x_name = "x", y_name = "y", rule = NULL) {
+sv_join_diagnostics <- function(x, y, by, sample_n = 5L, x_name = "x", y_name = "y", rule = NULL,
+                                na_matches = c("na", "never")) {
+  na_matches <- match.arg(na_matches)
   if (sv_is_lazy_input(x) || sv_is_lazy_input(y)) {
     # the lazy twin checks the rule with the same sv_join_rule_problem() message
     return(sv_lazy_join_diagnostics(x, y, by, sample_n = sample_n, x_name = x_name, y_name = y_name,
-                                    rule = rule))
+                                    rule = rule, na_matches = na_matches))
   }
   if (!is.data.frame(x) || !is.data.frame(y)) stop("`x` and `y` must be data frames.", call. = FALSE)
   if (!is.character(by) || !length(by)) stop("`by` must name at least one key column.", call. = FALSE)
@@ -79,9 +85,15 @@ sv_join_diagnostics <- function(x, y, by, sample_n = 5L, x_name = "x", y_name = 
   if (length(miss_x)) stop(sprintf("Not in %s: %s", x_name, paste(miss_x, collapse = ", ")), call. = FALSE)
   if (length(miss_y)) stop(sprintf("Not in %s: %s", y_name, paste(miss_y, collapse = ", ")), call. = FALSE)
 
-  kx <- sv_join_keys(x[by_x])
-  ky <- sv_join_keys(y[by_y])
-  core <- sv_join_counts(kx, ky)
+  # a rule writes na_matches = "never" itself and counts NA and NaN as one missing key
+  plain <- is.null(rule)
+  never <- plain && na_matches == "never"
+  # rows whose key never matches: dplyr's "never" drops NaN keys too
+  no_x <- if (never) sv_join_any_na(x[by_x]) else FALSE
+  no_y <- if (never) sv_join_any_na(y[by_y]) else FALSE
+  kx <- sv_join_keys(x[by_x], nan = plain)
+  ky <- sv_join_keys(y[by_y], nan = plain)
+  core <- sv_join_counts(kx, ky, no_x, no_y)
 
   nearest <- FALSE
   if (!is.null(rule)) {
@@ -137,9 +149,9 @@ sv_join_diagnostics <- function(x, y, by, sample_n = 5L, x_name = "x", y_name = 
     )
     for (nm in names(fixes)) {
       if (is.null(rule)) {
-        fx <- sv_join_keys(x[by_x], fixes[[nm]]$fn)
-        fy <- sv_join_keys(y[by_y], fixes[[nm]]$fn)
-        alt <- sv_join_counts(fx, fy)
+        fx <- sv_join_keys(x[by_x], fixes[[nm]]$fn, nan = TRUE)
+        fy <- sv_join_keys(y[by_y], fixes[[nm]]$fn, nan = TRUE)
+        alt <- sv_join_counts(fx, fy, no_x, no_y)
       } else {
         alt_pairs <- sv_join_rule_pairs(x, y, by_x, by_y, rule, fn = fixes[[nm]]$fn)
         alt <- list(matched_x = length(unique(alt_pairs$.rx)), matched_y = length(unique(alt_pairs$.ry)))
@@ -154,7 +166,7 @@ sv_join_diagnostics <- function(x, y, by, sample_n = 5L, x_name = "x", y_name = 
     }
   }
 
-  out$warnings <- sv_join_warnings(out, x_name, y_name)
+  out$warnings <- sv_join_warnings(out, x_name, y_name, never)
   out$status <- if (length(out$type_issues)) "error" else if (length(out$warnings)) "warn" else "ok"
   structure(out, class = "sv_join_diagnostics")
 }
@@ -167,13 +179,15 @@ print.sv_join_diagnostics <- function(x, ...) {
 
 fmt_n <- function(n) format(n, big.mark = ",", scientific = FALSE, trim = TRUE)
 
-# One string per row: key parts as text, NA kept distinct from the text "NA".
-sv_join_keys <- function(df, fn = NULL) {
+# One string per row: key parts as text, NA kept distinct from the text "NA". With `nan`,
+# NaN is its own key, as in dplyr (NaN matches NaN, not NA).
+sv_join_keys <- function(df, fn = NULL, nan = FALSE) {
   parts <- lapply(df, function(v) {
     s <- if (is.factor(v)) as.character(v) else if (is.character(v)) v else format_key(v)
     na <- is.na(v)
     if (!is.null(fn) && (is.character(v) || is.factor(v))) s <- fn(s)
     s[na] <- "\u0001NA"
+    if (nan && is.numeric(v)) s[is.nan(v)] <- "\u0001NaN"
     s
   })
   if (length(parts) == 1L) return(parts[[1]])
@@ -193,6 +207,7 @@ format_key <- function(v) {
 
 sv_join_decode <- function(keys) {
   if (!length(keys)) return(character(0))
+  keys <- gsub("\u0001NaN", "NaN", keys, fixed = TRUE)
   keys <- gsub("\u0001NA", "NA", keys, fixed = TRUE)
   gsub("\u001f", ", ", keys, fixed = TRUE)
 }
@@ -201,16 +216,18 @@ sv_join_any_na <- function(df) {
   Reduce(`|`, lapply(df, is.na), FALSE)
 }
 
-sv_join_counts <- function(kx, ky) {
+# `no_x` / `no_y` mark rows whose key matches nothing (na_matches = "never"): they stay in the
+# totals and the distinct and repeated keys, but pair with no row.
+sv_join_counts <- function(kx, ky, no_x = FALSE, no_y = FALSE) {
   ux <- unique(kx)
   uy <- unique(ky)
   cx <- tabulate(match(kx, ux), length(ux))
   cy <- tabulate(match(ky, uy), length(uy))
   in_y <- match(ux, uy)
-  hit <- !is.na(in_y)
+  hit <- !is.na(in_y) & !ux %in% c(kx[no_x], ky[no_y])
   cy_for_x <- integer(length(ux))
   cy_for_x[hit] <- cy[in_y[hit]]
-  hit_y <- uy %in% ux
+  hit_y <- uy %in% ux[hit]
   core <- sv_join_counts_from(
     list(
       distinct_x = length(ux), distinct_y = length(uy), distinct_matched = sum(hit),
@@ -288,7 +305,7 @@ sv_join_type_issues <- function(x, y, by_x, by_y, x_name, y_name) {
   out
 }
 
-sv_join_warnings <- function(d, x_name, y_name) {
+sv_join_warnings <- function(d, x_name, y_name, never = FALSE) {
   w <- character(0)
   if (identical(d$relationship, "many-to-many")) {
     w <- c(w, sprintf(
@@ -302,8 +319,10 @@ sv_join_warnings <- function(d, x_name, y_name) {
     w <- c(w, sprintf("Only %.0f%% of %s rows have a match in %s.", 100 * d$match_rate_x, x_name, y_name))
   }
   if (d$na_x || d$na_y) {
-    how <- if (is.null(d$rule)) {
-      "dplyr matches NA to NA by default (na_matches = \"na\")."
+    how <- if (is.null(d$rule) && never) {
+      "they match nothing (na_matches = \"never\")."
+    } else if (is.null(d$rule)) {
+      "dplyr matches NA to NA by default; SQL does not."
     } else {
       "with a date rule they match nothing (na_matches = \"never\")."
     }

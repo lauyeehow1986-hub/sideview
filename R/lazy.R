@@ -852,13 +852,16 @@ sv_lazy_fix_expr <- function(fix, e) {
 #' @param row Add `.sv_row`, the row number in table order.
 #' @param tzs Time zone of each key (`NA` for a key that is not a POSIXct), used
 #'   when the key is compared as text.
+#' @param keep_nan Keep `NaN` as its own key (a join with no rule, as dplyr matches it);
+#'   else it is made NULL, one missing key with `NA`.
 #' @noRd
-sv_lazy_join_side <- function(tbl, cols, kinds, text, chr, fix = NULL, row = FALSE, tzs = NULL) {
+sv_lazy_join_side <- function(tbl, cols, kinds, text, chr, fix = NULL, row = FALSE, tzs = NULL,
+                              keep_nan = FALSE) {
   kn <- sv_lazy_key_names(length(cols))
   if (row) tbl <- dplyr::mutate(tbl, .sv_row = row_number())
   step1 <- Map(function(col, kind) {
     s <- rlang::sym(col)
-    if (identical(kind, "double")) rlang::expr(if_else(isnan(!!s), NA, !!s)) else s
+    if (identical(kind, "double") && !keep_nan) rlang::expr(if_else(isnan(!!s), NA, !!s)) else s
   }, cols, kinds)
   names(step1) <- kn
   tbl <- dplyr::mutate(tbl, !!!step1)
@@ -897,20 +900,23 @@ sv_lazy_join_keys <- function(sx, sy, nk, first = NULL) {
 #' Never collects the per-key counts: they can be as large as the tables.
 #' @return The list `sv_join_counts_from()` takes.
 #' @noRd
-sv_lazy_join_scalars <- function(sx, sy, nk) {
+sv_lazy_join_scalars <- function(sx, sy, nk, never = FALSE) {
   j <- sv_lazy_join_keys(sx, sy, nk)
+  # does this key of the full join pair rows of both sides? Under "never" a NULL key does not
+  # (duckdb and Arrow still pair NaN with NaN)
+  j <- dplyr::mutate(j, .sv_no = !!(if (never) sv_lazy_any_na_expr(nk) else FALSE))
   agg <- dplyr::summarise(
     j,
     distinct_x = sum(if_else(is.na(nx), 0, 1), na.rm = TRUE),
     distinct_y = sum(if_else(is.na(ny), 0, 1), na.rm = TRUE),
-    distinct_matched = sum(if_else(is.na(nx) | is.na(ny), 0, 1), na.rm = TRUE),
-    matched_x = sum(if_else(is.na(ny), 0, nx), na.rm = TRUE),
-    matched_y = sum(if_else(is.na(nx), 0, ny), na.rm = TRUE),
+    distinct_matched = sum(if_else(is.na(nx) | is.na(ny) | .sv_no, 0, 1), na.rm = TRUE),
+    matched_x = sum(if_else(is.na(ny) | .sv_no, 0, nx), na.rm = TRUE),
+    matched_y = sum(if_else(is.na(nx) | .sv_no, 0, ny), na.rm = TRUE),
     dup_keys_x = sum(if_else(nx > 1, 1, 0), na.rm = TRUE),
     dup_keys_y = sum(if_else(ny > 1, 1, 0), na.rm = TRUE),
-    many_x = sum(if_else(nx > 1 & !is.na(ny), 1, 0), na.rm = TRUE),
-    many_y = sum(if_else(ny > 1 & !is.na(nx), 1, 0), na.rm = TRUE),
-    inner = sum(if_else(is.na(nx) | is.na(ny), 0, as.double(nx) * as.double(ny)), na.rm = TRUE)
+    many_x = sum(if_else(nx > 1 & !is.na(ny) & !.sv_no, 1, 0), na.rm = TRUE),
+    many_y = sum(if_else(ny > 1 & !is.na(nx) & !.sv_no, 1, 0), na.rm = TRUE),
+    inner = sum(if_else(is.na(nx) | is.na(ny) | .sv_no, 0, as.double(nx) * as.double(ny)), na.rm = TRUE)
   )
   r <- dplyr::collect(agg)
   # an empty join sums to NULL
@@ -957,7 +963,7 @@ sv_lazy_decode_keys <- function(keys, tzs = NULL) {
   for (i in seq_along(keys)) {
     if (!is.null(tzs) && !is.na(tzs[i]) && inherits(keys[[i]], "POSIXct")) attr(keys[[i]], "tzone") <- tzs[[i]]
   }
-  sv_join_decode(sv_join_keys(keys))
+  sv_join_decode(sv_join_keys(keys, nan = TRUE))
 }
 
 #' Up to `n` keys of one side that the other side lacks, as the check shows them
@@ -966,13 +972,14 @@ sv_lazy_decode_keys <- function(keys, tzs = NULL) {
 #' the order `unique()` gives in R. `sx` / `sy` need `.sv_row` on the sampled side.
 #' @param tzs Time zone of each key of the sampled side, `NA` if it has none.
 #' @noRd
-sv_lazy_join_sample <- function(sx, sy, nk, side, n, tzs = NULL) {
+sv_lazy_join_sample <- function(sx, sy, nk, side, n, tzs = NULL, never = FALSE) {
   kn <- sv_lazy_key_names(nk)
   j <- sv_lazy_join_keys(sx, sy, nk, first = side)
+  no <- if (never) sv_lazy_any_na_expr(nk) else FALSE
   j <- if (identical(side, "x")) {
-    dplyr::arrange(dplyr::filter(j, is.na(ny)), fx)
+    dplyr::arrange(dplyr::filter(j, !is.na(nx) & (is.na(ny) | !!no)), fx)
   } else {
-    dplyr::arrange(dplyr::filter(j, is.na(nx)), fy)
+    dplyr::arrange(dplyr::filter(j, !is.na(ny) & (is.na(nx) | !!no)), fy)
   }
   keys <- dplyr::collect(utils::head(dplyr::select(j, dplyr::all_of(kn)), n))
   sv_lazy_decode_keys(keys, tzs)
@@ -1189,7 +1196,11 @@ sv_lazy_zero <- function(x, cols) {
 #' @return An `sv_join_diagnostics` object.
 #' @noRd
 sv_lazy_join_diagnostics <- function(x, y, by, sample_n = 5L, x_name = "x", y_name = "y",
-                                     con_env = sv_lazy_env(), rule = NULL) {
+                                     con_env = sv_lazy_env(), rule = NULL,
+                                     na_matches = c("na", "never")) {
+  na_matches <- match.arg(na_matches)
+  plain <- is.null(rule)
+  never <- plain && na_matches == "never"
   own_env <- missing(con_env)
   force(con_env)
   if (own_env) on.exit(sv_lazy_close(con_env), add = TRUE)
@@ -1235,29 +1246,34 @@ sv_lazy_join_diagnostics <- function(x, y, by, sample_n = 5L, x_name = "x", y_na
   }
   tz_x <- key_tzs(placed$x, zx, by_x)
   tz_y <- key_tzs(placed$y, zy, by_y)
-  side_x <- function(fix = NULL, row = FALSE) {
-    sv_lazy_join_side(placed$x, by_x, lazy_x, text, kind_x == "character", fix, row, tz_x)
+  # with no rule NaN stays its own key, as the written join matches it; a rule counts it missing
+  side_x <- function(fix = NULL, row = FALSE, keep_nan = plain) {
+    sv_lazy_join_side(placed$x, by_x, lazy_x, text, kind_x == "character", fix, row, tz_x, keep_nan)
   }
-  side_y <- function(fix = NULL, row = FALSE) {
-    sv_lazy_join_side(placed$y, by_y, lazy_y, text, kind_y == "character", fix, row, tz_y)
+  side_y <- function(fix = NULL, row = FALSE, keep_nan = plain) {
+    sv_lazy_join_side(placed$y, by_y, lazy_y, text, kind_y == "character", fix, row, tz_y, keep_nan)
   }
 
-  cnt_x <- sv_lazy_join_side_counts(side_x(), nk)
-  cnt_y <- sv_lazy_join_side_counts(side_y(), nk)
+  # NA and NaN are both missing keys here, as is.na() says
+  cnt_x <- sv_lazy_join_side_counts(side_x(keep_nan = FALSE), nk)
+  cnt_y <- sv_lazy_join_side_counts(side_y(keep_nan = FALSE), nk)
   n_x <- cnt_x$n
   n_y <- cnt_y$n
-  s <- sv_lazy_join_scalars(side_x(), side_y(), nk)
+  # under "never", are there NaN keys (missing, but not NULL to duckdb and Arrow)?
+  nan_keys <- never && (sv_lazy_join_side_counts(side_x(), nk)$na < cnt_x$na ||
+                          sv_lazy_join_side_counts(side_y(), nk)$na < cnt_y$na)
+  s <- sv_lazy_join_scalars(side_x(), side_y(), nk, never)
   core <- sv_join_counts_from(s, n_x, n_y)
   n_show <- max(0L, as.integer(sample_n))
 
   if (is.null(rule)) {
     unmatched_x <- if (n_show && s$distinct_x > s$distinct_matched) {
-      sv_lazy_join_sample(side_x(row = TRUE), side_y(), nk, "x", n_show, tz_x)
+      sv_lazy_join_sample(side_x(row = TRUE), side_y(), nk, "x", n_show, tz_x, never)
     } else {
       character(0)
     }
     unmatched_y <- if (n_show && s$distinct_y > s$distinct_matched) {
-      sv_lazy_join_sample(side_x(), side_y(row = TRUE), nk, "y", n_show, tz_y)
+      sv_lazy_join_sample(side_x(), side_y(row = TRUE), nk, "y", n_show, tz_y, never)
     } else {
       character(0)
     }
@@ -1325,7 +1341,7 @@ sv_lazy_join_diagnostics <- function(x, y, by, sample_n = 5L, x_name = "x", y_na
     labels <- c(trim = "trimming whitespace", case = "ignoring case", zeros = "dropping leading zeros")
     for (nm in names(labels)) {
       alt <- if (is.null(rule)) {
-        sv_lazy_join_scalars(side_x(nm), side_y(nm), nk)
+        sv_lazy_join_scalars(side_x(nm), side_y(nm), nk, never)
       } else {
         sv_lazy_rule_scalars(pairs_for(nm))
       }
@@ -1339,7 +1355,11 @@ sv_lazy_join_diagnostics <- function(x, y, by, sample_n = 5L, x_name = "x", y_na
     }
   }
 
-  out$warnings <- sv_join_warnings(out, x_name, y_name)
+  out$warnings <- sv_join_warnings(out, x_name, y_name, never)
+  if (nan_keys) {
+    out$warnings <- c(out$warnings,
+                      "Some key values are NaN. duckdb and Arrow match NaN to NaN even with na_matches = \"never\".")
+  }
   out$status <- if (length(out$type_issues)) "error" else if (length(out$warnings)) "warn" else "ok"
   structure(out, class = "sv_join_diagnostics")
 }
@@ -2083,7 +2103,8 @@ sv_lazy_rule_prepare <- function(x, y, rule) {
 #'
 #' The twin of the in-memory branch of `sv_derive_rows()`: the same dplyr
 #' expressions over tables placed on one connection (`sv_lazy_place()`), nothing
-#' collected. With no rule the rows are `anti_join(x, y, na_matches = "na")`; with a
+#' collected. With no rule the rows are `anti_join(x, y, na_matches = "na")` (`"never"`
+#' with `args$na_never`); with a
 #' rule a missing key matches nothing: `unmatched` rows have no key partner, and
 #' `outside_window` rows have one but no pair the rule keeps. The rows without a
 #' rule pair are found by the rule's own conditions on narrow tables
@@ -2092,7 +2113,7 @@ sv_lazy_rule_prepare <- function(x, y, rule) {
 #' carries its `sv_tz` / `sv_factors`, and `sv_cleanup` (undoes the placement; run by
 #' `sv_lazy_release()`).
 #' @param x,y Data frames, duckdb tbls or Arrow objects.
-#' @param args `list(op, by, rule, side, x_name, y_name)`; `op` is `"unmatched"` (default)
+#' @param args `list(op, by, rule, side, na_never, x_name, y_name)`; `op` is `"unmatched"` (default)
 #'   or `"outside_window"`, `by` as for `sv_derive_by_pairs()`.
 #' @param con_env An environment from `sv_lazy_env()`.
 #' @noRd
@@ -2131,11 +2152,13 @@ sv_lazy_unmatched <- function(x, y, args, con_env) {
   if (length(issues)) stop(paste(issues, collapse = " "), call. = FALSE)
 
   if (is.null(rule)) {
-    # na_matches = "na": a missing key matches a missing key, as in a default dplyr join
+    # na_matches = "na": a missing key matches a missing key, as in a default dplyr join. With
+    # args$na_never it matches nothing (NaN still matches NaN on duckdb and Arrow, as the code does)
+    na_how <- if (isTRUE(args$na_never)) "never" else "na"
     out <- if (side == "x") {
-      dplyr::anti_join(placed$x, placed$y, by = stats::setNames(by_y, by_x), na_matches = "na")
+      dplyr::anti_join(placed$x, placed$y, by = stats::setNames(by_y, by_x), na_matches = na_how)
     } else {
-      dplyr::anti_join(placed$y, placed$x, by = stats::setNames(by_x, by_y), na_matches = "na")
+      dplyr::anti_join(placed$y, placed$x, by = stats::setNames(by_x, by_y), na_matches = na_how)
     }
   } else {
     nk <- length(by_x)
