@@ -232,14 +232,22 @@
     var signs = { equals: '==', not_equals: '!=', gt: '>', gte: '>=', lt: '<', lte: '<=' };
     if (!signs[op]) return 'TRUE';
     var equality = op === 'equals' || op === 'not_equals';
-    var lit = numeric && val !== '' && !isNaN(Number(val)) ? String(Number(val)) : str(val);
+    var asked = rNumber(val);
+    var number = asked !== null && !isNaN(asked);
+    // as sv_filter_condition() writes it: the number as.numeric() reads, to 15 digits (Inf stays Inf)
+    var lit = numeric && number ? (isFinite(asked) ? String(Number(asked.toPrecision(15))) :
+      (asked > 0 ? 'Inf' : '-Inf')) : str(val);
     var lhs = c;
     var guard = '';
-    var asked = rNumber(val);
     if (lazy && !numeric && cls === 'logical' && equality && val !== 'TRUE' && val !== 'FALSE') lhs = asText;
-    if (lazy && numeric && (asked === null || isNaN(asked))) {
+    if (lazy && numeric && !number) {
       // duckdb would cast the text to a number and fail
-      if (equality) lhs = 'as.character(' + c + ')';
+      if (equality) {
+        lhs = 'as.character(' + c + ')';
+        // R writes NaN as "NaN", duckdb and arrow as "nan"; no number is written as ""
+        if (val === 'NaN') lit = str('nan');
+        else if (val === 'nan') lit = str('');
+      }
     } else if (lazy && numeric) {
       // NaN is the largest number to duckdb and unequal to all to arrow; R's comparison drops it
       if (lazy === 'arrow') {

@@ -565,8 +565,11 @@ sv_lazy_filter_expr <- function(col, op, value, numeric = FALSE, kind = NULL, tz
     return(rel(sv_lazy_level_expr(sym, fct$levels), pos))
   }
   # a numeric column with a non-numeric value compares as text, as R would
-  lhs <- if (isTRUE(numeric) && !num_ok) rlang::expr(as.character(!!sym)) else sym
+  as_text <- isTRUE(numeric) && !num_ok
+  lhs <- if (as_text) rlang::expr(as.character(!!sym)) else sym
   lit <- if (num_ok) as.numeric(format(as.numeric(value), digits = 15)) else value
+  # R writes NaN as "NaN", duckdb as "nan"; no number is written as ""
+  if (as_text && identical(value, "NaN")) lit <- "nan" else if (as_text && identical(value, "nan")) lit <- ""
   # NaN is "not a number" to R (the comparison is NA, the row is dropped) but the
   # largest number to duckdb, so comparisons on doubles skip it explicitly.
   # (a text comparison reads NaN as "NaN", and R keeps that row)

@@ -55,8 +55,9 @@ keep_lazy <- function(case, kind) {
   })
 }
 
-# filterRows() in node, one call for all cases. `cells` turns a case's values into the
-# cells the browser holds (the widget's JSON by default).
+# filterRows() in node, one call for all cases. `cells` turns a case's values into the cells it
+# gets: by default the contract's own values, which keep NaN and Inf (the widget's JSON sends
+# null for those until Task 4).
 keep_js <- function(cases, cells = function(case) case$values) {
   payload <- lapply(cases, function(case) {
     list(columns = list(x = I(cells(case))), types = list(x = case$type),
