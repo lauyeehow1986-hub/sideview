@@ -1,0 +1,268 @@
+{
+  "version": "0.3.0",
+  "canvas": {
+    "zoom": 1.5,
+    "pan_x": -812,
+    "pan_y": -717.25
+  },
+  "cards": [
+    {
+      "id": "card_000001",
+      "name": "patients",
+      "x": 24,
+      "y": 116,
+      "width": 640,
+      "height": 302,
+      "minimized": false,
+      "sorts": [],
+      "filters": [
+        {
+          "col": "sex",
+          "op": "contains",
+          "val": "ale"
+        }
+      ]
+    },
+    {
+      "id": "card_000002",
+      "name": "visits",
+      "x": 696,
+      "y": 116,
+      "width": 640,
+      "height": 302,
+      "minimized": false,
+      "sorts": [],
+      "filters": []
+    },
+    {
+      "id": "card_000003",
+      "name": "labs",
+      "x": 24,
+      "y": 450,
+      "width": 640,
+      "height": 224,
+      "minimized": false,
+      "sorts": [],
+      "filters": []
+    },
+    {
+      "id": "card_000004",
+      "name": "extra",
+      "x": 696,
+      "y": 450,
+      "width": 640,
+      "height": 166,
+      "minimized": false,
+      "sorts": [],
+      "filters": []
+    },
+    {
+      "id": "card_000005",
+      "name": "labs_stacked",
+      "x": 688,
+      "y": 650,
+      "width": 640,
+      "height": 283,
+      "minimized": false,
+      "sorts": [],
+      "filters": []
+    }
+  ],
+  "connections": [
+    {
+      "from_table": "patients",
+      "from_col": "patient_id",
+      "to_table": "labs",
+      "to_col": "patient_id",
+      "join_type": "left_join"
+    },
+    {
+      "from_table": "patients",
+      "from_col": "patient_id",
+      "to_table": "visits",
+      "to_col": "patient_id",
+      "join_type": "left_join"
+    }
+  ],
+  "pipeline": {
+    "code": "labs_stacked <- dplyr::union_all(dplyr::select(dplyr::mutate(labs, source = \"labs\"), dplyr::all_of(c(\"source\", \"patient_id\", \"value\"))), dplyr::select(dplyr::mutate(extra, source = \"extra\"), dplyr::all_of(c(\"source\", \"patient_id\", \"value\"))))\n\nvisits_prep <- visits %>%\n  dplyr::filter(is.na(sbp))\n\npatients %>%\n  dplyr::filter(stringr::str_detect(sex, \"ale\")) %>%\n  dplyr::left_join(labs, by = \"patient_id\") %>%\n  dplyr::mutate(.sv_lo = enrolled, .sv_hi = enrolled + 60L) %>%\n  dplyr::left_join(visits_prep, by = dplyr::join_by(patient_id, between(y$visit_date, x$.sv_lo, x$.sv_hi)), na_matches = \"never\") %>%\n  dplyr::select(-.sv_lo, -.sv_hi) %>%\n  dplyr::collect()",
+    "active_tab": "pipeline",
+    "steps": [
+      {
+        "kind": "filter",
+        "key": "[\"header-filter\",\"patients\"]",
+        "table": "patients",
+        "conds": [
+          "stringr::str_detect(sex, \"ale\")"
+        ],
+        "source": "header",
+        "specs": [
+          {
+            "col": "sex",
+            "op": "contains",
+            "val": "ale",
+            "numeric": false
+          }
+        ],
+        "condCols": [
+          "sex"
+        ],
+        "id": "smy271r60_1",
+        "enabled": true
+      },
+      {
+        "kind": "filter",
+        "table": "visits",
+        "conds": [
+          "is.na(sbp)"
+        ],
+        "combine": "and",
+        "specs": [
+          null
+        ],
+        "condCols": [
+          "sbp"
+        ],
+        "id": "smy271rqj_2",
+        "enabled": true
+      },
+      {
+        "kind": "join",
+        "key": "[\"join\",\"patients\",\"labs\"]",
+        "table": "patients",
+        "right": "labs",
+        "type": "left_join",
+        "by": [
+          {
+            "left": "patient_id",
+            "right": "patient_id"
+          }
+        ],
+        "id": "smy271ryz_3",
+        "enabled": true
+      },
+      {
+        "kind": "join",
+        "key": "[\"join\",\"patients\",\"visits\"]",
+        "table": "patients",
+        "right": "visits",
+        "type": "left_join",
+        "by": [
+          {
+            "left": "patient_id",
+            "right": "patient_id"
+          }
+        ],
+        "id": "smy271s7j_4",
+        "enabled": true,
+        "rule": {
+          "shape": "window",
+          "xCol": "enrolled",
+          "yCol": "visit_date",
+          "from": 0,
+          "to": 60
+        }
+      },
+      {
+        "kind": "derive",
+        "key": "[\"derive\",\"stack\",[\"labs\",\"extra\"],{\"fixes\":[],\"id_col\":\"source\",\"plan\":{\"inputs\":[\"labs\",\"extra\"],\"id_col\":\"source\",\"n_rows\":6,\"columns\":[{\"name\":\"patient_id\",\"types\":[\"chr\",\"chr\"],\"labels\":[null,null],\"zones\":[null,null],\"target\":\"chr\",\"targets\":\"chr\",\"cast\":[null,null],\"rename_from\":[null,null],\"near_miss_of\":null,\"na\":[0,0],\"status\":\"ok\"},{\"name\":\"value\",\"types\":[\"num\",\"num\"],\"labels\":[null,null],\"zones\":[null,null],\"target\":\"num\",\"targets\":[\"num\",\"chr\"],\"cast\":[null,null],\"rename_from\":[null,null],\"near_miss_of\":null,\"na\":[0,0],\"status\":\"ok\"}],\"kept_labels\":[],\"tz\":[],\"keys\":[]}}]",
+        "table": "labs_stacked",
+        "op": "stack",
+        "inputs": [
+          "labs",
+          "extra"
+        ],
+        "args": {
+          "fixes": [],
+          "id_col": "source",
+          "plan": {
+            "inputs": [
+              "labs",
+              "extra"
+            ],
+            "id_col": "source",
+            "n_rows": 6,
+            "columns": [
+              {
+                "name": "patient_id",
+                "types": [
+                  "chr",
+                  "chr"
+                ],
+                "labels": [
+                  null,
+                  null
+                ],
+                "zones": [
+                  null,
+                  null
+                ],
+                "target": "chr",
+                "targets": "chr",
+                "cast": [
+                  null,
+                  null
+                ],
+                "rename_from": [
+                  null,
+                  null
+                ],
+                "near_miss_of": null,
+                "na": [
+                  0,
+                  0
+                ],
+                "status": "ok"
+              },
+              {
+                "name": "value",
+                "types": [
+                  "num",
+                  "num"
+                ],
+                "labels": [
+                  null,
+                  null
+                ],
+                "zones": [
+                  null,
+                  null
+                ],
+                "target": "num",
+                "targets": [
+                  "num",
+                  "chr"
+                ],
+                "cast": [
+                  null,
+                  null
+                ],
+                "rename_from": [
+                  null,
+                  null
+                ],
+                "near_miss_of": null,
+                "na": [
+                  0,
+                  0
+                ],
+                "status": "ok"
+              }
+            ],
+            "kept_labels": [],
+            "tz": [],
+            "keys": []
+          }
+        },
+        "id": "smy271whb_5",
+        "enabled": true
+      }
+    ],
+    "pipe": "%>%",
+    "style": "dplyr"
+  },
+  "view": {
+    "labels_row": false,
+    "mode": "canvas"
+  }
+}
