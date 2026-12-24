@@ -63,24 +63,25 @@ sideview_html_dependency <- function(www_dir = find_sideview_www()) {
 #'
 #' @param col_vals A vector of column values (of a lazy card, its preview).
 #' @param col The column name, for the badge's label.
-#' @param counts `list(na, blank)` from `sv_na_counts()`, of `total` rows; `preview` says they are
-#'   of preview rows only (see `sv_card_na()`).
+#' @param na_counts `list(na, blank, pct)` of the column, as `sv_card_na()` gives it.
+#' @param preview The counts are of preview rows only.
 #' @return A `shiny.tag` or `NULL` representing the header profiling summary.
 #' @noRd
-render_col_profiling <- function(col_vals, col = "", counts = sv_na_counts(list(col_vals))[[1L]],
-                                 total = length(col_vals), preview = FALSE) {
+render_col_profiling <- function(col_vals, col = "",
+                                 na_counts = sv_na_pct(sv_na_counts(list(col_vals)), length(col_vals))[[1L]],
+                                 preview = FALSE) {
   if (is.null(col_vals) || length(col_vals) == 0L) return(NULL)
   
   # 1. Missingness indicator (.sideview-na-badge), a button. Twin of naBadgeHtml() in sideview.js
   na_badge <- NULL
-  na_cnt <- counts$na
+  na_cnt <- na_counts$na
   if (isTRUE(na_cnt > 0)) {
-    pct <- round(na_cnt / total * 100, 1)
+    pct <- na_counts$pct
     badge_cls <- if (isTRUE(pct > 50)) "sideview-na-badge is-high" else "sideview-na-badge"
     badge_text <- if (isTRUE(pct == 0)) "<0.1% NA" else paste0(pct, "% NA")
     title_pct <- if (isTRUE(pct == 0)) "<0.1%" else sprintf("%.1f%%", pct)
     title <- sprintf("%s missing values (%s)", plain_count(na_cnt), title_pct)
-    if (isTRUE(counts$blank > 0)) title <- paste0(title, " + ", plain_count(counts$blank), " blank")
+    if (isTRUE(na_counts$blank > 0)) title <- paste0(title, " + ", plain_count(na_counts$blank), " blank")
     if (preview) title <- paste0(title, ", preview rows only")
     na_badge <- htmltools::tags$button(
       type = "button",
@@ -339,7 +340,7 @@ render_card_tag <- function(card, index = 1L) {
     th_tags <- lapply(col_names, function(col) {
       c_type <- col_types[col] %||% ""
       col_vals <- df[[col]]
-      profile_summary <- render_col_profiling(col_vals, col, na$counts[[col]], na$total,
+      profile_summary <- render_col_profiling(col_vals, col, na$counts[[col]],
                                               identical(na$basis, "preview"))
       
       htmltools::tags$th(

@@ -3502,9 +3502,8 @@ function sendToShiny(name, value) {
             });
             var badge = th.querySelector('.sideview-na-badge');
             if (badge) {
-              badge.setAttribute('aria-label', badge.getAttribute('aria-label').replace(/ in [\s\S]*$/, function () {
-                return ' in ' + newName + '. Show these rows';
-              }));
+              badge.setAttribute('aria-label', naLabel(parseInt(badge.getAttribute('aria-label'), 10), newName,
+                badge.getAttribute('data-na-first')));
             }
           }
           self.forgetColumnProfiles(cardName);
@@ -3551,22 +3550,29 @@ function sendToShiny(name, value) {
     }
   };
 
+  // `first`: the rows a card holds when it holds fewer than the badge counts and R cannot page the rest
+  function naFirstNote(first) {
+    return first != null ? ', filter covers the first ' + first + ' rows only' : '';
+  }
+
+  function naLabel(n, colName, first) {
+    return n + ' missing values in ' + colName + '. ' +
+      (first != null ? 'Filter the first ' + first + ' rows shown' : 'Show these rows');
+  }
+
   // A column's missing-value badge, a button: the twin of render_col_profiling() in R/app_ui.R.
   // `counts` is {na, blank} of `total` rows; `preview` says those are preview rows only.
-  function naBadgeHtml(colName, counts, total, preview) {
+  function naBadgeHtml(colName, counts, preview, first) {
     var n = counts ? Number(counts.na) : 0;
     if (!(n > 0)) return '';
-    // one decimal, a tie to even as R's round() gives it
-    var tenths = n / total * 1000;
-    var rounded = Math.round(tenths);
-    if (rounded - tenths === 0.5 && rounded % 2) rounded -= 1;
-    var pct = rounded / 10;
+    var pct = Number(counts.pct); // R's figure, so every card reads the same
     var title = n + ' missing values (' + (pct === 0 ? '<0.1%' : pct.toFixed(1) + '%') + ')' +
-      (counts.blank > 0 ? ' + ' + counts.blank + ' blank' : '') + (preview ? ', preview rows only' : '');
+      (counts.blank > 0 ? ' + ' + counts.blank + ' blank' : '') + (preview ? ', preview rows only' : '') + naFirstNote(first);
     return '<div class="col-header-profile">' +
       '<button type="button" class="sideview-na-badge' + (pct > 50 ? ' is-high' : '') + '" data-action="na-filter"' +
       ' title="' + escapeHtml(title) + '"' +
-      ' aria-label="' + escapeHtml(n + ' missing values in ' + colName + '. Show these rows') + '"' +
+      (first != null ? ' data-na-first="' + first + '"' : '') +
+      ' aria-label="' + escapeHtml(naLabel(n, colName, first)) + '"' +
       ' aria-haspopup="menu" aria-expanded="false">' +
       '<span class="sideview-na-pill">' + escapeHtml(pct === 0 ? '<0.1% NA' : pct + '% NA') + '</span></button></div>';
   }
@@ -3654,7 +3660,8 @@ function sendToShiny(name, value) {
       // the badges' counts are of the whole table unless R could count only its preview
       var naCounts = cardData.naCounts || {};
       var naPreview = cardData.naBasis === 'preview';
-      var naTotal = naPreview ? shownRows : (cardData.dims ? Number(cardData.dims[0]) : shownRows);
+      var naFirst = !naPreview && isPreviewCard && shownRows != null && Number(cardData.naRows) > shownRows
+        ? shownRows : null;
 
       colNames.forEach(function (colName) {
         var th = document.createElement('th');
@@ -3677,7 +3684,7 @@ function sendToShiny(name, value) {
           '    <span class="sideview-col-port" data-col-name="' + safeName + '" title="Connect to map field"></span>',
           '  </div>',
           Object.prototype.hasOwnProperty.call(naCounts, colName)
-            ? naBadgeHtml(colName, naCounts[colName], naTotal, naPreview) : '',
+            ? naBadgeHtml(colName, naCounts[colName], naPreview, naFirst) : '',
           '</div>',
           '<span class="sideview-col-resizer" title="Drag to resize column width"></span>'
         ].join('');
@@ -3988,6 +3995,17 @@ function sendToShiny(name, value) {
     if (vt && vt.remote && shown != null) {
       vt.remote.total = shown;
       vt.resetRemote();
+    }
+    // The badges count the whole table; their filter now reaches the preview only.
+    if (shown != null && total > shown) {
+      el.querySelectorAll('.sideview-na-badge:not([data-na-first])').forEach(function (b) {
+        var title = b.getAttribute('title');
+        if (/preview rows only$/.test(title)) return;
+        var colName = b.closest('th').dataset.colName;
+        b.setAttribute('data-na-first', String(shown));
+        b.setAttribute('title', title + naFirstNote(shown));
+        b.setAttribute('aria-label', naLabel(parseInt(title, 10), colName, shown));
+      });
     }
     // The data model takes no key from a check on this card, also from one made before the link was lost.
     this.syncTableMeta();

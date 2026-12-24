@@ -782,7 +782,10 @@ test_that("a widget badge has the whole table's counts and the list view has the
                    list(tag = "BUTTON", type = "button", label = "1 missing values in s. Show these rows",
                         title = "1 missing values (16.7%) + 2 blank", text = "16.7% NA", big = TRUE))
   expect_null(sv_badge_info(b, "mem", "ok"))
-  expect_identical(sv_badge_info(b, "late", "x")$title, "10 missing values (16.7%)")
+  # the widget holds 20 of the 60 rows and has no R for the rest: the badge says so
+  note <- sv_badge_info(b, "late", "x")
+  expect_identical(note$title, "10 missing values (16.7%), filter covers the first 20 rows only")
+  expect_identical(note$label, "10 missing values in x. Filter the first 20 rows shown")
   sv_badge_check(b, "mem", env$bdg_df)
 
   sv_js(b, paste0(sv_miss_engine, ".setView('list'); true"))
@@ -799,6 +802,90 @@ test_that("a widget badge has the whole table's counts and the list view has the
                                     sv_miss_card("mem"))), "is_na")
   sv_stk_click(b, ".sideview-row-filter-menu [data-na-action=\"clear\"]")
   expect_true(sv_js(b, sprintf("!%s.querySelector('.sideview-table')._virtualTable.currentFilter", sv_miss_card("mem"))))
+  expect_identical(sv_js(b, "document.querySelector('.sideview-listview [data-sv-table=\\\"late\\\"] [data-sv-lv-action=\\\"missing\\\"]')
+    .getAttribute('aria-label')"), "10 missing values in x. Filter the first 20 rows shown")
+  # a renamed column keeps the note
+  sv_js(b, paste0(sv_miss_engine, ".setView('canvas'); true"))
+  sv_miss_rename(b, "late", "x", "y")
+  expect_identical(sv_badge_info(b, "late", "y")$label, "10 missing values in y. Filter the first 20 rows shown")
+  expect_identical(attr(b, "sv_errors")(), character())
+})
+
+sv_badge_widget <- function(widget, env = parent.frame()) {
+  file <- file.path(withr::local_tempdir(.local_envir = env), "w.html")
+  suppressMessages(save_sideview(widget, file, selfcontained = FALSE))
+  b <- sv_open_page(paste0("file:///", normalizePath(file, winslash = "/")),
+                    wait_for = "!!(document.querySelector('.sideview-card') || {})._virtualTable")
+  withr::defer(try(b$close(), silent = TRUE), envir = env)
+  b
+}
+
+test_that("a lazy widget card says what its filter covers, or that its counts are of the preview", {
+  skip_if_no_browser()
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("dbplyr")
+  env <- sv_badge_env()
+  con <- DBI::dbConnect(duckdb::duckdb())
+  withr::defer(DBI::dbDisconnect(con, shutdown = TRUE))
+  DBI::dbWriteTable(con, "late", data.frame(x = c(NA, 2:50, rep(NA, 10))))
+  late <- dplyr::tbl(con, "late")
+
+  b <- sv_badge_widget(sideview_widget(late = late))
+  info <- sv_badge_info(b, "late", "x")
+  expect_identical(info$title, "11 missing values (18.3%), filter covers the first 50 rows only")
+  expect_identical(info$label, "11 missing values in x. Filter the first 50 rows shown")
+
+  preview <- withr::with_options(list(sideview.use_duckdb = FALSE), sideview_widget(late = late))
+  b2 <- sv_badge_widget(preview)
+  info <- sv_badge_info(b2, "late", "x")
+  expect_identical(info$title, "1 missing values (2.0%), preview rows only")
+  expect_identical(info$label, "1 missing values in x. Show these rows")
+})
+
+test_that("a badge percentage reads the same on a gadget card and a widget card", {
+  skip_if_no_browser()
+  df <- data.frame(a = c(rep(NA, 23), 24:80), b = c(rep(NA, 49), 50:80), tiny = c(1:80))
+  many <- data.frame(t = c(NA, seq_len(2999)))
+  want <- function(n) sprintf("%d missing values (%.1f%%)", n, round(n / 80 * 100, 1))
+  app <- sv_start_app("local({
+    df <- data.frame(a = c(rep(NA, 23), 24:80), b = c(rep(NA, 49), 50:80), tiny = c(1:80))
+    sideview(pct = df, many = data.frame(t = c(NA, seq_len(2999))), run = FALSE)
+  })")
+  withr::defer(try(app$proc$kill(), silent = TRUE))
+  g <- sv_open_page(app$url)
+  withr::defer(try(g$close(), silent = TRUE))
+  w <- sv_badge_widget(sideview_widget(pct = df, many = many))
+  for (b in list(g, w)) {
+    for (col in c("a", "b")) {
+      n <- if (col == "a") 23L else 49L
+      info <- sv_badge_info(b, "pct", col)
+      expect_identical(info$title, want(n))
+      expect_identical(info$text, paste0(round(n / 80 * 100, 1), "% NA"))
+    }
+    info <- sv_badge_info(b, "many", "t")
+    expect_identical(info[c("title", "text")], list(title = "1 missing values (<0.1%)", text = "<0.1% NA"))
+  }
+})
+
+test_that("a module card that loses its link says the filter covers the preview", {
+  skip_if_no_browser()
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("dbplyr")
+  app <- sv_start_app("local({
+    con <- DBI::dbConnect(duckdb::duckdb())
+    DBI::dbWriteTable(con, 'late', data.frame(x = c(1:1000, rep(NA, 10))))
+    shiny::shinyApp(shiny::fluidPage(sideview::sideviewUI('m', height = '700px')),
+      function(input, output, session) sideview::sideviewServer('m', cards = list(late = dplyr::tbl(con, 'late'))))
+  })")
+  withr::defer(try(app$proc$kill(), silent = TRUE))
+  b <- sv_open_page(app$url, wait_for = "!!document.querySelector('.sideview-card .sideview-na-badge')")
+  withr::defer(try(b$close(), silent = TRUE))
+  # R pages the rest: today's text
+  expect_identical(sv_badge_info(b, "late", "x")$title, "10 missing values (1.0%)")
+  sv_js(b, paste0(sv_miss_engine, ".markCardPreview(document.querySelector('.sideview-card').dataset.cardId); true"))
+  info <- sv_badge_info(b, "late", "x")
+  expect_identical(info$title, "10 missing values (1.0%), filter covers the first 50 rows only")
+  expect_identical(info$label, "10 missing values in x. Filter the first 50 rows shown")
   expect_identical(attr(b, "sv_errors")(), character())
 })
 

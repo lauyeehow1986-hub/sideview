@@ -514,15 +514,18 @@ sv_lazy_blank_expr <- function(text) {
 
 # Twin of sv_na_counts(): the whole table in one aggregate query (after a 0-row read for the column
 # classes). An Arrow object goes through duckdb, as in sv_lazy_column_profile().
-sv_lazy_na_counts <- function(tbl, con_env = sv_lazy_env()) {
+sv_lazy_na_counts <- function(tbl, con_env = sv_lazy_env(), rows = FALSE) {
   own_env <- missing(con_env)
   force(con_env)
   if (own_env) on.exit(sv_lazy_close(con_env), add = TRUE)
   if (!inherits(tbl, "tbl_lazy")) {
-    tbl <- sv_lazy_tbl(tbl, con_env, levels = FALSE)
+    # a grouped query comes across grouped: ungroup before asking for the name of what it registered
+    tbl <- dplyr::ungroup(sv_lazy_tbl(tbl, con_env, levels = FALSE))
     name <- dbplyr::remote_name(tbl)
     on.exit(sv_lazy_detach_arrow(sv_lazy_con(con_env), name), add = TRUE, after = FALSE)
   }
+  # the counts are of the whole card, not of each group
+  tbl <- dplyr::ungroup(tbl)
   zero <- dplyr::collect(utils::head(tbl, 0L))
   cols <- names(zero)
   if (!length(cols)) return(sv_na_counts(zero))
@@ -540,10 +543,12 @@ sv_lazy_na_counts <- function(tbl, con_env = sv_lazy_env()) {
   # names no column has: dbplyr refuses an aggregate that reads an earlier one
   names(missing) <- paste0(".sv_na", seq_along(missing))
   if (length(blank)) names(blank) <- paste0(".sv_bl", seq_along(blank))
-  r <- dplyr::collect(dplyr::summarise(tbl, !!!c(missing, blank)))
+  total <- if (rows) list(.sv_rows = rlang::expr(n()))
+  r <- dplyr::collect(dplyr::summarise(tbl, !!!c(missing, blank, total)))
   num <- function(name) sv_lazy_count(sv_lazy_num0(r[[name]]))
   out <- stats::setNames(lapply(seq_along(cols), function(j) list(na = num(paste0(".sv_na", j)))), cols)
   for (i in seq_along(text)) out[[text[i]]]$blank <- num(paste0(".sv_bl", i))
+  if (rows) attr(out, "rows") <- num(".sv_rows")
   out
 }
 

@@ -84,7 +84,7 @@ test_that("a lazy card reports the whole table, a lost link the preview", {
   duck <- sv_na_duck(df)
   card <- sv_normalize(duck, name = "t")
   p <- sv_card_payload(card)
-  expect_equal(p$naCounts, list(x = list(na = 10L), y = list(na = 0L, blank = 5L)))
+  expect_equal(p$naCounts, list(x = list(na = 10L, pct = 16.7), y = list(na = 0L, blank = 5L)))
   expect_null(p$naBasis)
   # a module sends 500 rows: the counts stay those of the table
   expect_equal(sv_card_payload(card, 5L)$naCounts, p$naCounts)
@@ -110,7 +110,7 @@ test_that("a widget with capped rows reports the counts of the whole table", {
   w <- suppressMessages(sideview_widget(t = sv_na_late(), max_rows = 5))
   card <- w$x$cards[[1]]
   expect_identical(nrow(card$data), 5L)
-  expect_equal(card$naCounts, list(x = list(na = 10L), y = list(na = 0L, blank = 5L)))
+  expect_equal(card$naCounts, list(x = list(na = 10L, pct = 16.7), y = list(na = 0L, blank = 5L)))
   expect_null(card$naBasis)
 })
 
@@ -126,4 +126,52 @@ test_that("the badge is a button with its count, blanks in the title, and none w
   expect_match(html, 'class="sideview-na-badge is-high"', fixed = TRUE)
   expect_match(html, 'aria-label="1 missing values in a &quot;&lt;b. Show these rows"', fixed = TRUE)
   expect_false(grepl("in ok\\.", html))
+})
+
+test_that("R works out the badge percentage and sends it, a tie as round() gives it", {
+  df <- data.frame(a = c(rep(NA, 23), 24:80), b = c(rep(NA, 49), 50:80), ok = 1:80)
+  p <- sv_card_payload(sv_normalize(df, name = "t"))
+  expect_identical(p$naCounts$a$pct, round(23 / 80 * 100, 1))
+  expect_identical(p$naCounts$b$pct, round(49 / 80 * 100, 1))
+  expect_null(p$naCounts$ok$pct)
+  expect_equal(p$naRows, 80)
+})
+
+test_that("a grouped lazy table is counted whole, and its percentage stays within 100", {
+  df <- sv_na_late()
+  # one group of 1 row and one of 59: a per-group row count would give 1000%
+  df$g <- c(1, rep(2, 59))
+  duck <- dplyr::group_by(sv_na_duck(df), g)
+  p <- sv_card_payload(sv_normalize(duck, name = "t"))
+  expect_null(p$naBasis)
+  expect_identical(p$naCounts$x, list(na = 10L, pct = 16.7))
+  expect_equal(p$naRows, 60)
+  expect_equal(sv_lazy_na_counts(duck)$x, list(na = 10L))
+  skip_if_not_installed("arrow")
+  arw <- dplyr::group_by(arrow::arrow_table(df), g)
+  expect_equal(sv_lazy_na_counts(arw)$x, list(na = 10L))
+  q <- sv_card_payload(sv_normalize(arw, name = "q"))
+  expect_null(q$naBasis)
+  expect_identical(q$naCounts$x, list(na = 10L, pct = 16.7))
+})
+
+test_that("counting an arrow card reads the factor levels only for a table the session keeps", {
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("dbplyr")
+  skip_if_not_installed("arrow")
+  card <- sv_normalize(arrow::arrow_table(data.frame(f = factor(c("a", NA)))), name = "t")
+  scans <- 0L
+  real <- sv_lazy_dictionary_levels
+  testthat::local_mocked_bindings(sv_lazy_dictionary_levels = function(...) {
+    scans <<- scans + 1L
+    real(...)
+  })
+  expect_identical(sv_card_na(card)$counts$f$na, 1L)
+  expect_identical(scans, 0L)
+  env <- sv_lazy_env()
+  withr::defer(sv_lazy_close(env))
+  expect_identical(sv_card_na(card, env)$counts$f$na, 1L)
+  expect_identical(scans, 1L)
+  # the cached table still has its levels
+  expect_identical(attr(sv_lazy_tbl(card$source, env, card$id), "sv_factors")$f$levels, "a")
 })

@@ -89,8 +89,11 @@ rstudio bridge: R/rstudio.R
   `sv_lazy_table_expr()` builds the row window as a balanced `is.na`/`isnan` tree, not `if_any()`.
 - **Missing-value badge:** a button on every card (`render_col_profiling()` in R/app_ui.R for the gadget,
   `naBadgeHtml()` in `addCard` for module and widget cards; change both). The card payload carries `naCounts`
-  (`{<col>: {na, blank?}}`, `blank` for character and factor columns) and, when only a lazy card's preview could
-  be counted, `naBasis: "preview"`; both come from `sv_card_na()`: `sv_na_counts()` on the data frame before any
+  (`{<col>: {na, blank?, pct?}}`, `blank` for character and factor columns; `pct`, where `na > 0`, is the badge's
+  percentage to one decimal, worked out in R only and printed by JS), `naRows` (the rows the counts are of) and,
+  when only a lazy card's preview could be counted, `naBasis: "preview"`. A card that holds fewer rows than
+  `naRows` with no R to page them (capped or lazy widget card, lost link) says so in the badge's title and
+  `aria-label` (`data-na-first`); both come from `sv_card_na()`: `sv_na_counts()` on the data frame before any
   encoding, or `sv_lazy_na_counts()` (one aggregate query) on the whole lazy table. The badge counts true `NA`
   only; blanks are only named in its title. No input or message: `engine.openNaMenu(card, col, btn)` goes through
   `applyHeaderFilter()` and `openCardMenu()` (shared with the row-filter menu); the list view has a "Missing" button.

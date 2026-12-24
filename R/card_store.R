@@ -158,6 +158,8 @@ sv_card_payload <- function(card, preview_rows = NULL, encode = TRUE, con_env = 
   if (!is.null(na)) {
     card$naCounts <- na$counts
     card$naBasis <- na$basis
+    # the rows the counts are of: a widget that holds fewer says so
+    card$naRows <- na$total
   }
   if (is.data.frame(card$data)) {
     labels <- lapply(card$data, function(col) attr(col, "label", exact = TRUE))
@@ -240,10 +242,26 @@ sv_card_na <- function(card, con_env = NULL) {
       env <- sv_lazy_env()
       on.exit(sv_lazy_close(env), add = TRUE)
     }
-    counts <- tryCatch(sv_lazy_na_counts(sv_lazy_tbl(card$source, env, card$id)), error = function(e) NULL)
-    if (!is.null(counts)) return(list(counts = counts, total = card$dims[1], basis = NULL))
+    # the session caches the converted table for later use, so it needs its factor levels; our own does not
+    counts <- tryCatch(sv_lazy_na_counts(sv_lazy_tbl(card$source, env, card$id, levels = !is.null(con_env)),
+                                         rows = TRUE),
+                       error = function(e) NULL)
+    if (!is.null(counts)) {
+      total <- attr(counts, "rows")
+      attr(counts, "rows") <- NULL
+      return(list(counts = sv_na_pct(counts, total), total = total, basis = NULL))
+    }
   }
-  list(counts = sv_na_counts(card$data), total = nrow(card$data), basis = if (preview) "preview")
+  total <- nrow(card$data)
+  list(counts = sv_na_pct(sv_na_counts(card$data), total), total = total, basis = if (preview) "preview")
+}
+
+# the percentage each badge shows, worked out in R only so that every card reads the same
+sv_na_pct <- function(counts, total) {
+  lapply(counts, function(x) {
+    if (x$na > 0) x$pct <- round(x$na / total * 100, 1)
+    x
+  })
 }
 
 # A double column holding NaN, Inf or -Inf.
