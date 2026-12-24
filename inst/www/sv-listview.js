@@ -382,6 +382,22 @@
     st.filterLine = el('p', 'sideview-lv-filter');
     st.filterLine.hidden = true;
     section.appendChild(st.filterLine);
+    // the card's row-filter menu, as three buttons
+    if (vt) {
+      var rowActs = el('div', 'sideview-lv-row-filters');
+      rowActs.setAttribute('role', 'group');
+      rowActs.setAttribute('aria-label', 'Row filters for ' + meta.name);
+      st.rowFilters = eng.rowFilters.concat([['clear', 'Clear row filter']]).map(function (a) {
+        var b = el('button', 'sideview-btn', a[1]);
+        b.type = 'button';
+        b.setAttribute('data-sv-lv-action', 'row-filter');
+        b.setAttribute('data-row-filter', a[0]);
+        b.addEventListener('click', function () { eng.pickRowFilter(meta.name, a[0]); });
+        rowActs.appendChild(b);
+        return b;
+      });
+      section.appendChild(rowActs);
+    }
     this.tables.set(id, st);
     this.refreshSpecBadge(st);
     if (!vt) { st.heading.textContent = headingText(eng, st); return st; }
@@ -483,7 +499,12 @@
     var f = vt.currentFilter;
     var said = f ? global.SideviewPipeline.sayFilter(
       { col: f.colName, op: f.operator, val: f.value, blank: f.blank, inf: f.inf, sentinels: f.sentinels },
-      global.SideviewPipeline.missingKind(vt.filterType(f.colName)) === 'number') : '';
+      f.colName !== null && global.SideviewPipeline.missingKind(vt.filterType(f.colName)) === 'number') : '';
+    st.rowFilters.forEach(function (b) {
+      var what = b.getAttribute('data-row-filter');
+      if (what === 'clear') b.setAttribute('aria-disabled', String(!f));
+      else b.setAttribute('aria-pressed', String(!!f && f.operator === what));
+    });
     if (st.filterLine.textContent !== said) st.filterLine.textContent = said;
     st.filterLine.hidden = !said;
     var sig = JSON.stringify([vt.getRowCount(), vt.sortState, vt.currentFilter]);

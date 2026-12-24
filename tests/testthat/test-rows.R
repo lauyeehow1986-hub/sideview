@@ -167,8 +167,10 @@ test_that("a filter on a column the table does not have is refused, for every op
   # a forged request can send anything as the column
   expect_error(sv_rows_order(df, filter = list(col = c("n", "n"), op = "is_na", val = "")),
                class = "sv_filter_refused")
-  # no filter, or no column, is still no filter
+  # no filter is no filter; a column filter that names no column is refused, not ignored
   expect_identical(sv_rows_order(df, filter = NULL), 1:3)
-  expect_identical(sv_rows_order(df, filter = list(op = "is_na", val = "")), 1:3)
-  expect_identical(sv_rows_order(df, filter = list(col = NULL, op = "equals", val = "1")), 1:3)
+  expect_identical(sv_rows_order(df, filter = list()), 1:3)
+  for (filter in list(list(op = "is_na", val = ""), list(col = NULL, op = "equals", val = "1"))) {
+    expect_error(sv_rows_order(df, filter = filter), "needs a column", class = "sv_filter_refused")
+  }
 })

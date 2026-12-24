@@ -9,9 +9,11 @@
     {"name": "lt", "arity": "binary", "kinds": ["double", "integer", "Date"], "code": "col < val"},
     {"name": "lte", "arity": "binary", "kinds": ["double", "integer", "Date"], "code": "col <= val"},
     {"name": "is_na", "arity": "unary", "kinds": ["double", "integer", "character", "factor", "logical", "Date"], "code": "is.na(col)"},
-    {"name": "not_na", "arity": "unary", "kinds": ["double", "integer", "character", "factor", "logical", "Date"], "code": "!is.na(col)"}
+    {"name": "not_na", "arity": "unary", "kinds": ["double", "integer", "character", "factor", "logical", "Date"], "code": "!is.na(col)"},
+    {"name": "any_na", "arity": "table", "kinds": ["double", "integer", "character", "factor", "logical", "Date"], "code": "dplyr::if_any(dplyr::everything(), is.na)"},
+    {"name": "complete", "arity": "table", "kinds": ["double", "integer", "character", "factor", "logical", "Date"], "code": "dplyr::if_all(dplyr::everything(), ~ !is.na(.x))"}
   ],
-  "encoding": {"values": "null is NA; in a double column the strings NaN, Inf and -Inf are those values; a Date is yyyy-mm-dd", "keep": "1-based row numbers, in row order", "filter": "op is an operator name, val is the text typed; blank, inf and sentinels are optional"},
+  "encoding": {"values": "null is NA; in a double column the strings NaN, Inf and -Inf are those values; a Date is yyyy-mm-dd", "keep": "1-based row numbers, in row order", "filter": "op is an operator name, val is the text typed; blank, inf and sentinels are optional", "table": "a table-arity case has type table, its own columns {name: {type, values}} and a filter with op only"},
   "cases": [
     {"name": "contains takes regex characters as they are", "type": "character", "values": ["apple", "Apple", "a.b(", "axb(", "NA", null, "", "007", "7", " a", "a"], "filter": {"op": "contains", "val": "a.b("}, "keep": [3]},
     {"name": "contains is case-sensitive", "type": "character", "values": ["apple", "Apple", "a.b(", "axb(", "NA", null, "", "007", "7", " a", "a"], "filter": {"op": "contains", "val": "app"}, "keep": [1]},
@@ -138,6 +140,16 @@
     {"name": "zero rows", "type": "double", "values": [], "filter": {"op": "is_na", "val": "", "inf": true, "sentinels": "-99"}, "keep": []},
     {"name": "zero rows", "type": "double", "values": [], "filter": {"op": "not_na", "val": "", "inf": true, "sentinels": "-99"}, "keep": []},
     {"name": "zero rows", "type": "character", "values": [], "filter": {"op": "is_na", "val": "", "blank": true, "sentinels": "x"}, "keep": []},
-    {"name": "zero rows", "type": "character", "values": [], "filter": {"op": "not_na", "val": "", "blank": true, "sentinels": "x"}, "keep": []}
+    {"name": "zero rows", "type": "character", "values": [], "filter": {"op": "not_na", "val": "", "blank": true, "sentinels": "x"}, "keep": []},
+    {"name": "NaN, NA in any column; Inf, blank and the text NA are values", "type": "table", "columns": {"n": {"type": "double", "values": [1, "NaN", "Inf", 2, 3, 4, null]}, "s": {"type": "character", "values": ["a", "b", "", null, "NA", "c", "d"]}, "d": {"type": "Date", "values": ["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04", null, "2024-01-06", "2024-01-07"]}, "f": {"type": "factor", "values": ["x", "y", "x", "y", "x", null, "x"]}}, "filter": {"op": "any_na"}, "keep": [2, 4, 5, 6, 7]},
+    {"name": "NaN, NA in any column; Inf, blank and the text NA are values", "type": "table", "columns": {"n": {"type": "double", "values": [1, "NaN", "Inf", 2, 3, 4, null]}, "s": {"type": "character", "values": ["a", "b", "", null, "NA", "c", "d"]}, "d": {"type": "Date", "values": ["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04", null, "2024-01-06", "2024-01-07"]}, "f": {"type": "factor", "values": ["x", "y", "x", "y", "x", null, "x"]}}, "filter": {"op": "complete"}, "keep": [1, 3]},
+    {"name": "integer and logical columns", "type": "table", "columns": {"i": {"type": "integer", "values": [1, null, 3, 4]}, "l": {"type": "logical", "values": [true, false, null, true]}}, "filter": {"op": "any_na"}, "keep": [2, 3]},
+    {"name": "integer and logical columns", "type": "table", "columns": {"i": {"type": "integer", "values": [1, null, 3, 4]}, "l": {"type": "logical", "values": [true, false, null, true]}}, "filter": {"op": "complete"}, "keep": [1, 4]},
+    {"name": "no number column", "type": "table", "columns": {"s": {"type": "character", "values": ["a", null, "", "b"]}, "f": {"type": "factor", "values": ["x", "y", "x", null]}}, "filter": {"op": "any_na"}, "keep": [2, 4]},
+    {"name": "no number column", "type": "table", "columns": {"s": {"type": "character", "values": ["a", null, "", "b"]}, "f": {"type": "factor", "values": ["x", "y", "x", null]}}, "filter": {"op": "complete"}, "keep": [1, 3]},
+    {"name": "only number columns", "type": "table", "columns": {"a": {"type": "double", "values": [1, "NaN", 3, "-Inf"]}, "b": {"type": "integer", "values": [1, 2, null, 4]}}, "filter": {"op": "any_na"}, "keep": [2, 3]},
+    {"name": "only number columns", "type": "table", "columns": {"a": {"type": "double", "values": [1, "NaN", 3, "-Inf"]}, "b": {"type": "integer", "values": [1, 2, null, 4]}}, "filter": {"op": "complete"}, "keep": [1, 4]},
+    {"name": "no missing value in the table", "type": "table", "columns": {"n": {"type": "double", "values": [1, 2, 3]}, "s": {"type": "character", "values": ["a", "b", ""]}}, "filter": {"op": "any_na"}, "keep": []},
+    {"name": "no missing value in the table", "type": "table", "columns": {"n": {"type": "double", "values": [1, 2, 3]}, "s": {"type": "character", "values": ["a", "b", ""]}}, "filter": {"op": "complete"}, "keep": [1, 2, 3]}
   ]
 }

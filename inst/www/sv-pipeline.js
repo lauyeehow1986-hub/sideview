@@ -183,6 +183,28 @@
     return cls === 'text' || cls === 'factor' || /^(ordered|haven_labelled)/.test(String(type || '')) ? 'text' : null;
   }
 
+  // Table filters (row-filter presets): no column, every column of the table is tested.
+  var TABLE_WORDS = { any_na: 'rows with any missing value', complete: 'complete cases only' };
+  function isTableOp(op) { return Object.prototype.hasOwnProperty.call(TABLE_WORDS, op); }
+
+  /**
+   * The R condition of a table filter, the twin of sv_table_keep(). `cols` names the columns to
+   * test (null or empty: every column of the chain), `numeric` the number columns among them, which
+   * on duckdb also need isnan() (is.na() there is only NULL).
+   */
+  function rowFilterCondition(op, cols, numeric, lazy) {
+    if (!isTableOp(op)) return '';
+    function list(names) { return 'c(' + names.map(ident).join(', ') + ')'; }
+    var sel = cols && cols.length ? list(cols) : 'dplyr::everything()';
+    var any = op === 'any_na';
+    var out = any ? 'dplyr::if_any(' + sel + ', is.na)' : 'dplyr::if_all(' + sel + ', ~ !is.na(.x))';
+    if (lazy === 'duckdb' && numeric && numeric.length) {
+      out += any ? ' | dplyr::if_any(' + list(numeric) + ', ~ isnan(.x))'
+        : ' & dplyr::if_all(' + list(numeric) + ', ~ !isnan(.x))';
+    }
+    return out;
+  }
+
   var FILTER_WORDS = { contains: 'contains', equals: 'equals', not_equals: 'does not equal',
     gt: 'is greater than', gte: 'is at least', lt: 'is less than', lte: 'is at most' };
 
@@ -192,6 +214,7 @@
    */
   function sayFilter(spec, numeric) {
     var op = spec.op;
+    if (isTableOp(op)) return TABLE_WORDS[op];
     if (op !== 'is_na' && op !== 'not_na') {
       return spec.col + ' ' + (FILTER_WORDS[op] || op) + ' ' + spec.val;
     }
@@ -357,11 +380,25 @@
    * Cells are JSON values or the text of a server-rendered cell. No sorting, no DOM.
    */
   function filterRows(columns, types, spec) {
+    if (isTableOp(spec.op)) return tableRows(columns, types, spec.op);
     var cells = columns[spec.col] || [];
     var val = String(spec.val === null || spec.val === undefined ? '' : spec.val);
     var test = cellTest(types && types[spec.col], spec.op, val, spec);
     var kept = [];
     for (var i = 0; i < cells.length; i++) if (test(cells[i])) kept.push(i);
+    return kept;
+  }
+
+  // The rows any_na / complete keep: a row has a missing value when any column's cell is one.
+  function tableRows(columns, types, op) {
+    var names = Object.keys(columns);
+    var tests = names.map(function (n) { return cellTest(types && types[n], 'is_na', '', {}); });
+    var total = names.length ? columns[names[0]].length : 0;
+    var kept = [];
+    for (var i = 0; i < total; i++) {
+      var missing = names.some(function (n, c) { return tests[c](columns[n][i]); });
+      if (missing === (op === 'any_na')) kept.push(i);
+    }
     return kept;
   }
 
@@ -672,6 +709,8 @@
         var specs = step.specs || [];
         var conds = (step.conds || []).map(function (c, i) {
           var sp = specs[i];
+          // compose() gives the columns a table filter tests at this point of the chain
+          if (sp && isTableOp(sp.op)) return rowFilterCondition(sp.op, ctx.rowCols, ctx.rowNumeric, ctx.kind);
           if (sp && (sp.header || sp.op === 'is_na' || sp.op === 'not_na')) {
             return headerCondition(sp.col, sp.op, sp.val, sp.numeric, ctx.kind, sp.type, sp);
           }
@@ -867,6 +906,7 @@
       next[name].tabular = m.tabular !== false;
       next[name].colNames = Array.isArray(m.colNames)
         ? m.colNames.filter(function (c) { return typeof c === 'string'; }) : [];
+      next[name].numericCols = (Array.isArray(m.numericCols) ? m.numericCols : []).filter(function (c) { return typeof c === 'string'; });
     });
     if (JSON.stringify(next) === JSON.stringify(this.tables)) return false;
     this.tables = next;
@@ -2079,6 +2119,69 @@
       return { ref: self.refFor(r), kind: self.lazyKind(r) };
     }
 
+    /**
+     * The column names of t's chain as its steps run, for a table filter: the card's own columns
+     * under their names at that point, and every column of the chain (null once unknown). A join,
+     * supp merge, added column, summarise or reshape `narrowed`s the filter to the card's own.
+     */
+    function chainColumns(t) {
+      var meta = self.tables[t] || {};
+      var own = (meta.colNames || []).map(function (n) {
+        return { name: n, numeric: (meta.numericCols || []).indexOf(n) >= 0 };
+      });
+      var all = meta.colNames && meta.colNames.length ? meta.colNames.slice() : null;
+      var out = {
+        narrowed: false,
+        own: function () { return own.map(function (c) { return c.name; }); },
+        numeric: function () { return own.filter(function (c) { return c.numeric; }).map(function (c) { return c.name; }); },
+        all: function () { return all && all.slice(); },
+        step: function (s) {
+          if (s.kind === 'rename') {
+            own.forEach(function (c) { if (c.name === s.from) c.name = s.to; });
+            if (all) stepColumns(s, all);
+            return;
+          }
+          if (s.kind === 'mutate' || s.kind === 'supp') {
+            var before = all ? all.length : 0;
+            if (all) stepColumns(s, all);
+            if (!all || all.length > before) out.narrowed = true;
+            return;
+          }
+          if (s.kind === 'summarise') {
+            own = own.filter(function (c) { return (s.groups || []).indexOf(c.name) >= 0; });
+          } else if (s.kind === 'reshape') {
+            var gone = s.type === 'pivot_wider' ? [s.namesFrom, s.valuesFrom] : (s.cols || []);
+            own = own.filter(function (c) { return gone.indexOf(c.name) < 0; });
+          } else {
+            return;
+          }
+          all = null;
+          out.narrowed = true;
+        },
+        // dplyr's names: an equi key keeps one column under the left name; a name both sides have
+        // among the rest becomes .x (the card's) and .y
+        join: function (s, rightNames) {
+          if (!s.by || !s.by.length) return;
+          out.narrowed = true;
+          if (s.type === 'semi_join' || s.type === 'anti_join') return;
+          var leftKeys = s.by.map(function (p) { return p.left; });
+          var chosen = effectiveColsOf(s);
+          var added = chosen ? ruleYCols(s.rule).concat(chosen)
+            : rightNames && rightNames.filter(function (n) { return rightKeys(s).indexOf(n) < 0; });
+          if (!added) { all = null; return; }
+          var clash = function (n) { return leftKeys.indexOf(n) < 0 && added.indexOf(n) >= 0; };
+          var had = all || out.own();
+          own.forEach(function (c) { if (clash(c.name)) c.name += '.x'; });
+          if (all) {
+            all = all.map(function (n) { return clash(n) ? n + '.x' : n; }).concat(added.map(function (n) {
+              return had.indexOf(n) >= 0 ? n + '.y' : n;
+            }));
+          }
+        }
+      };
+      return out;
+    }
+
     function render(t) {
       var kind = self.lazyKind(t);
       var con = kind ? self.refFor(t) : null;  // something dbplyr::remote_con() can read
@@ -2090,10 +2193,12 @@
         lines = [open.replace(/ $/, '') + '\n  ' + lines.join(' ' + pipe + '\n    ') + rest.replace(/^, /, ',\n  ')];
       }
       var supps = [];  // supp steps: their prep statements go before the chain
+      var cols = chainColumns(t);
 
       chains[t].forEach(function (s) {
         if (s.kind === 'supp') {
           if (!s.idvars || !s.idvars.length) return;
+          cols.step(s);
           var si = rightInfo(s.supp);
           // the pharmaverse style writes combine_supp() where the check found it gives this result
           if (self.combineSuppFor(s).ok) {
@@ -2109,6 +2214,8 @@
         }
         if (s.kind === 'join') {
           var r = rightInfo(s.right);
+          cols.join(s, asPrep[s.right] && finished[s.right] ? finished[s.right].cols
+            : (self.tables[s.right] || {}).colNames);
           var rightRef = r.ref;
           var ctx = {};
           var hasRule = !!s.rule && !self.joinRuleProblem(s);
@@ -2147,7 +2254,8 @@
           lines = lines.concat(verbs(s, function () { return rightRef; }, ctx));
           return;
         }
-        var vs = verbs(s, ident, { kind: kind });
+        var vs = verbs(s, ident, { kind: kind, rowCols: cols.narrowed ? cols.own() : null, rowNumeric: cols.numeric() });
+        cols.step(s);
         if (s.kind === 'reshape' && kind === 'arrow' && vs.length) {
           // arrow has no pivot: bring the data into R first (duckdb pivots in SQL).
           vs.unshift('# reshape runs in R\n  dplyr::collect()');
@@ -2160,7 +2268,7 @@
       // A chain is prepared (assigned) when a chain not yet written joins it.
       var later = Object.keys(consumers[t] || {}).some(function (c) { return state[c] !== 2; });
       asPrep[t] = later;
-      finished[t] = { kind: kind };
+      finished[t] = { kind: kind, cols: cols.all() };
       var head = (later ? prepName(t) + ' <- ' : '');
       if (lines.length === 1) return later ? head + lines[0] : '';
       // One collect() ends a lazy chain that is written out (a prepared chain stays lazy).
@@ -5434,6 +5542,8 @@
     literal: literal,
     condition: condition,
     headerCondition: headerCondition,
+    rowFilterCondition: rowFilterCondition,
+    isTableOp: isTableOp,
     filterRows: filterRows,
     filterSentinels: filterSentinels,
     missingKind: missingKind,

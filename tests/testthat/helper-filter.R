@@ -30,8 +30,15 @@ contract_frame <- function(case) {
 
 contract_keep <- function(case) as.integer(unlist(case$keep))
 
+# A table-arity case (any_na, complete) has its own columns and no `col`.
+contract_is_table <- function(case) !is.null(case$columns)
+
+contract_filter <- function(case) {
+  if (contract_is_table(case)) case$filter else c(list(col = "x"), case$filter)
+}
+
 keep_memory <- function(case) {
-  sideview:::sv_rows_order(contract_frame(case), filter = c(list(col = "x"), case$filter))
+  sideview:::sv_rows_order(contract_frame(case), filter = contract_filter(case))
 }
 
 # The case's table as a lazy backend holds it, for the length of one call to `fn`.
@@ -52,7 +59,7 @@ keep_lazy <- function(case, kind) {
   on.exit(sideview:::sv_lazy_close(env))
   with_contract_table(case, kind, function(source) {
     tbl <- sideview:::sv_lazy_tbl(source, env)
-    res <- sideview:::sv_lazy_rows_window(tbl, list(filter = c(list(col = "x"), case$filter), limit = 2000))
+    res <- sideview:::sv_lazy_rows_window(tbl, list(filter = contract_filter(case), limit = 2000))
     sort(as.integer(res$columns$.row))
   })
 }
@@ -70,14 +77,17 @@ wire_js <- function(df, var) {
 keep_js <- function(cases, cells = NULL) {
   body <- vapply(seq_along(cases), function(i) {
     case <- cases[[i]]
+    names <- if (contract_is_table(case)) names(case$columns) else "x"
     get_cells <- if (is.null(cells)) {
-      paste(wire_js(contract_frame(case)["x"], "d"), "const cells = d.x;")
+      wire_js(contract_frame(case)[names], "d")
     } else {
-      paste0("const cells = ", cells(case), ";")
+      paste0("const d = {", paste(sprintf("%s: %s", names,
+        vapply(names, function(n) cells(case, n), "")), collapse = ", "), "};")
     }
-    sprintf("{ %s out.push(P.filterRows({x: cells}, %s, %s)); }", get_cells,
-            jsonlite::toJSON(list(x = case$type), auto_unbox = TRUE),
-            jsonlite::toJSON(c(list(col = "x"), case$filter), auto_unbox = TRUE, null = "null"))
+    types <- if (contract_is_table(case)) lapply(case$columns, `[[`, "type") else list(x = case$type)
+    sprintf("{ %s out.push(P.filterRows(d, %s, %s)); }", get_cells,
+            jsonlite::toJSON(types, auto_unbox = TRUE),
+            jsonlite::toJSON(contract_filter(case), auto_unbox = TRUE, null = "null"))
   }, "")
   out <- run_pipeline_js(paste(c("out = [];", body), collapse = "\n"))
   lapply(out, function(kept) as.integer(unlist(kept)) + 1L)
@@ -85,6 +95,12 @@ keep_js <- function(cases, cells = NULL) {
 
 # The code the header filter writes for a case, on a table of `kind` ("memory", "duckdb", "arrow").
 contract_code <- function(case, kind) {
+  if (contract_is_table(case)) {
+    numeric <- names(Filter(function(col) col$type %in% c("double", "integer"), case$columns))
+    args <- list(case$filter$op, NULL, as.list(numeric), if (kind != "memory") kind)
+    return(run_pipeline_js(sprintf("out = P.rowFilterCondition(...%s);",
+                                   jsonlite::toJSON(args, auto_unbox = TRUE, null = "null"))))
+  }
   numeric <- case$type %in% c("double", "integer")
   # the data-col-type the card's header carries for this column
   type <- if (numeric) "numeric" else if (kind == "arrow") {

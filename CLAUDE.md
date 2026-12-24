@@ -77,6 +77,16 @@ rstudio bridge: R/rstudio.R
   and any other control that sets a header filter, goes through `engine.applyHeaderFilter(cardName, spec)`: it sets
   the rows, replaces the card's header step and sends `column_filtered`, and returns false (nothing changed) for a
   missing card or column or a spec it cannot apply.
+- **Row-filter presets** (table operators, `arity: "table"` in the contract): `{op: "any_na"}` and `{op: "complete"}`,
+  with no `col` and no options, in `sideview_rows_request$filter`, saved `filters` and `applyHeaderFilter()`. They
+  take the table's one header-filter slot. R refuses one that carries anything but an empty value, and a column
+  operator with no `col` (also refused). Their `column_filtered` is `{table, operator, value: "", condition, code}`
+  with no `column`. The card header button (`.sideview-row-filter-btn`, `ROW_FILTERS` menu) and the list view's
+  three buttons both go through `engine.pickRowFilter()`; "Clear row filter" clears whatever the slot holds.
+  The R code is `if_any(everything(), is.na)` / `if_all(everything(), ~ !is.na(.x))`, plus `isnan()` terms for the
+  numeric columns on duckdb. After a join, supp merge, added column, summarise or reshape the columns are named
+  (`c(...)`, the card's own under their names at that step; `chainColumns()` in `compose()`).
+  `sv_lazy_table_expr()` builds the row window as a balanced `is.na`/`isnan` tree, not `if_any()`.
 - `sideview_code_update` carries `source`: `event` (echo of a client step; ignored), `auto_clean`
   (appended as a custom step), `copilot` (offered in the chat bubble only), `ai`/absent (replaces the pipeline).
 - Keep this list in sync when adding inputs/messages.

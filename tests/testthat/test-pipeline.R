@@ -2499,3 +2499,124 @@ test_that("a filter step's is_na is written again from its spec, on the chain's 
   expect_match(out$old, "dplyr::filter(is.na(v))", fixed = TRUE)
   expect_parses(out$spec)
 })
+
+# ---- row-filter presets (any_na / complete) ---------------------------------------------------
+# A table filter has no column. After a join it tests the card's own columns only.
+
+preset_meta <- function(visits = NULL, patients = NULL, readings = NULL) {
+  fx <- lazy_fixtures()
+  one <- function(kind, name) {
+    df <- fx[[name]]
+    list(lazy = kind, codeRef = lazy_ref(kind, name), colNames = I(names(df)),
+         numericCols = I(names(df)[vapply(df, is.numeric, logical(1))]))
+  }
+  jsonlite::toJSON(list(visits = one(visits, "visits"), patients = one(patients, "patients"),
+                        readings = one(readings, "readings")), auto_unbox = TRUE, null = "null")
+}
+preset_js <- function(op, table = "visits") {
+  sprintf(paste0("p.add({kind:'filter', key:'preset', table:'%2$s', source:'header', condCols:[], ",
+                 "conds:[P.rowFilterCondition('%1$s', null, [], null)], specs:[{op:'%1$s', header:true}]});"),
+          op, table)
+}
+preset_keep <- function(df, op) df[sv_rows_order(df, filter = list(op = op)), , drop = FALSE]
+
+test_that("a row-filter preset alone tests every column, with isnan() added on duckdb only", {
+  skip_unless_lazy_stack()
+  want <- list(
+    any_na = "dplyr::if_any(dplyr::everything(), is.na)",
+    complete = "dplyr::if_all(dplyr::everything(), ~ !is.na(.x))")
+  duck <- list(
+    any_na = paste0(want$any_na, " | dplyr::if_any(c(id, sbp, dbp), ~ isnan(.x))"),
+    complete = paste0(want$complete, " & dplyr::if_all(c(id, sbp, dbp), ~ !isnan(.x))"))
+  for (op in names(want)) {
+    for (kind in list(NULL, "arrow", "duckdb")) {
+      code <- compose_lazy(preset_meta(kind), preset_js(op))
+      cond <- if (identical(kind, "duckdb")) duck[[op]] else want[[op]]
+      expect_match(code, paste0("dplyr::filter(", cond, ")"), fixed = TRUE, info = kind)
+      expect_parses(code)
+      env <- lazy_env(list(visits = kind))
+      got <- if (is.null(kind)) eval(parse(text = code), env) else run_code(code, env)
+      if (!is.null(kind)) expect_same_rows(got, preset_keep(lazy_fixtures()$visits, op), info = paste(kind, op))
+    }
+  }
+})
+
+test_that("a preset after a join tests the card's own columns under their names there", {
+  skip_unless_lazy_stack()
+  fx <- lazy_fixtures()
+  visits <- fx$visits
+  join <- function(x, y) dplyr::left_join(x, y, by = "id", relationship = "many-to-many")
+  cases <- list(
+    # visit 9 has no patient: the join's NA columns must not count
+    "join" = list(
+      body = sprintf(join_js, "left_join"), right = "patients", own = "c(id, sbp, dbp, site)",
+      want = function(v) join(v, fx$patients)),
+    # sbp and dbp clash with the right table and become sbp.x, dbp.x
+    "suffix" = list(
+      body = "p.addJoinKey('visits', 'readings', 'id', 'id', 'left_join');", right = "readings",
+      own = "c(id, sbp.x, dbp.x, site)", want = function(v) join(v, fx$readings)),
+    "rename before the join" = list(
+      body = paste("p.add({kind:'rename', table:'visits', from:'sbp', to:'systolic'});",
+                   "p.addJoinKey('visits', 'readings', 'id', 'id', 'left_join');"),
+      right = "readings", own = "c(id, systolic, dbp.x, site)",
+      want = function(v) join(dplyr::rename(v, systolic = sbp), fx$readings)),
+    "rename between the join and the preset" = list(
+      body = paste("p.addJoinKey('visits', 'readings', 'id', 'id', 'left_join');",
+                   "p.add({kind:'rename', table:'visits', from:'sbp.x', to:'first'});"),
+      right = "readings", own = "c(id, first, dbp.x, site)",
+      want = function(v) dplyr::rename(join(v, fx$readings), first = sbp.x)),
+    # the right table has a column of its own that the card also has
+    "right table with steps" = list(
+      body = paste("p.add({kind:'mutate', table:'patients', name:'site', expr:'age %/% 10'});",
+                   "p.addJoinKey('visits', 'patients', 'id', 'id', 'left_join');"),
+      right = "patients", own = "c(id, sbp, dbp, site.x)",
+      want = function(v) join(v, dplyr::mutate(fx$patients, site = age %/% 10))),
+    "added column" = list(
+      body = "p.add({kind:'mutate', table:'visits', name:'gap', expr:'sbp - dbp'});", right = NULL,
+      own = "c(id, sbp, dbp, site)", want = function(v) dplyr::mutate(v, gap = sbp - dbp))
+  )
+  for (nm in names(cases)) {
+    cs <- cases[[nm]]
+    for (op in c("any_na", "complete")) {
+      for (kinds in list(list(), list(visits = "duckdb", patients = "duckdb", readings = "duckdb"),
+                         list(visits = "arrow", patients = "arrow", readings = "arrow"),
+                         list(visits = "arrow", patients = "duckdb", readings = "duckdb"))) {
+        info <- paste(nm, op, paste(unlist(kinds), collapse = "/"))
+        code <- compose_lazy(do.call(preset_meta, kinds), paste(cs$body, preset_js(op)))
+        fun <- if (op == "any_na") "if_any" else "if_all"
+        expect_match(code, paste0("dplyr::", fun, "(", cs$own, ", "), fixed = TRUE, info = info)
+        env <- lazy_env(kinds)
+        got <- if (length(kinds)) run_code(code, env) else {
+          suppressWarnings(eval(parse(text = code), env))
+          get("visits", env)
+        }
+        # in memory the script's last line is the chain itself
+        if (!length(kinds)) got <- suppressWarnings(eval(parse(text = code), lazy_env()))
+        expect_same_rows(got, cs$want(preset_keep(visits, op)), info = info)
+      }
+    }
+  }
+})
+
+test_that("a preset on a table with no columns or no number column gives code that runs", {
+  skip_unless_lazy_stack()
+  meta <- function(cols, num, kind) {
+    jsonlite::toJSON(list(t = list(lazy = kind, codeRef = "t", colNames = I(cols), numericCols = I(num))),
+                     auto_unbox = TRUE, null = "null")
+  }
+  df <- data.frame(s = c("a", NA), stringsAsFactors = FALSE)
+  con <- DBI::dbConnect(duckdb::duckdb())
+  withr::defer(DBI::dbDisconnect(con, shutdown = TRUE))
+  DBI::dbWriteTable(con, "t", df)
+  for (op in c("any_na", "complete")) {
+    code <- compose_lazy(meta("s", character(), "duckdb"), preset_js(op, "t"))
+    expect_false(grepl("isnan", code, fixed = TRUE))
+    env <- new.env(parent = globalenv())
+    env$t <- dplyr::tbl(con, "t")
+    expect_equal(run_code(code, env)$s, preset_keep(df, op)$s)
+    code <- compose_lazy(meta(character(), character(), NULL), preset_js(op, "t"))
+    expect_parses(code)
+    env$t <- data.frame()
+    expect_equal(nrow(eval(parse(text = code), env)), 0L)
+  }
+})

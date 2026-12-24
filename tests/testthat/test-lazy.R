@@ -3456,5 +3456,22 @@ test_that("a filter on a column a lazy table does not have is refused as in memo
                         class = "sv_filter_refused")
     expect_identical(conditionMessage(err), "Unknown filter column: gone")
   }
-  expect_equal(sv_lazy_rows_window(tbl, list(offset = 0, limit = 5, filter = list(op = "is_na", val = "")))$total, 3)
+  expect_error(sv_lazy_rows_window(tbl, list(offset = 0, limit = 5, filter = list(op = "is_na", val = ""))),
+               "needs a column", fixed = TRUE, class = "sv_filter_refused")
+})
+
+test_that("a row-filter preset pages a lazy table too wide for if_any()", {
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("dbplyr")
+  con <- DBI::dbConnect(duckdb::duckdb())
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  df <- as.data.frame(matrix(2, 4, 1200))
+  df[2, 3] <- NA
+  df[3, 1200] <- NaN
+  DBI::dbWriteTable(con, "w", df)
+  for (op in c("any_na", "complete")) {
+    req <- list(offset = 0, limit = 10, filter = list(op = op))
+    expect_equal(sv_lazy_rows_window(dplyr::tbl(con, "w"), req), sv_rows_window(df, req),
+                 tolerance = 1e-12, info = op)
+  }
 })

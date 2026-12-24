@@ -452,6 +452,9 @@ function sendToShiny(name, value) {
     this.render();
   };
 
+  // The row-filter presets of a card's menu and the list view: table operators, no column.
+  var ROW_FILTERS = [['any_na', 'Rows with any missing value'], ['complete', 'Complete cases only']];
+
   // The optional fields of an "is missing" / "is not missing" filter; `from` may carry any of them.
   function missingOptions(into, from) {
     ['blank', 'inf', 'sentinels'].forEach(function (k) {
@@ -466,8 +469,12 @@ function sendToShiny(name, value) {
     }
     this.currentFilter = missingOptions(
       { colIndex: colIndex, colName: colName, operator: operator, value: value }, opts);
+    // a table filter (row-filter preset) has no column
+    var whole = global.SideviewPipeline.isTableOp(operator);
+    if (whole) this.currentFilter.colName = null;
+    this.syncRowFilterButton();
     if (this.remote) {
-      this.remote.spec.filter = missingOptions(
+      this.remote.spec.filter = whole ? { op: operator } : missingOptions(
         { col: this.sourceColName(colName), op: operator, val: String(value) }, opts);
       if (this.scrollContainer) this.scrollContainer.scrollTop = 0;
       this.resetRemote();
@@ -479,9 +486,24 @@ function sendToShiny(name, value) {
     return this.filteredIndices ? this.filteredIndices.length : 0;
   };
 
+  // The card header's row-filter button says whether a preset is on (label and mark, not colour alone).
+  VirtualTable.prototype.syncRowFilterButton = function () {
+    var card = this.table && this.table.closest && this.table.closest('.sideview-card');
+    var btn = card && card.querySelector('.sideview-row-filter-btn');
+    if (!btn) return;
+    var f = this.currentFilter;
+    var on = !!f && global.SideviewPipeline.isTableOp(f.operator);
+    var label = 'Row filters for ' + card.dataset.cardName +
+      (on ? ': ' + global.SideviewPipeline.sayFilter({ op: f.operator }) : '');
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-label', label);
+    btn.setAttribute('title', label);
+  };
+
   VirtualTable.prototype.clearFilter = function () {
     this.currentFilter = null;
     this.filteredIndices = null;
+    this.syncRowFilterButton();
     if (this.remote) {
       this.remote.spec.filter = null;
       this.resetRemote();
@@ -495,15 +517,29 @@ function sendToShiny(name, value) {
       this.filteredIndices = null;
       return;
     }
-    var colName = this.currentFilter.colName;
-    var colIndex = this.currentFilter.colIndex;
-    var values = [];
-    for (var i = 0; i < this.totalRows; i++) values.push(this.getCellValue(i, colName, colIndex));
-    var type = this.filterType(colName);
-    if (isUnaryOp(this.currentFilter.operator)) values = this.asMissing(colName, values);
+    var self = this;
+    var op = this.currentFilter.operator;
+    var whole = global.SideviewPipeline.isTableOp(op);
+    var columnValues = function (colName, colIndex) {
+      var values = [];
+      for (var i = 0; i < self.totalRows; i++) values.push(self.getCellValue(i, colName, colIndex));
+      return whole || isUnaryOp(op) ? self.asMissing(colName, values) : values;
+    };
+    var columns = {}, types = {}, spec;
+    if (whole) {
+      this.colNames.forEach(function (name, c) {
+        columns['c' + c] = columnValues(name, c);
+        types['c' + c] = self.filterType(name);
+      });
+      spec = { op: op };
+    } else {
+      var colName = this.currentFilter.colName;
+      columns.x = columnValues(colName, this.currentFilter.colIndex);
+      types.x = this.filterType(colName);
+      spec = missingOptions({ col: 'x', op: op, val: this.currentFilter.value }, this.currentFilter);
+    }
     var kept = {};
-    global.SideviewPipeline.filterRows({ x: values }, { x: type },
-      missingOptions({ col: 'x', op: this.currentFilter.operator, val: this.currentFilter.value }, this.currentFilter))
+    global.SideviewPipeline.filterRows(columns, types, spec)
       .forEach(function (row) { kept[row] = true; });
 
     var baseIndices = this.activeSortIndices !== null
@@ -3077,6 +3113,15 @@ function sendToShiny(name, value) {
       self.inspectColumn(cardEl.dataset.cardName, inspectBtn.dataset.colName || th.dataset.colName);
     });
 
+    // Card header: the row-filter menu
+    this.container.addEventListener('click', function (e) {
+      var rowBtn = e.target.closest('[data-action="row-filters"]');
+      if (!rowBtn) return;
+      e.stopPropagation();
+      var cardEl = rowBtn.closest('.sideview-card');
+      if (cardEl) self.openRowFilterMenu(cardEl, rowBtn);
+    });
+
     // Filter Column Click
     this.container.addEventListener('click', function (e) {
       var filterBtn = e.target.closest('[data-action="filter-col"]');
@@ -3544,6 +3589,11 @@ function sendToShiny(name, value) {
       dimsText ? '  <span class="sideview-badge sideview-badge-dims">' + escapeHtml(dimsText) + '</span>' : '',
       '</div>',
       '<div class="sideview-card-actions">',
+      cardData.type === 'grid' && cardData.data
+        ? '  <button type="button" class="sideview-icon-btn sideview-row-filter-btn" data-action="row-filters" title="Row filters for ' +
+          escapeHtml(cardName) + '" aria-label="Row filters for ' + escapeHtml(cardName) +
+          '" aria-haspopup="menu" aria-expanded="false" data-sv-icon="filter">' + icon('filter') + '</button>'
+        : '',
       '  <button class="sideview-icon-btn" data-action="maximize-card" title="Maximize card" aria-label="Maximize card" data-sv-icon="maximize">' + icon('maximize') + '</button>',
       '  <button class="sideview-icon-btn" data-action="sync-scroll" title="Synchronize vertical &amp; horizontal scrolling" aria-label="Synchronize scrolling" data-sv-icon="link">' + icon('link') + '</button>',
       '  <button class="sideview-icon-btn" data-action="minimize-card" title="Collapse card" aria-label="Collapse card" data-sv-icon="minus">' + icon('minus') + '</button>',
@@ -3671,7 +3721,12 @@ function sendToShiny(name, value) {
     this.cards.forEach(function (c) {
       var d = (c.element && c.element.dataset) || {};
       var vt = c.virtualTable || (c.element && c.element._virtualTable);
+      // the number columns, by the names R knows them: a table filter on duckdb tests them for NaN too
+      var numericCols = !vt || !vt.sourceColNames ? [] : vt.sourceColNames.filter(function (source, i) {
+        return global.SideviewPipeline.missingKind(vt.filterType(vt.colNames[i])) === 'number';
+      });
       meta[c.name] = {
+        numericCols: numericCols,
         lazy: d.lazy || null, codeRef: d.codeRef || null,
         // R class names; setTables maps them to kinds (Date, date-time, numeric, ...) for the date-rule check
         kinds: (vt && vt.colTypes) || {},
@@ -3917,7 +3972,8 @@ function sendToShiny(name, value) {
     vTable.onRemoteCount = function (count, fullTotal) {
       var f = vTable.currentFilter;
       if (f) {
-        self.showToast('Filtered ' + f.colName + ' (' + count.toLocaleString() + '/' + fullTotal.toLocaleString() + ' rows)', 'success');
+        var what = f.colName === null ? global.SideviewPipeline.sayFilter({ op: f.operator }) : f.colName;
+        self.showToast('Filtered ' + what + ' (' + count.toLocaleString() + '/' + fullTotal.toLocaleString() + ' rows)', 'success');
       }
     };
     vTable.enableRemote(cardId, total, function (req) {
@@ -5161,7 +5217,9 @@ function sendToShiny(name, value) {
       });
     };
     var keepSort = view.sorts.filter(function (v) { return columns.indexOf(v.col) >= 0 && stillOn('arrange', v.col); })[0];
-    var keepFilter = view.filters.filter(function (v) { return columns.indexOf(v.col) >= 0 && stillOn('filter', v.col); })[0];
+    var keepFilter = view.filters.filter(function (v) {
+      return global.SideviewPipeline.isTableOp(v.op) || (columns.indexOf(v.col) >= 0 && stillOn('filter', v.col));
+    })[0];
     if (keepSort || keepFilter) this.applyCardView(nel, keepSort, keepFilter);
     this.resetDataCaches();
     if (out.disabled.length) {
@@ -8802,7 +8860,9 @@ function sendToShiny(name, value) {
     if (vt && vt.sortState && vt.sortState.colName && vt.sortState.direction && vt.sortState.direction !== 'none') {
       sorts.push({ col: vt.sortState.colName, dir: vt.sortState.direction });
     }
-    if (vt && vt.currentFilter && vt.currentFilter.colName) {
+    if (vt && vt.currentFilter && global.SideviewPipeline.isTableOp(vt.currentFilter.operator)) {
+      filters.push({ op: vt.currentFilter.operator });
+    } else if (vt && vt.currentFilter && vt.currentFilter.colName) {
       filters.push(missingOptions({ col: vt.currentFilter.colName, op: vt.currentFilter.operator,
         val: String(vt.currentFilter.value) }, vt.currentFilter));
     }
@@ -8892,6 +8952,10 @@ function sendToShiny(name, value) {
       s.btn.classList.add('active');
       setIcon(s.btn, sort.dir === 'asc' ? 'sortAsc' : 'sortDesc');
       vt.sort(s.th.cellIndex, sort.col, sort.dir);
+    }
+    if (filter && global.SideviewPipeline.isTableOp(filter.op)) {
+      vt.filter(-1, null, filter.op, '');
+      return;
     }
     var f = filter && thFor('sideview-filter-btn', filter.col);
     if (f && f.th && filter.op && filter.val !== undefined && filter.val !== null) {
@@ -10506,20 +10570,8 @@ function sendToShiny(name, value) {
     });
 
     popover.querySelector('.sideview-filter-clear').addEventListener('click', function () {
-      if (table) {
-        if (table._virtualTable) {
-          table._virtualTable.clearFilter();
-        } else {
-          table.querySelectorAll('tbody tr').forEach(function (tr) {
-            tr.classList.remove('sideview-row-filtered');
-          });
-        }
-      }
-      btn.classList.remove('active');
-      self.pipeline.removeKey(headerFilterKey(cardName), 'filter');
-      self.listHook('renderTable', cardName);
       closePopover();
-      self.updateConnectors();
+      self.clearHeaderFilter(cardName, cardEl);
       self.showToast('Cleared filter on ' + colName, 'info');
     });
 
@@ -10566,29 +10618,34 @@ function sendToShiny(name, value) {
     var self = this;
     var cardEl = (at && at.cardEl) || this.cardElByName(cardName);
     var table = cardEl && cardEl.querySelector('.sideview-table');
-    var btn = at && at.btn;
-    if (table && !btn) btn = table.querySelector('thead .sideview-filter-btn[data-col-name="' + cssEscape(spec.col) + '"]');
+    var op = spec.op;
+    // a table filter (row-filter preset) has no column, button or option
+    var whole = global.SideviewPipeline.isTableOp(op);
+    var btn = !whole && at ? at.btn : null;
+    if (table && !btn && !whole) btn = table.querySelector('thead .sideview-filter-btn[data-col-name="' + cssEscape(spec.col) + '"]');
     var th = btn && btn.closest('th');
-    if (!table || !th) return false;
+    if (!table || (whole ? !table._virtualTable : !th)) return false;
+    if (whole && Object.keys(spec).some(function (k) {
+      return k !== 'op' && spec[k] !== undefined && spec[k] !== null && spec[k] !== '';
+    })) return false;
 
     var tv = table._virtualTable;
-    var colName = spec.col;
-    var colIndex = th.cellIndex;
-    var op = spec.op;
-    var unary = isUnaryOp(op);
+    var colName = whole ? null : spec.col;
+    var colIndex = whole ? -1 : th.cellIndex;
+    var unary = whole || isUnaryOp(op);
     var val = unary ? '' : String(spec.val === null || spec.val === undefined ? '' : spec.val);
     // what the filter goes by (the class name, or "numeric")
-    var filterType = tv ? tv.filterType(colName) : (th.dataset && th.dataset.colType) || '';
+    var filterType = whole ? '' : tv ? tv.filterType(colName) : (th.dataset && th.dataset.colType) || '';
     var typeKnown = filterType !== '';
     var isNumericCol = !!NUMERIC_COL_TYPES[filterType];
     var kind = global.SideviewPipeline.missingKind(filterType);
     var opts = {};
-    if (unary) {
+    if (unary && !whole) {
       // R refuses an option the column cannot take
       missingOptions(opts, { blank: kind === 'text' && spec.blank, inf: kind === 'number' && spec.inf,
         sentinels: spec.sentinels });
       if (global.SideviewPipeline.filterSentinels(opts.sentinels, kind === 'number').error) return false;
-    } else if (!val) {
+    } else if (!unary && !val) {
       return false;
     }
 
@@ -10615,11 +10672,15 @@ function sendToShiny(name, value) {
       });
     }
 
-    btn.classList.add('active');
+    if (btn) btn.classList.add('active');
 
     var numericForCode = typeKnown ? isNumericCol : !unary && !isNaN(Number(val));
     var lazyKind = self.tableLazyKind(cardName);
-    var condExpr = global.SideviewPipeline.headerCondition(colName, op, val, numericForCode, lazyKind, filterType, opts);
+    var condExpr = whole
+      ? global.SideviewPipeline.rowFilterCondition(op, null, tv.colNames.filter(function (c) {
+          return global.SideviewPipeline.missingKind(tv.filterType(c)) === 'number';
+        }), lazyKind)
+      : global.SideviewPipeline.headerCondition(colName, op, val, numericForCode, lazyKind, filterType, opts);
 
     // The preview holds one header filter per table, and so does the pipeline.
     cardEl.querySelectorAll('.sideview-filter-btn.active').forEach(function (b) {
@@ -10628,26 +10689,164 @@ function sendToShiny(name, value) {
     self.pipeline.add({
       kind: 'filter', key: headerFilterKey(cardName), table: cardName,
       conds: [condExpr], source: 'header',
-      specs: [missingOptions({ col: colName, op: op, val: val, numeric: numericForCode, type: filterType, header: true }, opts)],
-      condCols: [colName]
+      specs: [whole ? { op: op, header: true }
+        : missingOptions({ col: colName, op: op, val: val, numeric: numericForCode, type: filterType, header: true }, opts)],
+      condCols: whole ? [] : [colName]
     }, 'filter');
     var filterCode = self.generatedCode;
     // Server-paged tables report their count when the first block arrives.
     if (matchedCount !== null) {
-      self.showToast('Filtered ' + colName + ' (' + matchedCount + '/' + totalRowsCount + ' rows)', 'success');
+      var what = whole ? global.SideviewPipeline.sayFilter({ op: op }) : colName;
+      self.showToast('Filtered ' + what + ' (' + matchedCount + '/' + totalRowsCount + ' rows)', 'success');
     }
 
-    self.send('column_filtered', missingOptions({
-      table: cardName,
-      column: colName,
-      operator: op,
-      value: val,
-      condition: condExpr,
-      code: filterCode
-    }, opts));
+    var sent = { table: cardName, column: colName, operator: op, value: val, condition: condExpr, code: filterCode };
+    if (whole) delete sent.column;
+    self.send('column_filtered', missingOptions(sent, opts));
     self.listHook('renderTable', cardName);
     self.updateConnectors();
     return true;
+  };
+
+  /** Take the table's one header filter (a column's or a row-filter preset) off, with its step. */
+  SideviewEngine.prototype.clearHeaderFilter = function (cardName, cardEl) {
+    cardEl = cardEl || this.cardElByName(cardName);
+    var table = cardEl && cardEl.querySelector('.sideview-table');
+    if (table) {
+      if (table._virtualTable) {
+        table._virtualTable.clearFilter();
+      } else {
+        table.querySelectorAll('tbody tr').forEach(function (tr) {
+          tr.classList.remove('sideview-row-filtered');
+        });
+      }
+    }
+    if (cardEl) {
+      cardEl.querySelectorAll('.sideview-filter-btn.active').forEach(function (b) { b.classList.remove('active'); });
+    }
+    this.pipeline.removeKey(headerFilterKey(cardName), 'filter');
+    this.listHook('renderTable', cardName);
+    this.updateConnectors();
+  };
+
+  SideviewEngine.prototype.rowFilters = ROW_FILTERS;
+
+  /** One of the row-filter actions, from the card's menu or the list view: a preset, or 'clear'. */
+  SideviewEngine.prototype.pickRowFilter = function (cardName, what) {
+    if (what !== 'clear') return this.applyHeaderFilter(cardName, { op: what });
+    var cardEl = this.cardElByName(cardName);
+    var table = cardEl && cardEl.querySelector('.sideview-table');
+    var vt = table && table._virtualTable;
+    if (!vt || !vt.currentFilter) return false;
+    this.clearHeaderFilter(cardName, cardEl);
+    this.showToast('Cleared the row filter on ' + cardName, 'info');
+    return true;
+  };
+
+  /** The card header's row-filter menu: the two presets and Clear. */
+  SideviewEngine.prototype.openRowFilterMenu = function (cardEl, btn) {
+    var self = this;
+    var existing = this._activePopover;
+    if (existing) {
+      var same = existing._sourceBtn === btn;
+      if (existing._closePopover) existing._closePopover();
+      if (same) return;
+    }
+    var cardName = cardEl.dataset.cardName;
+    var table = cardEl.querySelector('.sideview-table');
+    var vt = table && table._virtualTable;
+    if (!vt) return;
+    var current = vt.currentFilter;
+    var menu = document.createElement('div');
+    menu.className = 'sideview-row-filter-menu';
+    menu.setAttribute('role', 'menu');
+    menu.setAttribute('aria-label', 'Row filters for ' + cardName);
+    menu._sourceBtn = btn;
+    menu._sideviewOwner = this;
+    var items = ROW_FILTERS.concat([['clear', 'Clear row filter']]).map(function (entry) {
+      var item = document.createElement('button');
+      item.setAttribute('type', 'button');
+      item.className = 'sideview-row-filter-item';
+      item.setAttribute('tabindex', '-1');
+      item.setAttribute('data-row-filter', entry[0]);
+      if (entry[0] === 'clear') {
+        item.setAttribute('role', 'menuitem');
+        if (!current) item.setAttribute('aria-disabled', 'true');
+      } else {
+        item.setAttribute('role', 'menuitemradio');
+        item.setAttribute('aria-checked', String(!!current && current.operator === entry[0]));
+      }
+      item.textContent = entry[1];
+      item.addEventListener('click', function () {
+        if (item.getAttribute('aria-disabled') === 'true') return;
+        close(true);
+        self.pickRowFilter(cardName, entry[0]);
+      });
+      menu.appendChild(item);
+      return item;
+    });
+    menu.addEventListener('keydown', function (e) {
+      var at = items.indexOf(document.activeElement);
+      var to = { ArrowDown: (at + 1) % items.length, ArrowUp: (at + items.length - 1) % items.length,
+        Home: 0, End: items.length - 1 }[e.key];
+      if (to !== undefined) {
+        e.preventDefault();
+        e.stopPropagation();
+        items[to].focus();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        close(true);
+      } else if (e.key === 'Tab') {
+        close(true);
+      } else {
+        // Enter and Space press the focused item; no key reaches the canvas shortcuts
+        e.stopPropagation();
+      }
+    });
+    var onDoc = function (evt) {
+      var t = evt.target;
+      if (!(menu.contains && menu.contains(t)) && t !== btn && !(btn.contains && btn.contains(t))) close();
+    };
+    var timer = setTimeout(function () { document.addEventListener('mousedown', onDoc, true); }, 10);
+    function close(refocus) {
+      clearTimeout(timer);
+      document.removeEventListener('mousedown', onDoc, true);
+      if (menu.parentNode) menu.remove();
+      if (self._activePopover === menu) self._activePopover = null;
+      btn.setAttribute('aria-expanded', 'false');
+      if (refocus) btn.focus();
+    }
+    menu._closePopover = close;
+    var host = this.overlay || this.container;
+    host.appendChild(menu);
+    this._activePopover = menu;
+    btn.setAttribute('aria-expanded', 'true');
+    function reposition() {
+      if (!menu.parentNode) return;
+      var b = btn.getBoundingClientRect(), h = host.getBoundingClientRect();
+      // a button scrolled or minimized out of view closes the menu
+      if (b.width === 0 && b.height === 0) { close(); return; }
+      var hostW = host.clientWidth || h.width || 800;
+      var hostH = host.clientHeight || h.height || 600;
+      // the toolbar and the AI bar lie over the overlay: stay between them
+      var ceil = 8, floor = hostH - 8;
+      var tools = self.container.querySelector('.sideview-toolbar');
+      var toolsRect = tools && tools.getBoundingClientRect();
+      if (toolsRect && toolsRect.height) ceil = Math.max(ceil, toolsRect.bottom - h.top + 8);
+      var bar = self.container.querySelector('.sideview-ai-bar');
+      var barRect = bar && bar.getBoundingClientRect();
+      if (barRect && barRect.height) floor = Math.min(floor, barRect.top - h.top - 8);
+      menu.style.maxHeight = (floor - ceil) + 'px';
+      var w = menu.offsetWidth || 220, mh = menu.offsetHeight || 100;
+      var top = b.bottom - h.top + 4;
+      if (top + mh > floor) top = b.top - h.top - mh - 4;
+      menu.style.left = Math.max(8, Math.min(hostW - w - 8, b.right - h.left - w)) + 'px';
+      menu.style.top = Math.max(ceil, Math.min(floor - mh, top)) + 'px';
+    }
+    menu._reposition = reposition;
+    reposition();
+    items[0].focus();
   };
 
   // Busy state for the AI bar and Copilot while R waits on the model.

@@ -530,6 +530,24 @@ sv_lazy_missing_expr <- function(sym, numeric, kind, opts) {
   Reduce(function(a, b) rlang::expr(!!a | !!b), parts)
 }
 
+# any_na / complete on duckdb: missing is R's is.na(), so NaN too. The columns are named one by one
+# (the row number the window adds is not one of them) and joined as a balanced tree, because dbplyr
+# recurses too deeply on if_any() over about 1,000 columns.
+sv_lazy_table_expr <- function(op, zero) {
+  parts <- unlist(lapply(names(zero), function(col) {
+    sym <- rlang::sym(col)
+    c(list(rlang::expr(is.na(!!sym))),
+      if (sv_lazy_kind(zero[[col]]) == "double") list(rlang::expr(isnan(!!sym))))
+  }))
+  join <- function(x) {
+    if (length(x) == 1L) return(x[[1]])
+    half <- seq_len(length(x) %/% 2L)
+    rlang::expr((!!join(x[half])) | (!!join(x[-half])))
+  }
+  missing <- join(parts)
+  if (op == "any_na") missing else rlang::expr(!(!!missing))
+}
+
 #' Filter expression for a lazy table
 #'
 #' The twin of `sv_filter_condition()`, but as a language object built from
@@ -663,7 +681,9 @@ sv_lazy_rows_window <- function(tbl, req, order_cache = NULL) {
   keep <- NULL
   filter <- req$filter
   sv_filter_check_col(filter, cols)
-  if (!is.null(filter) && !is.null(filter$col)) {
+  if (sv_filter_is_table(filter)) {
+    keep <- sv_lazy_table_expr(filter$op, zero)
+  } else if (!is.null(filter$col)) {
     fcol <- zero[[filter$col]]
     opts <- sv_filter_opts(filter, fcol)
     keep <- sv_lazy_filter_expr(

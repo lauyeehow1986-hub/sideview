@@ -401,3 +401,223 @@ test_that("a declared missing value is filtered by its value on a gadget card to
   }
   expect_identical(attr(b, "sv_errors")(), character())
 })
+
+# ---- row-filter presets: rows with any missing value, complete cases only ----------------------
+
+sv_miss_row_btn <- function(card) {
+  sprintf(".sideview-card[data-card-name=\"%s\"] .sideview-row-filter-btn", card)
+}
+
+# The open menu and where focus is in it.
+sv_miss_menu <- function(b) {
+  sv_js(b, "(() => { const m = document.querySelector('.sideview-row-filter-menu');
+    if (!m) return null;
+    const items = [...m.querySelectorAll('[role^=\"menuitem\"]')];
+    return { role: m.getAttribute('role'), items: items.map(i => i.textContent.trim()).join('|'),
+             focus: items.indexOf(document.activeElement),
+             checked: items.map(i => i.getAttribute('aria-checked') || '-').join(''),
+             off: items.map(i => i.getAttribute('aria-disabled') === 'true' ? '1' : '0').join('') }; })()")
+}
+
+# What the button says about the card.
+sv_miss_row_state <- function(b, card) {
+  sv_js(b, sprintf("(() => { const x = document.querySelector('%s'), c = %s;
+    return { active: x.classList.contains('active'), label: x.getAttribute('aria-label'),
+             expanded: x.getAttribute('aria-expanded'), popup: x.getAttribute('aria-haspopup'),
+             icon: !!x.querySelector('svg'), focused: document.activeElement === x,
+             columns: c.querySelectorAll('.sideview-filter-btn.active').length,
+             mark: getComputedStyle(x, '::after').content !== 'none' }; })()",
+    sv_miss_row_btn(card), sv_miss_card(card)))
+}
+
+sv_miss_pick <- function(b, card, what) {
+  sv_stk_click(b, sv_miss_row_btn(card))
+  sv_stk_click(b, sprintf(".sideview-row-filter-menu [data-row-filter=\"%s\"]", what))
+}
+
+sv_miss_sentence <- function(b, card) {
+  sv_js(b, sprintf("document.querySelector('.sideview-listview [data-sv-table=\"%s\"] .sideview-lv-filter').textContent", card))
+}
+
+test_that("the row-filter menu works with the keyboard and keeps the rows R keeps", {
+  b <- sv_miss_gadget()
+  df <- sv_miss_df()
+  state <- sv_miss_row_state(b, "mem")
+  expect_identical(state[c("active", "label", "popup", "expanded", "icon", "columns", "mark")],
+                   list(active = FALSE, label = "Row filters for mem", popup = "menu", expanded = "false",
+                        icon = TRUE, columns = 0L, mark = FALSE))
+  sv_js(b, sprintf("(() => { const e = %s; e._sent = []; const send = e.send.bind(e);
+    e.send = (n, v) => { if (n === 'column_filtered') e._sent.push(v); return send(n, v); }; return true; })()", sv_miss_engine))
+
+  sv_js(b, sprintf("document.querySelector('%s').focus(); true", sv_miss_row_btn("mem")))
+  sv_key(b, "Enter", text = "\r")
+  expect_identical(sv_miss_menu(b),
+                   list(role = "menu", items = "Rows with any missing value|Complete cases only|Clear row filter",
+                        focus = 0L, checked = "falsefalse-", off = "001"))
+  focus <- function() sv_miss_menu(b)$focus
+  for (step in list(list("ArrowDown", 1L), list("ArrowDown", 2L), list("ArrowDown", 0L), list("ArrowUp", 2L),
+                    list("Home", 0L), list("End", 2L))) {
+    sv_key(b, step[[1]])
+    expect_identical(focus(), step[[2]], info = step[[1]])
+  }
+  sv_key(b, "Escape")
+  expect_null(sv_miss_menu(b))
+  expect_true(sv_miss_row_state(b, "mem")$focused)
+
+  # apply with Enter
+  sv_key(b, "Enter", text = "\r")
+  sv_key(b, "Enter", text = "\r")
+  expect_null(sv_miss_menu(b))
+  expect_identical(sv_miss_rows(b, "mem"), sv_miss_want(df, op = "any_na"))
+  expect_match(sv_miss_generated(b), "dplyr::filter(dplyr::if_any(dplyr::everything(), is.na))", fixed = TRUE)
+  state <- sv_miss_row_state(b, "mem")
+  expect_identical(state[c("active", "label", "focused", "mark")],
+                   list(active = TRUE, label = "Row filters for mem: rows with any missing value",
+                        focused = TRUE, mark = TRUE))
+  sent <- jsonlite::fromJSON(sv_js(b, paste0("JSON.stringify(", sv_miss_engine, "._sent)")), simplifyVector = FALSE)
+  expect_identical(sent[[1]][c("table", "operator", "value", "condition")],
+                   list(table = "mem", operator = "any_na", value = "",
+                        condition = "dplyr::if_any(dplyr::everything(), is.na)"))
+  expect_null(sent[[1]]$column)
+
+  # the menu says which preset is on; a click picks the other
+  sv_stk_click(b, sv_miss_row_btn("mem"))
+  expect_identical(sv_miss_menu(b)[c("checked", "off")], list(checked = "truefalse-", off = "000"))
+  sv_stk_click(b, ".sideview-row-filter-menu [data-row-filter=\"complete\"]")
+  expect_identical(sv_miss_rows(b, "mem"), sv_miss_want(df, op = "complete"))
+  expect_identical(sv_js(b, paste0(sv_miss_engine, ".pipeline.steps.length")), 1L)
+
+  # a column filter replaces the preset, and a preset the column filter
+  sv_miss_open(b, "mem", "d")
+  sv_miss_choose(b, "is_na")
+  sv_stk_click(b, ".sideview-filter-apply")
+  expect_identical(sv_miss_rows(b, "mem"), sv_miss_want(df, col = "d", op = "is_na"))
+  state <- sv_miss_row_state(b, "mem")
+  expect_identical(state[c("active", "label", "columns", "mark")],
+                   list(active = FALSE, label = "Row filters for mem", columns = 1L, mark = FALSE))
+  sv_miss_pick(b, "mem", "any_na")
+  expect_identical(sv_miss_rows(b, "mem"), sv_miss_want(df, op = "any_na"))
+  state <- sv_miss_row_state(b, "mem")
+  expect_identical(state[c("active", "columns")], list(active = TRUE, columns = 0L))
+  expect_identical(sv_js(b, paste0(sv_miss_engine, ".pipeline.steps.length")), 1L)
+
+  # the list view: the same three actions and the sentence
+  sv_js(b, paste0(sv_miss_engine, ".setView('list'); true"))
+  lv <- function(what) sprintf(".sideview-listview [data-sv-table=\"mem\"] [data-row-filter=\"%s\"]", what)
+  expect_identical(sv_miss_sentence(b, "mem"), "rows with any missing value")
+  sv_stk_click(b, lv("complete"))
+  expect_identical(sv_miss_sentence(b, "mem"), "complete cases only")
+  expect_identical(sv_js(b, sprintf("document.querySelector('%s').getAttribute('aria-pressed')", lv("complete"))), "true")
+  sv_stk_click(b, lv("clear"))
+  expect_identical(sv_miss_sentence(b, "mem"), "")
+  sv_js(b, paste0(sv_miss_engine, ".setView('canvas'); true"))
+  expect_identical(sv_miss_rows(b, "mem"), paste(1:6, collapse = ","))
+  expect_false(grepl("filter(", sv_miss_generated(b), fixed = TRUE))
+  expect_false(sv_miss_row_state(b, "mem")$active)
+
+  # saved as the operator alone, restored, and cleared from the menu
+  sv_miss_pick(b, "mem", "complete")
+  saved <- sv_js(b, paste0("JSON.stringify(", sv_miss_engine, ".getState())"))
+  cards <- jsonlite::fromJSON(saved, simplifyVector = FALSE)
+  expect_match(saved, "\"filters\":[{\"op\":\"complete\"}]", fixed = TRUE)
+  sv_miss_pick(b, "mem", "clear")
+  expect_identical(sv_miss_rows(b, "mem"), paste(1:6, collapse = ","))
+  sv_js(b, sprintf("%s.applyState(%s); true", sv_miss_engine, saved))
+  expect_identical(sv_miss_rows(b, "mem"), sv_miss_want(df, op = "complete"))
+  expect_true(sv_miss_row_state(b, "mem")$active)
+
+  # "Clear operations" takes the preset with it
+  sv_js(b, paste0(sv_miss_engine, ".clearOperations(); true"))
+  expect_false(sv_miss_row_state(b, "mem")$active)
+
+  # junk is refused and nothing changes
+  code <- sv_miss_generated(b)
+  for (spec in c("{op: 'any_na', col: 'n'}", "{op: 'every'}", "{op: 'complete', val: '1'}")) {
+    expect_false(sv_js(b, sprintf("%s.applyHeaderFilter('mem', %s)", sv_miss_engine, spec)), info = spec)
+  }
+  expect_identical(sv_miss_generated(b), code)
+  expect_identical(attr(b, "sv_errors")(), character())
+})
+
+test_that("a row-filter preset on a duckdb card shows the rows R keeps", {
+  b <- sv_miss_gadget()
+  df <- sv_miss_df()
+  big <- data.frame(n = rep(df$n, 20), s = rep(df$s, 20), stringsAsFactors = FALSE)
+  for (op in c("any_na", "complete")) {
+    want <- length(sv_rows_order(big, filter = list(op = op)))
+    sv_miss_pick(b, "big", op)
+    expect_true(sv_wait_js(b, sprintf("%s.querySelector('.sideview-table')._virtualTable.getRowCount() === %d",
+                                      sv_miss_card("big"), want)), info = op)
+  }
+  expect_match(sv_miss_generated(b), "dplyr::if_all(c(n), ~ !isnan(.x))", fixed = TRUE)
+  expect_identical(sv_js(b, "[...document.querySelectorAll('.sideview-toast')].filter(t => /Could not/.test(t.textContent)).length"), 0L)
+  expect_identical(attr(b, "sv_errors")(), character())
+})
+
+test_that("the row-filter menu fits and works in a widget at each size", {
+  for (size in list(c(1400, 900), c(800, 560), c(375, 700))) {
+    b <- sv_miss_widget(size[1], size[2])
+    df <- sv_miss_df()
+    sv_stk_click(b, sv_miss_row_btn("mem"))
+    fit <- sv_js(b, "(() => { const m = document.querySelector('.sideview-row-filter-menu'), r = m.getBoundingClientRect();
+      const covered = [...m.querySelectorAll('button')].filter(e => { const q = e.getBoundingClientRect(),
+        h = document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2); return !h || !(h === e || e.contains(h)); }).length;
+      return { inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
+               covered: covered }; })()")
+    expect_identical(fit, list(inside = TRUE, covered = 0L), info = size[1])
+    sv_stk_click(b, ".sideview-row-filter-menu [data-row-filter=\"any_na\"]")
+    expect_identical(sv_miss_rows(b, "mem"), sv_miss_want(df, op = "any_na"), info = size[1])
+    expect_match(sv_miss_generated(b), "dplyr::if_any(dplyr::everything(), is.na)", fixed = TRUE)
+    expect_identical(attr(b, "sv_errors")(), character())
+  }
+})
+
+test_that("a module card has the row-filter menu, and its duckdb card asks R", {
+  skip_if_no_browser()
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("dbplyr")
+  app <- sv_start_app(paste0("local({", sv_miss_code, "
+    con <- DBI::dbConnect(duckdb::duckdb())
+    DBI::dbWriteTable(con, 'big', data.frame(n = rep(miss_df$n, 20), s = rep(miss_df$s, 20), stringsAsFactors = FALSE))
+    big <- dplyr::tbl(con, 'big')
+    shiny::shinyApp(shiny::fluidPage(sideview::sideviewUI('m', height = '700px')),
+      function(input, output, session) { sideview::sideviewServer('m', cards = list(mem = miss_df, big = big)) })
+  })"))
+  withr::defer(try(app$proc$kill(), silent = TRUE))
+  b <- sv_open_page(app$url, wait_for = "!!document.querySelector('.sideview-card[data-card-name=\"big\"] .sideview-row-filter-btn')")
+  withr::defer(try(b$close(), silent = TRUE))
+  df <- sv_miss_df()
+  sv_miss_pick(b, "mem", "complete")
+  expect_identical(sv_miss_rows(b, "mem"), sv_miss_want(df, op = "complete"))
+  big <- data.frame(n = rep(df$n, 20), s = rep(df$s, 20), stringsAsFactors = FALSE)
+  sv_miss_pick(b, "big", "any_na")
+  want <- length(sv_rows_order(big, filter = list(op = "any_na")))
+  expect_true(sv_wait_js(b, sprintf("%s.querySelector('.sideview-table')._virtualTable.getRowCount() === %d",
+                                    sv_miss_card("big"), want)))
+  expect_identical(attr(b, "sv_errors")(), character())
+})
+
+test_that("a row-filter preset counts a declared missing value as missing, as R does", {
+  skip_if_no_browser()
+  skip_if_not_installed("haven")
+  df <- data.frame(v = haven::labelled_spss(c(1, 99, NA, 120, 5), na_values = 99),
+                   s = haven::labelled_spss(c("a", "b", "c", "z", ""), na_values = "z"))
+  app <- sv_start_app("sideview(dna = data.frame(
+    v = haven::labelled_spss(c(1, 99, NA, 120, 5), na_values = 99),
+    s = haven::labelled_spss(c('a', 'b', 'c', 'z', ''), na_values = 'z')), run = FALSE)")
+  gadget <- sv_open_page(app$url)
+  file <- file.path(withr::local_tempdir(), "w.html")
+  suppressMessages(save_sideview(sideview_widget(dna = df), file, selfcontained = FALSE))
+  widget <- sv_open_page(paste0("file:///", normalizePath(file, winslash = "/")),
+                         wait_for = "!!(document.querySelector('.sideview-card') || {})._virtualTable")
+  withr::defer({ try(gadget$close(), silent = TRUE); try(widget$close(), silent = TRUE)
+                 try(app$proc$kill(), silent = TRUE) })
+  for (b in list(gadget, widget)) {
+    for (op in c("any_na", "complete")) {
+      sv_js(b, sprintf("%s.applyHeaderFilter('dna', {op: '%s'}); true", sv_miss_engine, op))
+      expect_identical(sv_miss_rows(b, "dna"), sv_miss_want(df, op = op), info = op)
+    }
+    expect_identical(sv_miss_rows(b, "dna"), "1,5")
+    expect_identical(attr(b, "sv_errors")(), character())
+  }
+})

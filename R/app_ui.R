@@ -282,6 +282,17 @@ render_card_tag <- function(card, index = 1L) {
     ),
     htmltools::tags$div(
       class = "sideview-card-actions",
+      # only a data frame card has rows to filter
+      if (card_type == "grid" && is.data.frame(card$data)) htmltools::tags$button(
+        type = "button",
+        class = "sideview-icon-btn sideview-row-filter-btn",
+        `data-action` = "row-filters",
+        title = paste("Row filters for", card_name),
+        `aria-label` = paste("Row filters for", card_name),
+        `aria-haspopup` = "menu",
+        `aria-expanded` = "false",
+        `data-sv-icon` = "filter"
+      ),
       htmltools::tags$button(
         class = "sideview-icon-btn",
         `data-action` = "maximize-card",

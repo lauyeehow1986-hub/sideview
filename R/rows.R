@@ -15,6 +15,14 @@ sv_r_string <- function(x) {
 
 sv_filter_ops <- c("contains", "equals", "not_equals", "gt", "gte", "lt", "lte", "is_na", "not_na")
 
+# Table filters (row-filter presets): they test every column, so they take no column and no options.
+sv_filter_table_ops <- c("any_na", "complete")
+
+sv_filter_is_table <- function(filter) {
+  op <- filter$op
+  is.character(op) && length(op) == 1L && op %in% sv_filter_table_ops
+}
+
 # A filter request that cannot be answered. Its class keeps lazy_or_preview() from reading it as a
 # failing table.
 sv_filter_refuse <- function(message) {
@@ -22,12 +30,40 @@ sv_filter_refuse <- function(message) {
                  list(message = message, call = NULL)))
 }
 
-# A filter that names a column the table does not have is refused: ignoring it would show the whole
-# table as if it were filtered. No filter, or no `col`, is no filter. Used by both R twins.
+# A filter that cannot be applied as asked is refused: ignoring it would show the whole table as if
+# it were filtered. A column filter needs a column of the table; a table filter takes nothing but its
+# operator (an empty value is what "no value" looks like). Used by both R twins.
 sv_filter_check_col <- function(filter, cols) {
+  if (!length(filter)) return(invisible(NULL))
+  if (!is.list(filter)) sv_filter_refuse("A filter is a list.")
+  if (sv_filter_is_table(filter)) {
+    extra <- filter[names(filter) != "op"]
+    if (!all(vapply(extra, function(v) is.null(v) || identical(v, ""), logical(1)))) {
+      sv_filter_refuse("A table filter takes no column and no options.")
+    }
+    return(invisible(NULL))
+  }
   col <- filter$col
-  if (is.null(col) || (is.character(col) && length(col) == 1L && col %in% cols)) return(invisible(NULL))
+  if (is.null(col)) {
+    op <- filter$op
+    if (!is.null(op) && !(is.character(op) && length(op) == 1L && op %in% sv_filter_ops)) {
+      sv_filter_refuse(paste("Unknown filter operator:", paste(format(op), collapse = " ")))
+    }
+    sv_filter_refuse("A column filter needs a column.")
+  }
+  if (is.character(col) && length(col) == 1L && col %in% cols) return(invisible(NULL))
   sv_filter_refuse(paste("Unknown filter column:", paste(format(unlist(col)), collapse = ", ")))
+}
+
+# The rows any_na / complete keep: missing is is.na() (so NaN, and SPSS declared-missing values).
+sv_table_keep <- function(df, op) {
+  missing <- logical(nrow(df))
+  for (i in seq_along(df)) {
+    m <- is.na(df[[i]])
+    if (is.matrix(m)) m <- rowSums(m) > 0
+    missing <- missing | m
+  }
+  if (op == "any_na") missing else !missing
 }
 
 #' The values typed into a sentinel box
@@ -133,7 +169,9 @@ sv_filter_condition <- function(col, op, value, numeric = FALSE, opts = list()) 
 sv_rows_order <- function(df, sort = NULL, filter = NULL) {
   idx <- seq_len(nrow(df))
   sv_filter_check_col(filter, names(df))
-  if (!is.null(filter) && !is.null(filter$col)) {
+  if (sv_filter_is_table(filter)) {
+    idx <- which(sv_table_keep(df, filter$op))
+  } else if (!is.null(filter$col)) {
     opts <- sv_filter_opts(filter, df[[filter$col]])
     cond <- sv_filter_condition(
       filter$col, opts$op, filter$val %||% "",

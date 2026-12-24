@@ -30,9 +30,9 @@ test_that("the browser filter reads the cells of a server-rendered card the same
   cases <- filter_contract()$cases
   # what VirtualTable.initData() reads from each cell of sv_rows_html(): its text, whether it is
   # a number cell, and whether it is marked missing
-  got <- keep_js(cases, cells = function(case) {
+  got <- keep_js(cases, cells = function(case, column) {
     df <- contract_frame(case)
-    html <- as.character(sideview:::sv_rows_html(df["x"], "x", nrow(df)))
+    html <- as.character(sideview:::sv_rows_html(df[column], column, nrow(df)))
     cells <- regmatches(html, gregexpr("<td[^>]*>[^<]*</td>", html))[[1]]
     stopifnot(length(cells) == nrow(df))
     text <- sub("^<td[^>]*>([^<]*)</td>$", "\\1", cells)
@@ -107,13 +107,20 @@ test_that("the contract names the operators R and the popover know", {
     if (identical(e[[1]], as.name("switch"))) return(setdiff(base::names(e)[-(1:2)], ""))
     unlist(lapply(as.list(e), arms))
   }
-  expect_setequal(names, arms(body(sideview:::sv_filter_condition)))
-  for (o in ops) {
+  # a table operator has no column: the card's row-filter menu offers it, not the column popover
+  table_ops <- names[vapply(ops, function(o) o$arity == "table", logical(1))]
+  expect_setequal(table_ops, c("any_na", "complete"))
+  expect_setequal(setdiff(names, table_ops), arms(body(sideview:::sv_filter_condition)))
+  for (o in ops[!names %in% table_ops]) {
     written <- sideview:::sv_filter_condition("col", o$name, "val")
     expect_equal(gsub("\"val\"", "val", written), o$code, label = o$name)
   }
   js <- paste(readLines(system.file("www", "sideview.js", package = "sideview"), warn = FALSE), collapse = "\n")
   popover <- sub("(?s)^.*?openFilterPopover = function.*?var ops = \\[(.*?)\\];.*$", "\\1", js, perl = TRUE)
   offered <- regmatches(popover, gregexpr("\\['[a-z_]+'", popover))[[1]]
-  expect_setequal(gsub("[\\['']", "", offered), names)
+  offered <- gsub("[\\['']", "", offered)
+  expect_setequal(offered, setdiff(names, table_ops))
+  menu <- sub("(?s)^.*?var ROW_FILTERS = \\[(.*?)\\];.*$", "\\1", js, perl = TRUE)
+  in_menu <- gsub("[\\['']", "", regmatches(menu, gregexpr("\\['[a-z_]+'", menu))[[1]])
+  expect_setequal(in_menu, table_ops)
 })

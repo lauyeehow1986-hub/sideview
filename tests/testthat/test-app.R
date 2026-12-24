@@ -1439,3 +1439,37 @@ test_that("a refused filter on a lazy card does not fall back to the preview", {
     expect_equal(msgs_of(session, "sideview_rows")[[2]]$message$total, 1000)
   })
 })
+
+test_that("a row-filter preset needs no column, and a table filter with anything else is refused", {
+  df <- data.frame(n = c(1, NA, NaN, 4), s = c("a", "b", "c", NA))
+  run <- function(filter) sv_rows_window(df, list(offset = 0, limit = 10, filter = filter))
+  expect_equal(run(list(op = "any_na"))$total, 3L)
+  expect_equal(run(list(op = "complete"))$total, 1L)
+  # what the browser sends along for every filter
+  expect_equal(run(list(op = "complete", val = "", col = NULL))$total, 1L)
+  refused <- function(filter, text) {
+    expect_error(run(filter), text, fixed = TRUE, class = "sv_filter_refused")
+  }
+  for (junk in list(list(col = "n"), list(val = "1"), list(blank = TRUE), list(sentinels = "x"),
+                    list(extra = list(1)))) {
+    refused(c(list(op = "any_na"), junk), "takes no column and no options")
+  }
+  refused(list(op = "everything"), "Unknown filter operator")
+  refused(list(op = "any_na()"), "Unknown filter operator")
+  refused(list(op = c("any_na", "complete")), "Unknown filter operator")
+  refused("any_na", "A filter is a list")
+  # a column operator still needs its column
+  refused(list(op = "is_na", val = ""), "needs a column")
+})
+
+test_that("sideview_server passes on a row-filter preset", {
+  df <- data.frame(id = 1:3, x = c(1, NA, 3))
+  shiny::testServer(sideview_server(list(sv_normalize(df, name = "scores"))), {
+    session$setInputs(column_filtered = list(
+      table = "scores", operator = "any_na", value = "",
+      condition = "dplyr::if_any(dplyr::everything(), is.na)"))
+    last <- utils::tail(session$userData$custom_messages, 1)[[1]]
+    expect_equal(last$type, "sideview_code_update")
+    expect_match(last$message$code, "dplyr::filter(dplyr::if_any(dplyr::everything(), is.na))", fixed = TRUE)
+  })
+})
