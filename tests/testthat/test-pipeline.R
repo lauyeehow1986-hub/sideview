@@ -2573,7 +2573,12 @@ test_that("a preset after a join tests the card's own columns under their names 
       want = function(v) join(v, dplyr::mutate(fx$patients, site = age %/% 10))),
     "added column" = list(
       body = "p.add({kind:'mutate', table:'visits', name:'gap', expr:'sbp - dbp'});", right = NULL,
-      own = "c(id, sbp, dbp, site)", want = function(v) dplyr::mutate(v, gap = sbp - dbp))
+      own = "c(id, sbp, dbp, site)", want = function(v) dplyr::mutate(v, gap = sbp - dbp)),
+    # the preset is written before the rename: it names the column as it was there
+    "rename after the preset" = list(
+      body = "p.addJoinKey('visits', 'readings', 'id', 'id', 'left_join');", right = "readings",
+      after = "p.add({kind:'rename', table:'visits', from:'id', to:'who'});", own = "c(id, sbp.x, dbp.x, site)",
+      want = function(v) dplyr::rename(join(v, fx$readings), who = id))
   )
   for (nm in names(cases)) {
     cs <- cases[[nm]]
@@ -2582,7 +2587,7 @@ test_that("a preset after a join tests the card's own columns under their names 
                          list(visits = "arrow", patients = "arrow", readings = "arrow"),
                          list(visits = "arrow", patients = "duckdb", readings = "duckdb"))) {
         info <- paste(nm, op, paste(unlist(kinds), collapse = "/"))
-        code <- compose_lazy(do.call(preset_meta, kinds), paste(cs$body, preset_js(op)))
+        code <- compose_lazy(do.call(preset_meta, kinds), paste(cs$body, preset_js(op), cs$after))
         fun <- if (op == "any_na") "if_any" else "if_all"
         expect_match(code, paste0("dplyr::", fun, "(", cs$own, ", "), fixed = TRUE, info = info)
         env <- lazy_env(kinds)

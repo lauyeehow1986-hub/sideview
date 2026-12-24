@@ -544,7 +544,7 @@ sv_lazy_table_expr <- function(op, zero) {
     half <- seq_len(length(x) %/% 2L)
     rlang::expr((!!join(x[half])) | (!!join(x[-half])))
   }
-  missing <- join(parts)
+  missing <- if (length(parts)) join(parts) else FALSE  # no columns: no row has a missing value
   if (op == "any_na") missing else rlang::expr(!(!!missing))
 }
 

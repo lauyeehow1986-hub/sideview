@@ -190,9 +190,10 @@
   /**
    * The R condition of a table filter, the twin of sv_table_keep(). `cols` names the columns to
    * test (null or empty: every column of the chain), `numeric` the number columns among them, which
-   * on duckdb also need isnan() (is.na() there is only NULL).
+   * on duckdb also need isnan() (is.na() there is only NULL). `unknown` names the columns a mutate
+   * overwrote: their type is not known here and isnan() takes numbers only, so the type is asked for.
    */
-  function rowFilterCondition(op, cols, numeric, lazy) {
+  function rowFilterCondition(op, cols, numeric, lazy, unknown) {
     if (!isTableOp(op)) return '';
     function list(names) { return 'c(' + names.map(ident).join(', ') + ')'; }
     var sel = cols && cols.length ? list(cols) : 'dplyr::everything()';
@@ -201,6 +202,11 @@
     if (lazy === 'duckdb' && numeric && numeric.length) {
       out += any ? ' | dplyr::if_any(' + list(numeric) + ', ~ isnan(.x))'
         : ' & dplyr::if_all(' + list(numeric) + ', ~ !isnan(.x))';
+    }
+    if (lazy === 'duckdb' && unknown && unknown.length) {
+      var nan = 'typeof(.x) %in% c("DOUBLE", "FLOAT") & as.character(.x) == "nan"';
+      out += any ? ' | dplyr::if_any(' + list(unknown) + ', ~ ' + nan + ')'
+        : ' & dplyr::if_all(' + list(unknown) + ', ~ !(' + nan + '))';
     }
     return out;
   }
@@ -710,7 +716,7 @@
         var conds = (step.conds || []).map(function (c, i) {
           var sp = specs[i];
           // compose() gives the columns a table filter tests at this point of the chain
-          if (sp && isTableOp(sp.op)) return rowFilterCondition(sp.op, ctx.rowCols, ctx.rowNumeric, ctx.kind);
+          if (sp && isTableOp(sp.op)) return rowFilterCondition(sp.op, ctx.rowCols, ctx.rowNumeric, ctx.kind, ctx.rowUnknown);
           if (sp && (sp.header || sp.op === 'is_na' || sp.op === 'not_na')) {
             return headerCondition(sp.col, sp.op, sp.val, sp.numeric, ctx.kind, sp.type, sp);
           }
@@ -2134,12 +2140,16 @@
         narrowed: false,
         own: function () { return own.map(function (c) { return c.name; }); },
         numeric: function () { return own.filter(function (c) { return c.numeric; }).map(function (c) { return c.name; }); },
+        unknown: function () { return own.filter(function (c) { return c.unknown; }).map(function (c) { return c.name; }); },
         all: function () { return all && all.slice(); },
         step: function (s) {
           if (s.kind === 'rename') {
             own.forEach(function (c) { if (c.name === s.from) c.name = s.to; });
             if (all) stepColumns(s, all);
             return;
+          }
+          if (s.kind === 'mutate') {
+            own.forEach(function (c) { if (c.name === s.name) { c.numeric = false; c.unknown = true; } });
           }
           if (s.kind === 'mutate' || s.kind === 'supp') {
             var before = all ? all.length : 0;
@@ -2254,7 +2264,8 @@
           lines = lines.concat(verbs(s, function () { return rightRef; }, ctx));
           return;
         }
-        var vs = verbs(s, ident, { kind: kind, rowCols: cols.narrowed ? cols.own() : null, rowNumeric: cols.numeric() });
+        var vs = verbs(s, ident, { kind: kind, rowCols: cols.narrowed ? cols.own() : null, rowNumeric: cols.numeric(),
+          rowUnknown: cols.unknown() });
         cols.step(s);
         if (s.kind === 'reshape' && kind === 'arrow' && vs.length) {
           // arrow has no pivot: bring the data into R first (duckdb pivots in SQL).

@@ -3475,3 +3475,46 @@ test_that("a row-filter preset pages a lazy table too wide for if_any()", {
                  tolerance = 1e-12, info = op)
   }
 })
+
+test_that("a row-filter preset on a lazy table with no columns keeps what memory keeps", {
+  zero <- data.frame(a = 1:3)[, 0, drop = FALSE]
+  for (op in c("any_na", "complete")) {
+    # no row is incomplete: in memory complete cases are all rows and "any missing" none
+    expect_identical(eval(sv_lazy_table_expr(op, zero)), all(sv_table_keep(zero, op)), info = op)
+  }
+})
+
+test_that("row-filter code on duckdb runs, and keeps NaN, after a mutate overwrites a column", {
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("dbplyr")
+  con <- DBI::dbConnect(duckdb::duckdb())
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  df <- data.frame(a = c(1, NA, NaN, 4), s = c("x", "y", "z", "nan"))
+  DBI::dbWriteTable(con, "t", df)
+  meta <- jsonlite::toJSON(list(t = list(lazy = "duckdb", codeRef = "t", colNames = I(c("a", "s")),
+                                         numericCols = I("a"))), auto_unbox = TRUE, null = "null")
+  # number made text, number kept a number, text made a number with NaN, number made the text "nan"
+  cases <- list(
+    text = list(name = "a", expr = "as.character(a)"),
+    number = list(name = "a", expr = "a + 1"),
+    made = list(name = "s", expr = "a * 1"),
+    literal = list(name = "a", expr = "s"))
+  for (nm in names(cases)) {
+    cs <- cases[[nm]]
+    mem <- df
+    mem[[cs$name]] <- eval(parse(text = cs$expr), df)
+    for (op in c("any_na", "complete")) {
+      code <- run_pipeline_js(sprintf(paste0(
+        "const p = new P.Pipeline(); p.setTables(%s);",
+        "p.add({kind:'mutate', table:'t', name:'%s', expr:'%s'});",
+        "p.add({kind:'filter', key:'preset', table:'t', source:'header', condCols:[],",
+        " conds:[P.rowFilterCondition('%s', null, [], null)], specs:[{op:'%s', header:true}]});",
+        "out = p.compose();"), meta, cs$name, cs$expr, op, op))
+      got <- eval(parse(text = code), list2env(list(t = dplyr::tbl(con, "t")), parent = globalenv()))
+      got <- as.data.frame(dplyr::collect(got))
+      expect_identical(nrow(got), nrow(mem[sv_rows_order(mem, filter = list(op = op)), , drop = FALSE]),
+                       info = paste(nm, op))
+    }
+  }
+})
+

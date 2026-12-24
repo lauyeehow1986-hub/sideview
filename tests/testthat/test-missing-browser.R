@@ -621,3 +621,24 @@ test_that("a row-filter preset counts a declared missing value as missing, as R 
     expect_identical(attr(b, "sv_errors")(), character())
   }
 })
+
+test_that("row-filter code after a rename names the new column, also once a card has gone", {
+  skip_if_not_installed("duckdb")
+  b <- sv_miss_gadget()
+  sv_miss_rename(b, "big", "n", "num")
+  # a card coming or going reads every card's columns again
+  sv_js(b, paste0(sv_miss_engine, ".removeCard('mem'); true"))
+  sv_miss_pick(b, "big", "any_na")
+  code <- sv_miss_generated(b)
+  expect_match(code, "isnan(.x)", fixed = TRUE)
+  df <- sv_miss_df()
+  big <- data.frame(num = rep(df$n, 20), s = rep(df$s, 20), stringsAsFactors = FALSE)
+  con <- DBI::dbConnect(duckdb::duckdb())
+  withr::defer(DBI::dbDisconnect(con, shutdown = TRUE))
+  DBI::dbWriteTable(con, "big", data.frame(n = big$num, s = big$s, stringsAsFactors = FALSE))
+  env <- new.env()
+  env$big <- dplyr::tbl(con, "big")
+  eval(parse(text = sub("^big", "out <- big", code)), envir = env)
+  expect_identical(nrow(env$out), length(sv_rows_order(big, filter = list(op = "any_na"))))
+  expect_identical(attr(b, "sv_errors")(), character())
+})
