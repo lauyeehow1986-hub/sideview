@@ -66,8 +66,11 @@ sv_start_app <- function(app_expr = "sideview(patients, visits, labs, run = FALS
     stdout = "|", stderr = "|"
   )
   url <- sprintf("http://127.0.0.1:%d", port)
+  started <- Sys.time()
   ok <- FALSE
-  for (i in 1:480) {  # up to ~2 min: a cold R start is slow under load
+  # 480 tries: minutes, not seconds (a cold R start is slow under load, and on
+  # Windows a refused connection alone takes about 2 s).
+  for (i in 1:480) {
     if (!proc$is_alive()) break
     con <- url(url)
     ok <- tryCatch(length(readLines(con, n = 1, warn = FALSE)) > 0,
@@ -77,9 +80,22 @@ sv_start_app <- function(app_expr = "sideview(patients, visits, labs, run = FALS
     Sys.sleep(0.25)
   }
   if (!isTRUE(ok)) {
-    err <- tryCatch(proc$read_all_error(), error = function(e) "")
-    proc$kill()
-    stop("sideview test app failed to start: ", err)
+    waited <- as.numeric(difftime(Sys.time(), started, units = "secs"))
+    died <- !proc$is_alive()
+    # Kill first: read_all_error() on a live process blocks until it exits.
+    # The pipes stay open for that read.
+    if (!died) proc$kill(close_connections = FALSE)
+    status <- proc$get_exit_status()
+    err <- tryCatch(proc$read_all_error(),
+                    error = function(e) paste("unreadable:", conditionMessage(e)))
+    # A process that died may hold its R error in the result and not on stderr.
+    child <- if (!died) "not read (killed)" else tryCatch({
+      proc$get_result()
+      "none (the app returned)"
+    }, error = function(e) conditionMessage(e))
+    stop(sprintf("sideview test app failed to start: the process %s; exit status %s; port %d; waited %.1f s\nstderr: %s\nR error: %s",
+                 if (died) "died" else "was still running at the time limit",
+                 format(status %||% NA), port, waited, err, child))
   }
   list(proc = proc, url = url)
 }
@@ -89,19 +105,26 @@ sv_start_app <- function(app_expr = "sideview(patients, visits, labs, run = FALS
 # overruns: "timed out waiting for Page.loadEventFired". One place to tune it.
 sv_browser_timeout <- function() as.numeric(Sys.getenv("SIDEVIEW_BROWSER_TIMEOUT", "90"))
 
-# Navigate and wait for the load event, retrying once (a slow first paint under
-# load is the usual cause; a second attempt almost always succeeds).
+# Navigate and wait for the new page, retrying once. The wait looks at the page
+# itself: a listener for Page.loadEventFired that starts after the navigation
+# misses an event that has already fired. The old document is marked, so a
+# complete document without the mark is the new one, a reload of the same url
+# included.
 sv_navigate <- function(b, url, attempts = 2) {
+  timeout <- sv_browser_timeout()
+  loaded <- "document.readyState === 'complete' && !window.__svOldPage && location.href !== 'about:blank'"
   err <- NULL
   for (i in seq_len(attempts)) {
     ok <- tryCatch({
-      b$Page$navigate(url, wait_ = FALSE)
-      b$Page$loadEventFired(timeout_ = sv_browser_timeout())
+      sv_js(b, "window.__svOldPage = true")
+      res <- b$Page$navigate(url)
+      if (length(res$errorText) && nzchar(res$errorText)) stop(res$errorText)
+      if (!sv_wait_js(b, loaded, timeout = timeout)) stop("no complete page after ", timeout, " s")
       TRUE
     }, error = function(e) { err <<- e; FALSE })
     if (ok) return(invisible(TRUE))
   }
-  stop(err)
+  stop("page did not load: ", url, ": ", conditionMessage(err))
 }
 
 # Poll a JS condition until true or `timeout` seconds pass (no fixed sleeps).
