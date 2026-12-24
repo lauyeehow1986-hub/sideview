@@ -944,3 +944,83 @@ test_that("joinDiagnostics() reads NaN and Inf keys from the wire like sv_join_d
     expect_identical(unlist(js$unmatched_y), r$unmatched_y, info = na)
   }
 })
+
+# haven_labelled keys: the check works on the bare values, as dplyr joins them. A declared missing
+# value (na_values / na_range) is an ordinary value, and format() of the class pads by width.
+labelled_key_cases <- function() {
+  lab <- function(v, ...) haven::labelled(v, ...)
+  spss <- function(v, ...) haven::labelled_spss(v, ...)
+  num <- function(...) data.frame(k = c(...))
+  list(
+    double = list(data.frame(k = lab(c(1, 120, 3, NA), c(One = 1))), num(1, 120, 7, NA), "k"),
+    integer = list(data.frame(k = lab(c(1L, 120L, 3L, NA))), num(1L, 120L, 3L), "k"),
+    decimals = list(data.frame(k = lab(c(1.5, 120.25, 3))), num(1.5, 120.25, 3.0), "k"),
+    spss_values_range = list(
+      data.frame(k = spss(c(1, 99, 5, NA, 120), na_values = 99, na_range = c(4, 6))),
+      num(1, 99, 5, NA, NA), "k"),
+    spss_both = list(data.frame(k = spss(c(1, 99, 120), na_values = 99)),
+                     data.frame(k = spss(c(99, 1, 1200), na_values = 1200)), "k"),
+    character = list(data.frame(k = spss(c("a", "bb", "z", NA), na_values = "z")),
+                     data.frame(k = c("a", "bb", "z", "q")), "k"),
+    two_columns = list(
+      data.frame(a = lab(c(1, 120, 3)), b = spss(c("x", "z", "long"), na_values = "z")),
+      data.frame(a = c(1, 120, 3), b = c("x", "z", "other")), c("a", "b"))
+  )
+}
+
+test_that("labelled join keys are counted as dplyr joins them", {
+  skip_if_not_installed("haven")
+  cases <- labelled_key_cases()
+  for (nm in names(cases)) {
+    for (swap in c(FALSE, TRUE)) {
+      x <- cases[[nm]][[if (swap) 2L else 1L]]
+      y <- cases[[nm]][[if (swap) 1L else 2L]]
+      by <- cases[[nm]][[3L]]
+      for (na in c("na", "never")) {
+        info <- paste(nm, na, if (swap) "swapped")
+        d <- sv_join_diagnostics(x, y, by, na_matches = na, sample_n = 50)
+        inner <- dplyr::inner_join(x, y, by = by, na_matches = na, relationship = "many-to-many")
+        expect_equal(d$rows$inner_join, nrow(inner), info = info)
+        expect_equal(d$matched_x, nrow(dplyr::semi_join(x, y, by = by, na_matches = na)), info = info)
+        expect_equal(d$matched_y, nrow(dplyr::semi_join(y, x, by = by, na_matches = na)), info = info)
+        expect_equal(d$rows$full_join,
+                     nrow(dplyr::full_join(x, y, by = by, na_matches = na, relationship = "many-to-many")),
+                     info = info)
+        # only a true NA is a missing key; a declared one is a value
+        bare_na <- function(df) sum(Reduce(`|`, lapply(df[by], function(v) is.na(unclass(v)))))
+        expect_equal(c(d$na_x, d$na_y), c(bare_na(x), bare_na(y)), info = info)
+        expect_length(d$type_issues, 0)
+      }
+    }
+  }
+  d <- sv_join_diagnostics(cases$double[[1L]], cases$double[[2L]], "k")
+  expect_identical(d$unmatched_x, "3")
+})
+
+test_that("the JS twin counts labelled keys from the widget payload as R does", {
+  skip_if_not_installed("haven")
+  wire <- function(df, var) {
+    card <- sideview:::sv_card_payload(sideview:::new_sideview_card(name = var, data = df))
+    list(code = sprintf("const %1$s = %2$s; for (const c of %3$s) %1$s[c] = P.decodeDoubles(%1$s[c]);",
+                        var, htmlwidgets:::toJSON(card$data), jsonlite::toJSON(as.list(card$encoded), auto_unbox = TRUE)),
+         types = jsonlite::toJSON(card$col_types, auto_unbox = TRUE))
+  }
+  cases <- labelled_key_cases()
+  for (nm in names(cases)) {
+    x <- cases[[nm]][[1L]]
+    y <- cases[[nm]][[2L]]
+    by <- cases[[nm]][[3L]]
+    wx <- wire(x, "x")
+    wy <- wire(y, "y")
+    for (na in c("na", "never")) {
+      r <- sv_join_diagnostics(x, y, by, na_matches = na, sample_n = 50)
+      js <- run_pipeline_js(paste(wx$code, wy$code, sprintf(
+        "out = P.joinDiagnostics(x, y, %s, {sampleN: 50, xName: 'x', yName: 'y', xTypes: %s, yTypes: %s, naNever: %s});",
+        jsonlite::toJSON(lapply(by, function(k) list(left = k, right = k)), auto_unbox = TRUE),
+        wx$types, wy$types, tolower(na == "never"))))
+      for (f in c("na_x", "na_y", "matched_x", "matched_y")) expect_equal(js[[f]], r[[f]], info = paste(nm, na, f))
+      expect_identical(as.character(unlist(js$unmatched_x)), r$unmatched_x, info = paste(nm, na))
+      expect_identical(as.character(unlist(js$unmatched_y)), r$unmatched_y, info = paste(nm, na))
+    }
+  }
+})

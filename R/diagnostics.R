@@ -179,10 +179,20 @@ print.sv_join_diagnostics <- function(x, ...) {
 
 fmt_n <- function(n) format(n, big.mark = ",", scientific = FALSE, trim = TRUE)
 
+# A haven_labelled key as dplyr joins it: the bare values. A declared missing value (SPSS na_values /
+# na_range) is an ordinary value there, and format() of the class would pad the numbers to one width.
+sv_bare_key <- function(v) {
+  if (!inherits(v, "haven_labelled")) return(v)
+  v <- unclass(v)
+  attributes(v) <- NULL
+  v
+}
+
 # One string per row: key parts as text, NA kept distinct from the text "NA". With `nan`,
 # NaN is its own key, as in dplyr (NaN matches NaN, not NA).
 sv_join_keys <- function(df, fn = NULL, nan = FALSE) {
   parts <- lapply(df, function(v) {
+    v <- sv_bare_key(v)
     s <- if (is.factor(v)) as.character(v) else if (is.character(v)) v else format_key(v)
     na <- is.na(v)
     if (!is.null(fn) && (is.character(v) || is.factor(v))) s <- fn(s)
@@ -213,7 +223,7 @@ sv_join_decode <- function(keys) {
 }
 
 sv_join_any_na <- function(df) {
-  Reduce(`|`, lapply(df, is.na), FALSE)
+  Reduce(`|`, lapply(df, function(v) is.na(sv_bare_key(v))), FALSE)
 }
 
 # `no_x` / `no_y` mark rows whose key matches nothing (na_matches = "never"): they stay in the
