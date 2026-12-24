@@ -258,8 +258,45 @@ test_that("applyHeaderFilter() works without a popover and refuses what is not t
   expect_identical(attr(b, "sv_errors")(), character())
 })
 
+# Keep a record of the page's rows requests and of R's replies, to say what happened when a lazy card's
+# rows do not arrive. It only watches: the request still goes out through the engine's own send().
+sv_rows_log_start <- function(b) {
+  sv_js(b, paste0("(() => { const e = ", sv_miss_engine, ", send = e.send;
+    window.svRowsLog = { sent: [], got: [] };
+    e.send = function (name, v) {
+      const out = send.apply(this, arguments);
+      if (name === 'sideview_rows_request') svRowsLog.sent.push(Object.assign({ sent: out, ms: Math.round(performance.now()) }, v));
+      return out;
+    };
+    jQuery(document).on('shiny:message', function (ev) {
+      const m = ev.message && ev.message.custom && ev.message.custom.sideview_rows;
+      if (m) svRowsLog.got.push({ card_id: m.card_id, version: m.version, offset: m.offset, total: m.total,
+        rows: [].concat(m.row_ids || []).length, error: m.error, ms: Math.round(performance.now()) });
+    });
+    return true; })()"))
+}
+
+sv_rows_log <- function(b, card) {
+  sv_js(b, sprintf("(() => { const c = %s, r = c.querySelector('.sideview-table')._virtualTable.remote;
+    const mine = x => x.card_id === c.dataset.cardId;
+    return JSON.stringify({ card_id: c.dataset.cardId, now_ms: Math.round(performance.now()),
+      sent: svRowsLog.sent.filter(mine), got: svRowsLog.got.filter(mine),
+      remote: r ? { version: r.version, spec: r.spec, pending: Object.keys(r.pending), loaded: Object.keys(r.blocks)
+        .map(k => k + (r.blocks[k].local ? ' (preview)' : '')), count: r.count, total: r.total, active: r.active } : null,
+      toasts: [...document.querySelectorAll('.sideview-toast')].map(t => t.textContent.trim()) }, null, 1); })()",
+    sv_miss_card(card)))
+}
+
+# wait until the card shows `n` rows; only a wait that fails reads and prints the record
+sv_wait_rows <- function(b, card, n) {
+  ok <- sv_wait_js(b, sprintf("%s.querySelector('.sideview-table')._virtualTable.getRowCount() === %d",
+                              sv_miss_card(card), n))
+  testthat::expect_true(ok, info = if (ok) card else paste(card, sv_rows_log(b, card), sep = "\n"))
+}
+
 test_that("a renamed column keeps its filter, on a card in memory and on a duckdb card", {
   b <- sv_miss_gadget()
+  sv_rows_log_start(b)
   df <- sv_miss_df()
   big <- data.frame(n = rep(df$n, 20), s = rep(df$s, 20), stringsAsFactors = FALSE)
   con <- DBI::dbConnect(duckdb::duckdb())
@@ -274,8 +311,7 @@ test_that("a renamed column keeps its filter, on a card in memory and on a duckd
     sv_miss_choose(b, "is_na")
     sv_stk_click(b, ".sideview-filter-blank")
     sv_stk_click(b, ".sideview-filter-apply")
-    expect_true(sv_wait_js(b, sprintf("%s.querySelector('.sideview-table')._virtualTable.getRowCount() === %d",
-                                      sv_miss_card(card), n_want)), info = card)
+    sv_wait_rows(b, card, n_want)
     rename(card, "s", "answer")
     expect_identical(count(card), n_want, info = card)
     # the code as it stands after the rename, before anything is applied again, keeps the card's rows
@@ -300,8 +336,7 @@ test_that("a renamed column keeps its filter, on a card in memory and on a duckd
     expect_identical(sv_js(b, "document.querySelector('.sideview-filter-select').value"), "is_na", info = card)
     expect_true(sv_js(b, "document.querySelector('.sideview-filter-blank').checked"), info = card)
     sv_stk_click(b, ".sideview-filter-apply")
-    expect_true(sv_wait_js(b, sprintf("%s.querySelector('.sideview-table')._virtualTable.getRowCount() === %d",
-                                      sv_miss_card(card), n_want)), info = card)
+    sv_wait_rows(b, card, n_want)
     if (card == "mem") expect_identical(sv_miss_rows(b, card), want)
     expect_match(sv_miss_generated(b),
                  if (card == "mem") 'is.na(answer) | trimws(answer) == ""' else "is.na(answer) | stringr::str_detect(answer",
