@@ -3489,16 +3489,19 @@ test_that("row-filter code on duckdb runs, and keeps NaN, after a mutate overwri
   skip_if_not_installed("dbplyr")
   con <- DBI::dbConnect(duckdb::duckdb())
   on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
-  df <- data.frame(a = c(1, NA, NaN, 4), s = c("x", "y", "z", "nan"))
+  df <- data.frame(a = c(1, NA, NaN, 4, Inf), s = c("x", "y", "z", "nan", "w"))
   DBI::dbWriteTable(con, "t", df)
   meta <- jsonlite::toJSON(list(t = list(lazy = "duckdb", codeRef = "t", colNames = I(c("a", "s")),
                                          numericCols = I("a"))), auto_unbox = TRUE, null = "null")
-  # number made text, number kept a number, text made a number with NaN, number made the text "nan"
+  # number made text, number kept a number, text made a number with NaN, number made the text "nan";
+  # -a and a - a give duckdb a NaN with the sign bit set, which it writes as "-nan"
   cases <- list(
     text = list(name = "a", expr = "as.character(a)"),
     number = list(name = "a", expr = "a + 1"),
     made = list(name = "s", expr = "a * 1"),
-    literal = list(name = "a", expr = "s"))
+    literal = list(name = "a", expr = "s"),
+    negated = list(name = "a", expr = "-a"),
+    difference = list(name = "a", expr = "a - a"))
   for (nm in names(cases)) {
     cs <- cases[[nm]]
     mem <- df
@@ -3516,5 +3519,41 @@ test_that("row-filter code on duckdb runs, and keeps NaN, after a mutate overwri
                        info = paste(nm, op))
     }
   }
+})
+
+test_that("row-filter code on duckdb keeps NaN after a recode of a number column", {
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("dbplyr")
+  con <- DBI::dbConnect(duckdb::duckdb())
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  df <- data.frame(a = c(1, NA, NaN, 4, Inf))
+  DBI::dbWriteTable(con, "t", df)
+  meta <- jsonlite::toJSON(list(t = list(lazy = "duckdb", codeRef = "t", colNames = I("a"),
+                                         numericCols = I("a"))), auto_unbox = TRUE, null = "null")
+  compose <- function(to, op = NULL) {
+    run_pipeline_js(paste0(
+      sprintf("const p = new P.Pipeline(); p.setTables(%s);", meta),
+      sprintf("p.add({kind:'recode', table:'t', col:'a', map:[{from:'1', to:'%s'}], numeric:true});", to),
+      if (!is.null(op)) sprintf(paste0(
+        "p.add({kind:'filter', key:'preset', table:'t', source:'header', condCols:[],",
+        " conds:[P.rowFilterCondition('%s', null, [], null)], specs:[{op:'%s', header:true}]});"), op, op),
+      "out = p.compose();"))
+  }
+  run <- function(code) {
+    got <- eval(parse(text = code), list2env(list(t = dplyr::tbl(con, "t")), parent = globalenv()))
+    as.data.frame(dplyr::collect(got))
+  }
+  for (to in c("9", "NaN", "NA")) {
+    mem <- df
+    mem$a[which(mem$a == 1)] <- suppressWarnings(as.numeric(to))
+    for (op in c("any_na", "complete")) {
+      expect_identical(nrow(run(compose(to, op))),
+                       nrow(mem[sv_rows_order(mem, filter = list(op = op)), , drop = FALSE]),
+                       info = paste(to, op))
+    }
+  }
+  # duckdb cannot turn a number column into text this way: the recode fails on its own, preset or not
+  expect_error(run(compose("x")), "collect")
+  expect_error(run(compose("x", "any_na")), "collect")
 })
 

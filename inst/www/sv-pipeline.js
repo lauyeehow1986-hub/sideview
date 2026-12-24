@@ -204,7 +204,8 @@
         : ' & dplyr::if_all(' + list(numeric) + ', ~ !isnan(.x))';
     }
     if (lazy === 'duckdb' && unknown && unknown.length) {
-      var nan = 'typeof(.x) %in% c("DOUBLE", "FLOAT") & as.character(.x) == "nan"';
+      // duckdb writes a NaN with the sign bit set (-a, a - a) as "-nan"
+      var nan = 'typeof(.x) %in% c("DOUBLE", "FLOAT") & as.character(.x) %in% c("nan", "-nan")';
       out += any ? ' | dplyr::if_any(' + list(unknown) + ', ~ ' + nan + ')'
         : ' & dplyr::if_all(' + list(unknown) + ', ~ !(' + nan + '))';
     }
