@@ -520,24 +520,89 @@ test_that("a labelled column filters in the widget as R filters it, and the code
   expect_identical(types, "numeric,haven_labelled")
 })
 
-test_that("a declared missing value is missing in the widget", {
+# SPSS declared-missing values: the browser keeps the value (filters, sorting and keys go by it, as
+# R's == and arrange() do) and counts it missing wherever R's is.na() does.
+sv_declared_code <- '
+dna_df <- data.frame(
+  v = haven::labelled_spss(c(1, 99, NA, 120, NaN), na_values = 99),
+  r = haven::labelled_spss(c(1, 2, 50, NA, 60), na_range = c(40, 60)),
+  s = haven::labelled_spss(c("a", "z", "b", NA, "c"), na_values = "z"))
+'
+
+sv_declared_df <- function() {
+  env <- new.env()
+  eval(parse(text = sv_declared_code), env)
+  env$dna_df
+}
+
+sv_declared_filters <- list(
+  c("v", "equals", "99"), c("v", "not_equals", "1"), c("v", "gt", "50"), c("v", "contains", "9"),
+  c("v", "is_na", ""), c("v", "not_na", ""),
+  c("r", "equals", "50"), c("r", "gt", "40"), c("r", "contains", "0"), c("r", "is_na", ""), c("r", "not_na", ""),
+  c("s", "equals", "z"), c("s", "contains", "z"), c("s", "is_na", ""), c("s", "not_na", ""))
+
+sv_dna_eng <- "document.querySelector('.sideview-container')._sideviewInstance"
+sv_dna_rows <- "Array.from(document.querySelectorAll('.sideview-card tbody tr:not(.sideview-virtual-spacer)')).map(r => +r.dataset.rowIndex + 1).join(',')"
+
+# Every filter and both sorts on the card "t" against sv_rows_order(); `names` renames columns.
+sv_expect_declared_rows <- function(b, df, names = list()) {
+  shown <- function(col) if (is.null(names[[col]])) col else names[[col]]
+  for (f in sv_declared_filters) {
+    expect_true(sv_js(b, sprintf("%s.applyHeaderFilter('t', {col: '%s', op: '%s', val: '%s'})",
+                                 sv_dna_eng, shown(f[1]), f[2], f[3])))
+    want <- paste(sv_rows_order(df, filter = list(col = f[1], op = f[2], val = f[3])), collapse = ",")
+    expect_identical(sv_js(b, sv_dna_rows), want, info = paste(f, collapse = " "))
+  }
+  sv_js(b, "document.querySelector('.sideview-card')._virtualTable.clearFilter(); true")
+  for (col in base::names(df)) for (dir in c("asc", "desc", "none")) {
+    sv_js(b, sprintf("document.querySelector('.sideview-sort-btn[data-col-name=\\'%s\\']').click(); true", shown(col)))
+    want <- paste(sv_rows_order(df, sort = list(col = col, dir = dir)), collapse = ",")
+    expect_identical(sv_js(b, sv_dna_rows), want, info = paste(col, dir))
+  }
+}
+
+test_that("a declared missing value keeps its value and is still missing in the widget", {
   skip_if_no_browser()
   skip_if_not_installed("haven")
-  df <- data.frame(v = haven::labelled_spss(c(1, 99, NA, 2, NaN), na_values = 99),
-                   r = haven::labelled_spss(c(1, 2, 50, NA, 60), na_range = c(40, 60)),
-                   s = haven::labelled_spss(c("a", "z", "b", NA, "c"), na_values = "z"))
-  rows <- "Array.from(document.querySelectorAll('.sideview-card tbody tr:not(.sideview-virtual-spacer)')).map(r => +r.dataset.rowIndex + 1).join(',')"
-  for (col in names(df)) for (op in c("is_na", "not_na")) {
-    filter <- list(col = col, op = op, val = "")
-    st <- new_sideview_state(cards = list(list(
-      id = "card_1", name = "t", x = 40, y = 40, width = 420, height = 320, minimized = FALSE,
-      sorts = list(), filters = list(filter))))
-    file <- file.path(withr::local_tempdir(), "w.html")
-    suppressMessages(save_sideview(sideview_widget(t = df, state = st), file, selfcontained = FALSE))
-    b <- chromote::ChromoteSession$new()
-    withr::defer(b$close())
-    sv_navigate(b, paste0("file:///", normalizePath(file, winslash = "/")))
-    sv_wait_js(b, "!!(document.querySelector('.sideview-card') || {})._virtualTable && !!document.querySelector('.sideview-card')._virtualTable.currentFilter")
-    expect_identical(sv_js(b, rows), paste(sv_rows_order(df, filter = filter), collapse = ","), info = paste(col, op))
+  df <- sv_declared_df()
+  file <- file.path(withr::local_tempdir(), "w.html")
+  suppressMessages(save_sideview(sideview_widget(t = df), file, selfcontained = FALSE))
+  b <- chromote::ChromoteSession$new()
+  withr::defer(b$close())
+  sv_navigate(b, paste0("file:///", normalizePath(file, winslash = "/")))
+  expect_true(sv_wait_js(b, "!!(document.querySelector('.sideview-card') || {})._virtualTable"))
+  cell <- function(row, col) sv_js(b, sprintf(
+    "document.querySelector('.sideview-card')._virtualTable.cellText(%d, %d)", row, col))
+  expect_identical(c(cell(1, 0), cell(2, 0), cell(1, 2)), c("99", "NA", "z"))
+  sv_expect_declared_rows(b, df)
+
+  # the inspector and the codebook count what R's is.na() counts
+  for (col in names(df)) {
+    want <- sv_column_profile(df[[col]])
+    got <- sv_js(b, sprintf("%s.columnProfileFor('t', '%s')", sv_dna_eng, col))
+    for (k in c("n", "n_missing", "n_distinct", "unique_key")) {
+      expect_equal(got[[k]], want[[k]], info = paste(col, k))
+    }
   }
+  sv_js(b, paste0(sv_dna_eng, ".exportCodebook(); true"))
+  csv <- utils::read.csv(text = sv_js(b, paste0(sv_dna_eng, ".lastCodebookCsv")))
+  book <- as.data.frame(sv_codebook(t = df))
+  for (k in c("n_missing", "pct_missing", "n_distinct", "unique_key")) {
+    expect_equal(csv[[k]], book[[k]], info = k)
+  }
+
+  # a UI rename, then a card replaced under the same name
+  sv_js(b, "(() => { const th = document.querySelector('th[data-col-name=\\'v\\']');
+    th.querySelector('.sideview-col-name').dispatchEvent(new MouseEvent('dblclick', {bubbles: true}));
+    const i = th.querySelector('.sideview-rename-input'); i.value = 'w';
+    i.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true})); return true; })()")
+  sv_expect_declared_rows(b, df, list(v = "w"))
+  expect_equal(sv_js(b, paste0(sv_dna_eng, ".columnProfileFor('t', 'w')"))$n_missing, 3)
+
+  other <- df
+  other$v <- haven::labelled_spss(c(99, 1, 99, 120, NA), na_values = 99)
+  payload <- jsonlite::toJSON(sv_card_payload(new_sideview_card(name = "t", data = other)),
+                              auto_unbox = TRUE, digits = 16, dataframe = "columns", na = "null", null = "null")
+  sv_js(b, sprintf("%s.replaceCard(%s); true", sv_dna_eng, payload))
+  sv_expect_declared_rows(b, other)
 })

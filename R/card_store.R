@@ -161,15 +161,17 @@ sv_card_payload <- function(card, preview_rows = NULL, encode = TRUE) {
       is.numeric(x) && !class(x)[1] %in% c("numeric", "integer")
     }, logical(1))
     if (any(num)) card$numeric_cols <- as.list(names(card$data)[num])
-    # jsonlite cannot write haven's classes: the values go out plain
+    # jsonlite cannot write haven's classes: the values go out plain. A declared missing value (SPSS
+    # na_values / na_range) keeps its value; declared_na says which rows (0-based) is.na() counts
+    declared <- list()
     for (j in which(vapply(card$data, inherits, logical(1), "haven_labelled"))) {
-      missing <- is.na(card$data[[j]])
       plain <- unclass(card$data[[j]])
       attributes(plain) <- NULL
-      # a declared missing value (SPSS na_values / na_range) goes out as NA; NaN stays NaN
-      plain[missing & !(if (is.double(plain)) is.nan(plain) else FALSE)] <- NA
+      rows <- which(is.na(card$data[[j]]) & !is.na(plain))
+      if (length(rows)) declared[[names(card$data)[j]]] <- as.list(rows - 1L)
       card$data[[j]] <- plain
     }
+    if (length(declared)) card$declared_na <- declared
   }
   if (!is.null(card$cdisc)) card$cdisc <- sv_cdisc_wire_tag(card$cdisc)
   if (!is.null(card$col_types) && is.character(card$col_types)) {

@@ -204,12 +204,18 @@ sv_rows_html <- function(df, col_names, n) {
     values <- df[[col]]
     # the browser reads a missing cell from data-na, not from its text ("NA" may be a value)
     missing <- logical(length(rows))
+    # a declared missing value (SPSS) shows its value and is marked apart: filters go by the value
+    haven <- inherits(values, "haven_labelled")
+    declared <- logical(length(rows))
     text <- vapply(rows, function(r) {
       val <- values[r]
       if (is.null(val) || length(val) == 0L) {
         ""
       } else if (is.list(val) || length(val) > 1L) {
         "[list]"
+      } else if (haven && is.na(val) && !is.na(unclass(val))) {
+        declared[r] <<- TRUE
+        as.character(unclass(val))
       } else if (is.na(val)) {
         missing[r] <<- TRUE
         if (is.double(val) && is.nan(val)) "NaN" else "NA"
@@ -218,7 +224,7 @@ sv_rows_html <- function(df, col_names, n) {
       }
     }, character(1))
     open <- if (is.numeric(values)) "<td class=\"is-number\"" else "<td"
-    na_attr <- ifelse(missing, " data-na=\"1\">", ">")
+    na_attr <- ifelse(missing, " data-na=\"1\">", ifelse(declared, " data-declared-na=\"1\">", ">"))
     paste0(open, na_attr, htmltools::htmlEscape(text), "</td>", recycle0 = TRUE)
   })
   if (!n || !length(cells)) return(htmltools::HTML(strrep("<tr></tr>", n)))

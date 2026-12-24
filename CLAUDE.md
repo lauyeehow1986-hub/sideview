@@ -67,6 +67,12 @@ rstudio bridge: R/rstudio.R
   too. A card payload lists in `numeric_cols` the columns R filters as numbers under another class name (a
   haven-labelled double, integer64); `VirtualTable.filterType()` reads it, `col_types` keeps the class name, and
   haven-labelled values go out as plain vectors (jsonlite cannot write the class).
+  An SPSS declared-missing value (`na_values` / `na_range`) **keeps its value** in the payload; the optional card
+  field `declared_na` (`{<source column>: [0-based rows]}`, absent when there are none) lists the cells R's `is.na()`
+  counts as missing. Gadget cards rendered by R carry `data-declared-na` on those cells instead. Value filters, sort,
+  joins and merges read the value; only `is_na` / `not_na` (and any later `any_na` / `complete`), the column
+  inspector, codebook, report and rule checks read them as missing (`VirtualTable.asMissing()`;
+  `cardColumns(name, cols, true)`). Rows R serves (lazy and module cards) are filtered in R and need no field.
 - `column_filtered` is `{table, column, operator, value, blank?, inf?, sentinels?, condition, code}`. The popover,
   and any other control that sets a header filter, goes through `engine.applyHeaderFilter(cardName, spec)`: it sets
   the rows, replaces the card's header step and sends `column_filtered`, and returns false (nothing changed) for a

@@ -73,6 +73,13 @@ function sendToShiny(name, value) {
     // columns R treats as numbers although their class name (in colTypes) does not say so
     this.numericCols = this.options.numericCols || [];
     this.data = this.options.data || null;
+    // by source column name, the rows whose value R's is.na() counts as missing (SPSS declared missing)
+    this.declaredNa = Object.create(null);
+    var declared = this.options.declaredNa || {};
+    for (var dn in declared) {
+      var marked = this.declaredNa[dn] = Object.create(null);
+      asArray(declared[dn]).forEach(function (row) { marked[row] = true; });
+    }
 
     this.totalRows = 0;
     this.highlightedColumns = new Map();
@@ -160,7 +167,11 @@ function sendToShiny(name, value) {
         this.colNames.forEach(function (cn) { extracted[cn] = []; });
         existingRows.forEach(function (tr) {
           self.colNames.forEach(function (cn, colIdx) {
-            extracted[cn].push(domCellValue(tr.cells[colIdx]));
+            var cell = tr.cells[colIdx];
+            if (cell && cell.hasAttribute && cell.hasAttribute('data-declared-na')) {
+              (self.declaredNa[cn] || (self.declaredNa[cn] = Object.create(null)))[extracted[cn].length] = true;
+            }
+            extracted[cn].push(domCellValue(cell));
           });
         });
         this.data = extracted;
@@ -196,12 +207,16 @@ function sendToShiny(name, value) {
     return pos >= 0 && this.sourceColNames[pos] !== undefined ? this.sourceColNames[pos] : colName;
   };
 
+  // A column's values with the declared-missing ones as null, for whatever goes by R's is.na().
+  VirtualTable.prototype.asMissing = function (colName, values) {
+    var rows = this.declaredNa[this.sourceColName(colName)];
+    return rows ? values.map(function (v, i) { return rows[i] ? null : v; }) : values;
+  };
+
   // The type a filter goes by: "numeric" for a column R calls numeric, else its class name.
   VirtualTable.prototype.filterType = function (colName) {
-    var source = this.sourceColName(colName);
-    if (this.numericCols.indexOf(source) >= 0) return 'numeric';
-    // a UI rename leaves colTypes under the source name
-    return this.colTypes[colName] || this.colTypes[source] || '';
+    if (this.numericCols.indexOf(this.sourceColName(colName)) >= 0) return 'numeric';
+    return this.colTypes[colName] || '';
   };
 
   VirtualTable.prototype.attachScrollListener = function () {
@@ -485,6 +500,7 @@ function sendToShiny(name, value) {
     var values = [];
     for (var i = 0; i < this.totalRows; i++) values.push(this.getCellValue(i, colName, colIndex));
     var type = this.filterType(colName);
+    if (isUnaryOp(this.currentFilter.operator)) values = this.asMissing(colName, values);
     var kept = {};
     global.SideviewPipeline.filterRows({ x: values }, { x: type },
       missingOptions({ col: 'x', op: this.currentFilter.operator, val: this.currentFilter.value }, this.currentFilter))
@@ -536,6 +552,12 @@ function sendToShiny(name, value) {
         delete this.data[oldName];
       }
     }
+    // the type goes with the column: another column may take the old name (a copy: colTypes is the card's)
+    var types = Object.assign({}, this.colTypes);
+    var type = types[oldName];
+    delete types[oldName];
+    if (type === undefined) delete types[newName]; else types[newName] = type;
+    this.colTypes = types;
     if (this.sortState && this.sortState.colName === oldName) {
       this.sortState.colName = newName;
     }
@@ -3424,6 +3446,9 @@ function sendToShiny(name, value) {
               if (label) b.setAttribute('aria-label', label.split(' ')[0] + ' ' + newName);
             });
           }
+          self.forgetColumnProfiles(cardName);
+          var inspected = self.inspectTarget;
+          if (inspected && inspected.table === cardName && inspected.column === currentName) inspected.column = newName;
           self.pipeline.add({ kind: 'rename', table: cardName, from: currentName, to: newName }, 'rename');
           self.listHook('renderTable', cardName);
           self.send('column_renamed', {
@@ -3589,6 +3614,7 @@ function sendToShiny(name, value) {
         data: values,
         colNames: colNames,
         colTypes: colTypes,
+        declaredNa: cardData.declared_na,
         numericCols: asArray(cardData.numeric_cols)
       });
       cardEl._virtualTable = table._virtualTable = vTable;
@@ -6403,7 +6429,7 @@ function sendToShiny(name, value) {
   };
 
   // Key columns of a card as arrays (the widget has every row in the browser).
-  SideviewEngine.prototype.cardColumns = function (name, cols) {
+  SideviewEngine.prototype.cardColumns = function (name, cols, asMissing) {
     var el = this.container.querySelector('.sideview-card[data-card-name="' + cssEscape(name) + '"]');
     var vt = el && el._virtualTable;
     if (!vt) return { error: 'Table ' + name + ' is not on the canvas.' };
@@ -6414,7 +6440,8 @@ function sendToShiny(name, value) {
       if (idx < 0) return { error: 'Not in ' + name + ': ' + c };
       var vals = new Array(vt.totalRows);
       for (var i = 0; i < vt.totalRows; i++) vals[i] = vt.getCellValue(i, c, idx);
-      out[c] = vals;
+      // profiles, rules and reports count missing as R does; join and merge keys keep the value
+      out[c] = asMissing ? vt.asMissing(c, vals) : vals;
     }
     return { cols: out, types: vt.colTypes || {} };
   };
@@ -7464,14 +7491,27 @@ function sendToShiny(name, value) {
     if (this.colProfilePending[sig]) return null;
     if (this.hasR()) {
       this.colProfilePending[sig] = true;
-      this.requestColumnProfile({ id: sig, table: table, column: column }, 0);
+      // R's card keeps the names it came with: a renamed column is asked for by its source name
+      var el = this.cardElByName(table);
+      var vt = el && el._virtualTable;
+      this.requestColumnProfile({ id: sig, table: table, column: vt ? vt.sourceColName(column) : column }, 0);
       return null;
     }
-    var x = this.cardColumns(table, [column]);
+    var x = this.cardColumns(table, [column], true);
     var p = x.error ? { error: x.error } :
       global.SideviewPipeline.columnProfile(x.cols[column], x.types[column], { label: this.columnLabel(table, column) });
     this.colProfiles[sig] = p;
     return p;
+  };
+
+  // Profiles are kept by the name a column has on the canvas: after a rename another column may carry it.
+  SideviewEngine.prototype.forgetColumnProfiles = function (table) {
+    var caches = [this.colProfiles, this.colProfilePending];
+    caches.forEach(function (cache) {
+      Object.keys(cache).forEach(function (sig) {
+        if (JSON.parse(sig)[0] === table) delete cache[sig];
+      });
+    });
   };
 
   SideviewEngine.prototype.requestColumnProfile = function (req, attempt) {
@@ -7609,7 +7649,7 @@ function sendToShiny(name, value) {
     if (rowsBasis(this.cardElByName(table)) === 'preview') {
       out = { error: 'not checked: preview only' };
     } else {
-      var x = this.cardColumns(table, columns);
+      var x = this.cardColumns(table, columns, true);
       if (x.error) {
         // a table that is not on the canvas (yet) is not remembered: it may be there the next time
         return { error: x.error };
@@ -8615,7 +8655,7 @@ function sendToShiny(name, value) {
     }
     var P = global.SideviewPipeline, self = this, rows = [];
     this.tableSchemas().forEach(function (s) {
-      var x = self.cardColumns(s.name, s.columns.map(function (c) { return c.name; }));
+      var x = self.cardColumns(s.name, s.columns.map(function (c) { return c.name; }), true);
       if (x.error) return;
       // a lazy card holds a preview: n is the whole table's row count, rows_profiled the preview's
       var el = self.cardElByName(s.name);
@@ -8673,7 +8713,7 @@ function sendToShiny(name, value) {
     var tables = [], samples = [];
     this.tableSchemas().forEach(function (s) {
       var names = s.columns.map(function (c) { return c.name; });
-      var x = self.cardColumns(s.name, names);
+      var x = self.cardColumns(s.name, names, true);
       if (x.error) return;
       var el = self.cardElByName(s.name);
       var total = el ? tableRows(el) : NaN;

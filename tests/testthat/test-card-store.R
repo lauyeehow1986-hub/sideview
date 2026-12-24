@@ -86,3 +86,19 @@ test_that("a derived card's payload carries derived (JSON-safe) and never source
   js <- jsonlite::toJSON(sv_card_payload(s), auto_unbox = TRUE, force = TRUE)
   expect_match(js, '"keys":["USUBJID"]', fixed = TRUE)
 })
+
+test_that("the payload keeps declared-missing values and says which rows R counts as missing", {
+  skip_if_not_installed("haven")
+  df <- data.frame(v = haven::labelled_spss(c(1, 99, NA, NaN), na_values = 99),
+                   r = haven::labelled_spss(c(50, 2, 60, 1), na_range = c(40, 60)),
+                   s = haven::labelled_spss(c("a", "z", "b", NA), na_values = "z"),
+                   n = c(1, NA, 3, 4))
+  p <- sv_card_payload(new_sideview_card(name = "t", data = df), encode = FALSE)
+  expect_identical(p$data$v, c(1, 99, NA, NaN))
+  expect_identical(p$data$s, c("a", "z", "b", NA))
+  # 0-based row positions under the source name; true NA and NaN are not listed
+  expect_identical(p$declared_na, list(v = list(1L), r = list(0L, 2L), s = list(1L)))
+  expect_match(as.character(jsonlite::toJSON(p$declared_na, auto_unbox = TRUE)), '"v":[1]', fixed = TRUE)
+  plain <- sv_card_payload(new_sideview_card(name = "t", data = data.frame(n = c(1, NA))))
+  expect_null(plain$declared_na)
+})

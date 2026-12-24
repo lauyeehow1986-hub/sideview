@@ -98,6 +98,33 @@ sv_miss_want <- function(df, ...) paste(sv_rows_order(df, filter = list(...)), c
 
 sv_miss_generated <- function(b) sv_js(b, paste0(sv_miss_engine, ".generatedCode"))
 
+# Double-click the column name, type the new one, press Enter.
+sv_miss_rename <- function(b, card, col, to) {
+  pt <- sv_js(b, sprintf("(() => { const e = %s.querySelector('th[data-col-name=\"%s\"] .sideview-col-name');
+    e.scrollIntoView({block: 'nearest', inline: 'nearest'}); const r = e.getBoundingClientRect();
+    return {x: r.x + r.width / 2, y: r.y + r.height / 2}; })()", sv_miss_card(card), col))
+  for (n in 1:2) for (type in c("mousePressed", "mouseReleased")) {
+    b$Input$dispatchMouseEvent(type = type, x = pt$x, y = pt$y, button = "left", clickCount = n)
+  }
+  testthat::expect_true(sv_wait_js(b, "!!document.querySelector('.sideview-rename-input')"))
+  b$Input$insertText(text = to)
+  sv_key(b, "Enter", text = "\r")
+}
+
+# Press the header Inspect button and wait for the tab to show that column's profile.
+sv_miss_inspect <- function(b, card, col) {
+  sv_stk_click(b, sprintf(".sideview-card[data-card-name=\"%s\"] .sideview-inspect-btn[data-col-name=\"%s\"]", card, col))
+  pane <- "document.querySelector('.sideview-drawer-content > [data-pane=\"inspect\"]')"
+  shown <- sprintf("(() => { const p = %s; if (!p) return false;
+    const t = p.querySelector('[data-inspect=\"table\"]'), n = p.querySelector('.sideview-inspect-name');
+    return !!t && t.value === '%s' && !!n && n.textContent === '%s'; })()", pane, card, col)
+  testthat::expect_true(sv_wait_js(b, shown),
+                        info = paste(card, col, sv_js(b, sprintf("(%s || {}).textContent", pane))))
+  sv_js(b, sprintf("(() => { const p = %s, k = p.querySelector('.sideview-inspect-kind');
+    return { kind: k ? k.textContent : '',
+             columns: [...p.querySelectorAll('[data-inspect=\"column\"] option')].map(o => o.value).join() }; })()", pane))
+}
+
 test_that("every column type offers is missing, with the options its type can take", {
   b <- sv_miss_gadget()
   kinds <- list(n = "number", s = "text", f = "text", d = "other", l = "other")
@@ -235,18 +262,10 @@ test_that("a renamed column keeps its filter, on a card in memory and on a duckd
   b <- sv_miss_gadget()
   df <- sv_miss_df()
   big <- data.frame(n = rep(df$n, 20), s = rep(df$s, 20), stringsAsFactors = FALSE)
+  con <- DBI::dbConnect(duckdb::duckdb())
+  withr::defer(DBI::dbDisconnect(con, shutdown = TRUE))
   count <- function(card) sv_js(b, sprintf("%s.querySelector('.sideview-table')._virtualTable.getRowCount()", sv_miss_card(card)))
-  rename <- function(card, col, to) {
-    pt <- sv_js(b, sprintf("(() => { const e = %s.querySelector('th[data-col-name=\"%s\"] .sideview-col-name');
-      e.scrollIntoView({block: 'nearest', inline: 'nearest'}); const r = e.getBoundingClientRect();
-      return {x: r.x + r.width / 2, y: r.y + r.height / 2}; })()", sv_miss_card(card), col))
-    for (n in 1:2) for (type in c("mousePressed", "mouseReleased")) {
-      b$Input$dispatchMouseEvent(type = type, x = pt$x, y = pt$y, button = "left", clickCount = n)
-    }
-    expect_true(sv_wait_js(b, "!!document.querySelector('.sideview-rename-input')"))
-    b$Input$insertText(text = to)
-    sv_key(b, "Enter", text = "\r")
-  }
+  rename <- function(card, col, to) sv_miss_rename(b, card, col, to)
   for (card in c("mem", "big")) {
     data <- if (card == "mem") df else big
     want <- sv_miss_want(data, col = "s", op = "is_na", blank = TRUE)
@@ -259,6 +278,24 @@ test_that("a renamed column keeps its filter, on a card in memory and on a duckd
                                       sv_miss_card(card), n_want)), info = card)
     rename(card, "s", "answer")
     expect_identical(count(card), n_want, info = card)
+    # the code as it stands after the rename, before anything is applied again, keeps the card's rows
+    expect_match(sv_miss_generated(b), "rename(answer = s)", fixed = TRUE, info = card)
+    env <- new.env()
+    env$mem <- df
+    env$big <- dplyr::copy_to(con, big, "big", overwrite = TRUE)
+    # one chain per card, none assigned: run the one that starts from this card
+    chain <- Filter(function(e) {
+      while (is.call(e)) e <- e[[2]]
+      identical(as.character(e), card)
+    }, as.list(parse(text = sv_miss_generated(b))))
+    expect_length(chain, 1L)
+    ran <- as.data.frame(dplyr::collect(eval(chain[[1]], env)))
+    kept <- data[sv_rows_order(data, filter = list(col = "s", op = "is_na", blank = TRUE)), ]
+    expect_identical(nrow(ran), n_want, info = card)
+    expect_true("answer" %in% names(ran), info = card)
+    # a database returns the rows in no particular order
+    expect_identical(sort(ran$answer, na.last = TRUE), sort(kept$s, na.last = TRUE), info = card)
+    expect_identical(sort(ran$n, na.last = TRUE), sort(kept$n, na.last = TRUE), info = card)
     sv_miss_open(b, card, "answer")
     expect_identical(sv_js(b, "document.querySelector('.sideview-filter-select').value"), "is_na", info = card)
     expect_true(sv_js(b, "document.querySelector('.sideview-filter-blank').checked"), info = card)
@@ -307,4 +344,60 @@ test_that("the popover fits and nothing covers its controls, in a widget at each
     expect_match(sv_miss_generated(b), "dplyr::filter(is.na(n) | is.infinite(n) | n %in% c(-99))", fixed = TRUE)
     expect_identical(attr(b, "sv_errors")(), character())
   }
+})
+
+# Inspect asks by the source name (R's card keeps it) and shows the profile under the new one; a
+# profile cached under a name is not shown for another column that takes the name later.
+sv_miss_inspect_renamed <- function(b, card) {
+  expect_identical(sv_miss_inspect(b, card, "s")$kind, "character")
+  sv_miss_rename(b, card, "n", "num")
+  got <- sv_miss_inspect(b, card, "num")
+  expect_identical(got$kind, "numeric", info = card)
+  expect_match(got$columns, "^num,s", info = card)
+  # swap: the number column takes the name the text column had
+  sv_miss_rename(b, card, "s", "text")
+  sv_miss_rename(b, card, "num", "s")
+  got <- sv_miss_inspect(b, card, "s")
+  expect_identical(got$kind, "numeric", info = card)
+  expect_match(got$columns, "^s,text", info = card)
+  expect_identical(sv_miss_inspect(b, card, "text")$kind, "character", info = card)
+  # the list view's Inspect button asks the same way
+  sv_js(b, paste0(sv_miss_engine, ".setView('list'); ", sv_miss_engine, ".listView.render(); true"))
+  sv_js(b, sprintf("(() => { const e = %s, st = e.listView.tableState('%s');
+    e.listView.onColumnAction(st, 'inspect', 0); return true; })()", sv_miss_engine, card))
+  box <- sprintf("%s.listView.tableState('%s').profileBoxes[0].textContent", sv_miss_engine, card)
+  expect_true(sv_wait_js(b, paste0(box, ".length > 0"), timeout = 10), info = card)
+  expect_false(grepl("No column|Not in ", sv_js(b, box)), info = card)
+  sv_js(b, paste0(sv_miss_engine, ".setView('canvas'); true"))
+}
+
+test_that("Inspect works on a renamed column, on a card in memory and on a duckdb card", {
+  b <- sv_miss_gadget(width = 1800)
+  for (card in c("mem", "big")) sv_miss_inspect_renamed(b, card)
+  expect_identical(attr(b, "sv_errors")(), character())
+})
+
+test_that("Inspect works on a renamed column in a widget", {
+  b <- sv_miss_widget(width = 1800)
+  sv_miss_inspect_renamed(b, "mem")
+  expect_identical(attr(b, "sv_errors")(), character())
+})
+
+test_that("a declared missing value is filtered by its value on a gadget card too", {
+  skip_if_no_browser()
+  skip_if_not_installed("haven")
+  df <- data.frame(v = haven::labelled_spss(c(1, 99, NA, 120), na_values = 99),
+                   s = haven::labelled_spss(c("a", "z", "b", NA), na_values = "z"))
+  app <- sv_start_app("sideview(dna = data.frame(
+    v = haven::labelled_spss(c(1, 99, NA, 120), na_values = 99),
+    s = haven::labelled_spss(c('a', 'z', 'b', NA), na_values = 'z')), run = FALSE)")
+  b <- sv_open_page(app$url)
+  withr::defer({ try(b$close(), silent = TRUE); try(app$proc$kill(), silent = TRUE) })
+  for (f in list(c("v", "equals", "99"), c("v", "gt", "50"), c("v", "is_na", ""), c("v", "not_na", ""),
+                 c("s", "equals", "z"), c("s", "is_na", ""))) {
+    sv_js(b, sprintf("%s.applyHeaderFilter('dna', {col: '%s', op: '%s', val: '%s'})", sv_miss_engine, f[1], f[2], f[3]))
+    expect_identical(sv_miss_rows(b, "dna"), sv_miss_want(df, col = f[1], op = f[2], val = f[3]),
+                     info = paste(f, collapse = " "))
+  }
+  expect_identical(attr(b, "sv_errors")(), character())
 })
