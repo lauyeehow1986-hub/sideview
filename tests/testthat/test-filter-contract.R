@@ -115,6 +115,5 @@ test_that("the contract names the operators R and the popover know", {
   js <- paste(readLines(system.file("www", "sideview.js", package = "sideview"), warn = FALSE), collapse = "\n")
   popover <- sub("(?s)^.*?openFilterPopover = function.*?var ops = \\[(.*?)\\];.*$", "\\1", js, perl = TRUE)
   offered <- regmatches(popover, gregexpr("\\['[a-z_]+'", popover))[[1]]
-  binary <- names[vapply(ops, function(o) o$arity, "") == "binary"]
-  expect_setequal(gsub("[\\['']", "", offered), binary)
+  expect_setequal(gsub("[\\['']", "", offered), names)
 })

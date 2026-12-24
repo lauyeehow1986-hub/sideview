@@ -2752,7 +2752,40 @@ html.sv-standalone body {
   align-items: center;
 }
 
-.sideview-filter-select, .sideview-filter-input {
+.sideview-filter-popover {
+  overflow-y: auto;
+}
+
+.sideview-filter-popover > * {
+  flex-shrink: 0;
+}
+
+.sideview-filter-popover [hidden] {
+  display: none !important;
+}
+
+.sideview-filter-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.sideview-filter-more {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sideview-filter-error {
+  color: var(--sv-danger-text);
+}
+
+.sideview-filter-error:empty {
+  margin-top: -8px;
+}
+
+.sideview-filter-select, .sideview-filter-input, .sideview-filter-sentinels {
   width: 100%;
   padding: 6px 8px;
   border: 1px solid var(--sv-border);
@@ -2764,7 +2797,7 @@ html.sv-standalone body {
   box-sizing: border-box;
 }
 
-.sideview-filter-select:focus, .sideview-filter-input:focus {
+.sideview-filter-select:focus, .sideview-filter-input:focus, .sideview-filter-sentinels:focus {
   border-color: var(--sv-primary);
 }
 

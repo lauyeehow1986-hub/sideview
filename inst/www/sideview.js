@@ -3418,8 +3418,14 @@ function sendToShiny(name, value) {
             th.dataset.colName = newName;
             var port = th.querySelector('.sideview-col-port');
             if (port) port.dataset.colName = newName;
+            th.querySelectorAll('.sideview-th-btn').forEach(function (b) {
+              b.dataset.colName = newName;
+              var label = b.getAttribute('aria-label');
+              if (label) b.setAttribute('aria-label', label.split(' ')[0] + ' ' + newName);
+            });
           }
           self.pipeline.add({ kind: 'rename', table: cardName, from: currentName, to: newName }, 'rename');
+          self.listHook('renderTable', cardName);
           self.send('column_renamed', {
             table: cardName,
             old_col: currentName,
@@ -10268,6 +10274,10 @@ function sendToShiny(name, value) {
    */
   var NUMERIC_COL_TYPES = { numeric: 1, integer: 1, double: 1, dbl: 1, int: 1, num: 1 };
   var TEXT_COL_TYPES = { character: 1, factor: 1, logical: 1, chr: 1, fct: 1, lgl: 1 };
+  // ids of the popovers' error lines, unique on the page
+  var filterPopoverCount = 0;
+
+  function isUnaryOp(op) { return op === 'is_na' || op === 'not_na'; }
 
   SideviewEngine.prototype.closeActivePopover = function () {
     var pop = this._activePopover;
@@ -10337,10 +10347,15 @@ function sendToShiny(name, value) {
       ['gt', 'greater than (&gt;)'],
       ['gte', 'greater or equal (&gt;=)'],
       ['lt', 'less than (&lt;)'],
-      ['lte', 'less or equal (&lt;=)']
+      ['lte', 'less or equal (&lt;=)'],
+      ['is_na', 'is missing'],
+      ['not_na', 'is not missing']
     ];
     // Text columns only offer text comparisons; unknown types keep everything.
-    if (isTextCol) ops = ops.slice(0, 3);
+    if (isTextCol) ops = ops.slice(0, 3).concat(ops.slice(-2));
+    // what "is missing" can count as missing too
+    var kind = global.SideviewPipeline.missingKind(filterType);
+    var errorId = 'sv-filter-error-' + (++filterPopoverCount);
     var defaultOp = isTextCol || !typeKnown ? 'contains' : 'equals';
 
     popover.innerHTML = [
@@ -10354,6 +10369,11 @@ function sendToShiny(name, value) {
       }).join(''),
       '</select>',
       '<input type="text" class="sideview-filter-input" placeholder="Value (case-sensitive)" aria-label="Filter value" />',
+      kind === 'text' ? '<label class="sideview-filter-check"><input type="checkbox" class="sideview-filter-blank" /> Also blank</label>' : '',
+      kind === 'number' ? '<label class="sideview-filter-check"><input type="checkbox" class="sideview-filter-inf" /> Also Inf / -Inf</label>' : '',
+      kind ? '<label class="sideview-filter-more">Also these values <input type="text" class="sideview-filter-sentinels" placeholder="' +
+        (kind === 'number' ? '-99, 999' : 'NA, NULL, Unknown') + '" /></label>' : '',
+      '<div class="sideview-filter-error" id="' + errorId + '" role="alert"></div>',
       '<div class="sideview-filter-actions">',
       '  <button class="sideview-filter-clear">Clear</button>',
       '  <button class="sideview-filter-apply">Apply</button>',
@@ -10376,13 +10396,23 @@ function sendToShiny(name, value) {
       }
       var hostW = host.clientWidth || hostRect.width || (typeof window !== 'undefined' ? window.innerWidth : 800);
       var hostH = host.clientHeight || hostRect.height || (typeof window !== 'undefined' ? window.innerHeight : 600);
+      // the toolbar and the AI bar lie over the overlay: stay between them
+      var ceil = 8;
+      var tools = self.container.querySelector('.sideview-toolbar');
+      var toolsRect = tools && tools.getBoundingClientRect();
+      if (toolsRect && toolsRect.height) ceil = Math.max(ceil, toolsRect.bottom - hostRect.top + 8);
+      var floor = hostH - 8;
+      var bar = self.container.querySelector('.sideview-ai-bar');
+      var barRect = bar && bar.getBoundingClientRect();
+      if (barRect && barRect.height) floor = Math.min(floor, barRect.top - hostRect.top - 8);
+      popover.style.maxHeight = (floor - ceil) + 'px';
       var popW = popover.offsetWidth || 240;
       var popH = popover.offsetHeight || 170;
       var left = btnRect.left - hostRect.left - 80;
       var top = btnRect.bottom - hostRect.top + 6;
-      if (top + popH > hostH - 8) top = btnRect.top - hostRect.top - popH - 6;
+      if (top + popH > floor) top = btnRect.top - hostRect.top - popH - 6;
       left = Math.max(8, Math.min(hostW - popW - 8, left));
-      top = Math.max(8, Math.min(hostH - popH - 8, top));
+      top = Math.max(ceil, Math.min(floor - popH, top));
       popover.style.left = left + 'px';
       popover.style.top = top + 'px';
     }
@@ -10391,11 +10421,45 @@ function sendToShiny(name, value) {
 
     var select = popover.querySelector('.sideview-filter-select');
     var input = popover.querySelector('.sideview-filter-input');
+    var blank = popover.querySelector('.sideview-filter-blank');
+    var inf = popover.querySelector('.sideview-filter-inf');
+    var sentinels = popover.querySelector('.sideview-filter-sentinels');
+    var errorLine = popover.querySelector('.sideview-filter-error');
     if (vt && vt.currentFilter && vt.currentFilter.colName === colName) {
-      select.value = vt.currentFilter.operator;
-      input.value = vt.currentFilter.value;
+      var saved = vt.currentFilter;
+      select.value = saved.operator;
+      input.value = saved.value;
+      if (blank) blank.checked = !!saved.blank;
+      if (inf) inf.checked = !!saved.inf;
+      if (sentinels) sentinels.value = saved.sentinels || '';
     }
-    input.focus();
+
+    function showError(text) {
+      if (errorLine) errorLine.textContent = text;
+      if (!sentinels) return;
+      if (text) {
+        sentinels.setAttribute('aria-invalid', 'true');
+        sentinels.setAttribute('aria-describedby', errorId);
+      } else {
+        sentinels.removeAttribute('aria-invalid');
+        sentinels.removeAttribute('aria-describedby');
+      }
+    }
+
+    // "is missing" / "is not missing" take no value, but options of their own
+    function showFields() {
+      var unary = isUnaryOp(select.value);
+      input.hidden = unary;
+      [blank, inf, sentinels].forEach(function (field) {
+        if (field) field.parentNode.hidden = !unary;
+      });
+      showError('');
+      reposition();
+    }
+    showFields();
+    select.addEventListener('change', showFields);
+    if (sentinels) sentinels.addEventListener('input', function () { showError(''); });
+    (isUnaryOp(select.value) ? select : input).focus();
 
     popover.querySelector('.sideview-filter-close').addEventListener('click', function () {
       closePopover();
@@ -10420,79 +10484,130 @@ function sendToShiny(name, value) {
     });
 
     function applyFilter() {
-      var val = input.value.trim();
-      if (!val) {
+      var spec = { col: colName, op: select.value, val: input.value.trim() };
+      if (isUnaryOp(spec.op)) {
+        spec.val = '';
+        if (blank) spec.blank = blank.checked;
+        if (inf) spec.inf = inf.checked;
+        if (sentinels) {
+          var error = global.SideviewPipeline.filterSentinels(sentinels.value, kind === 'number').error;
+          if (error) {
+            showError(error);
+            reposition();
+            sentinels.focus();
+            return;
+          }
+          spec.sentinels = sentinels.value.trim();
+        }
+      } else if (!spec.val) {
         closePopover();
         return;
       }
-      var op = select.value;
       if (!table) return;
-
-      var totalRowsCount = 0;
-      var matchedCount = 0;
-
-      if (table._virtualTable) {
-        var tv = table._virtualTable;
-        totalRowsCount = tv.remote ? tv.remote.total : tv.totalRows;
-        matchedCount = tv.filter(colIndex, colName, op, val);
-      } else {
-        var rows = table.querySelectorAll('tbody tr');
-        totalRowsCount = rows.length;
-        var cells = Array.prototype.map.call(rows, function (tr) { return domCellValue(tr.cells[colIndex]); });
-        var hits = {};
-        global.SideviewPipeline.filterRows({ x: cells }, { x: filterType }, { col: 'x', op: op, val: val })
-          .forEach(function (row) { hits[row] = true; });
-        rows.forEach(function (tr, i) {
-          if (hits[i]) {
-            tr.classList.remove('sideview-row-filtered');
-            matchedCount++;
-          } else {
-            tr.classList.add('sideview-row-filtered');
-          }
-        });
-      }
-
-      btn.classList.add('active');
-
-      var numericForCode = typeKnown ? isNumericCol : !isNaN(Number(val));
-      var lazyKind = self.tableLazyKind(cardName);
-      var condExpr = global.SideviewPipeline.headerCondition(colName, op, val, numericForCode, lazyKind, filterType);
-
-      // The preview holds one header filter per table, and so does the pipeline.
-      cardEl.querySelectorAll('.sideview-filter-btn.active').forEach(function (b) {
-        if (b !== btn) b.classList.remove('active');
-      });
-      self.pipeline.add({
-        kind: 'filter', key: headerFilterKey(cardName), table: cardName,
-        conds: [condExpr], source: 'header',
-        specs: [{ col: colName, op: op, val: val, numeric: numericForCode, type: filterType, header: true }],
-        condCols: [colName]
-      }, 'filter');
-      var filterCode = self.generatedCode;
-      // Server-paged tables report their count when the first block arrives.
-      if (matchedCount !== null) {
-        self.showToast('Filtered ' + colName + ' (' + matchedCount + '/' + totalRowsCount + ' rows)', 'success');
-      }
-
-      self.send('column_filtered', {
-        table: cardName,
-        column: colName,
-        operator: op,
-        value: val,
-        condition: condExpr,
-        code: filterCode
-      });
-      self.listHook('renderTable', cardName);
-
+      self.applyHeaderFilter(cardName, spec, { cardEl: cardEl, btn: btn });
       closePopover();
       self.updateConnectors();
     }
 
     popover.querySelector('.sideview-filter-apply').addEventListener('click', applyFilter);
-    input.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter') applyFilter();
+    popover.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); applyFilter(); }
       else if (e.key === 'Escape') { e.stopPropagation(); closePopover(); }
     });
+  };
+
+  /**
+   * Set a card's one header filter: show its rows, put the step in the pipeline (replacing the
+   * card's earlier one) and send `column_filtered`. `spec` is {col, op, val, blank?, inf?,
+   * sentinels?}. `at` ({cardEl, btn}) is for the popover, which already has them. Returns false,
+   * with nothing changed, when the card or column is not there or the spec cannot be applied.
+   */
+  SideviewEngine.prototype.applyHeaderFilter = function (cardName, spec, at) {
+    var self = this;
+    var cardEl = (at && at.cardEl) || this.cardElByName(cardName);
+    var table = cardEl && cardEl.querySelector('.sideview-table');
+    var btn = at && at.btn;
+    if (table && !btn) btn = table.querySelector('thead .sideview-filter-btn[data-col-name="' + cssEscape(spec.col) + '"]');
+    var th = btn && btn.closest('th');
+    if (!table || !th) return false;
+
+    var tv = table._virtualTable;
+    var colName = spec.col;
+    var colIndex = th.cellIndex;
+    var op = spec.op;
+    var unary = isUnaryOp(op);
+    var val = unary ? '' : String(spec.val === null || spec.val === undefined ? '' : spec.val);
+    // what the filter goes by (the class name, or "numeric")
+    var filterType = tv ? tv.filterType(colName) : (th.dataset && th.dataset.colType) || '';
+    var typeKnown = filterType !== '';
+    var isNumericCol = !!NUMERIC_COL_TYPES[filterType];
+    var kind = global.SideviewPipeline.missingKind(filterType);
+    var opts = {};
+    if (unary) {
+      // R refuses an option the column cannot take
+      missingOptions(opts, { blank: kind === 'text' && spec.blank, inf: kind === 'number' && spec.inf,
+        sentinels: spec.sentinels });
+      if (global.SideviewPipeline.filterSentinels(opts.sentinels, kind === 'number').error) return false;
+    } else if (!val) {
+      return false;
+    }
+
+    var totalRowsCount = 0;
+    var matchedCount = 0;
+
+    if (tv) {
+      totalRowsCount = tv.remote ? tv.remote.total : tv.totalRows;
+      matchedCount = tv.filter(colIndex, colName, op, val, opts);
+    } else {
+      var rows = table.querySelectorAll('tbody tr');
+      totalRowsCount = rows.length;
+      var cells = Array.prototype.map.call(rows, function (tr) { return domCellValue(tr.cells[colIndex]); });
+      var hits = {};
+      global.SideviewPipeline.filterRows({ x: cells }, { x: filterType }, missingOptions({ col: 'x', op: op, val: val }, opts))
+        .forEach(function (row) { hits[row] = true; });
+      rows.forEach(function (tr, i) {
+        if (hits[i]) {
+          tr.classList.remove('sideview-row-filtered');
+          matchedCount++;
+        } else {
+          tr.classList.add('sideview-row-filtered');
+        }
+      });
+    }
+
+    btn.classList.add('active');
+
+    var numericForCode = typeKnown ? isNumericCol : !unary && !isNaN(Number(val));
+    var lazyKind = self.tableLazyKind(cardName);
+    var condExpr = global.SideviewPipeline.headerCondition(colName, op, val, numericForCode, lazyKind, filterType, opts);
+
+    // The preview holds one header filter per table, and so does the pipeline.
+    cardEl.querySelectorAll('.sideview-filter-btn.active').forEach(function (b) {
+      if (b !== btn) b.classList.remove('active');
+    });
+    self.pipeline.add({
+      kind: 'filter', key: headerFilterKey(cardName), table: cardName,
+      conds: [condExpr], source: 'header',
+      specs: [missingOptions({ col: colName, op: op, val: val, numeric: numericForCode, type: filterType, header: true }, opts)],
+      condCols: [colName]
+    }, 'filter');
+    var filterCode = self.generatedCode;
+    // Server-paged tables report their count when the first block arrives.
+    if (matchedCount !== null) {
+      self.showToast('Filtered ' + colName + ' (' + matchedCount + '/' + totalRowsCount + ' rows)', 'success');
+    }
+
+    self.send('column_filtered', missingOptions({
+      table: cardName,
+      column: colName,
+      operator: op,
+      value: val,
+      condition: condExpr,
+      code: filterCode
+    }, opts));
+    self.listHook('renderTable', cardName);
+    self.updateConnectors();
+    return true;
   };
 
   // Busy state for the AI bar and Copilot while R waits on the model.

@@ -613,3 +613,65 @@ test_that("the na_never flag of a join round-trips through the state JSON and th
   expect_true(code[[1]])
   expect_match(code[[2]], "na_matches = \"never\"", fixed = TRUE)
 })
+
+# A widget over `df` restored from a state file, ready in a browser.
+sv_state_widget <- function(df, state, env = parent.frame()) {
+  file <- file.path(withr::local_tempdir(.local_envir = env), "w.html")
+  suppressMessages(save_sideview(sideview_widget(t = df, state = state), file, selfcontained = FALSE))
+  b <- sv_open_page(paste0("file:///", normalizePath(file, winslash = "/")),
+                    wait_for = "!!(document.querySelector('.sideview-card') || {})._virtualTable")
+  withr::defer(try(b$close(), silent = TRUE), envir = env)
+  b
+}
+
+sv_state_engine <- "document.querySelector('.sideview-container')._sideviewInstance"
+sv_state_rows <- "[...document.querySelectorAll('.sideview-card tbody tr:not(.sideview-virtual-spacer)')].map(r => +r.dataset.rowIndex + 1).join(',')"
+
+test_that("a saved is missing filter keeps its operator and options through a state file", {
+  skip_if_no_browser()
+  df <- data.frame(s = c("a", "", "NA", NA, "Unknown", "b"), stringsAsFactors = FALSE)
+  b <- sv_state_widget(df, NULL)
+  expect_true(sv_js(b, paste0(sv_state_engine,
+    ".applyHeaderFilter('t', {col: 's', op: 'is_na', blank: true, sentinels: 'Unknown'})")))
+  rows <- sv_js(b, sv_state_rows)
+  code <- sv_js(b, paste0(sv_state_engine, ".generatedCode"))
+  wire <- sv_js(b, paste0("JSON.stringify(", sv_state_engine, ".getState())"))
+
+  path <- withr::local_tempfile(fileext = ".json")
+  sv_save_state(sv_state_from_json(wire), path)
+  loaded <- sv_load_state(path, launch = FALSE)
+  expect_identical(loaded$cards[[1]]$filters[[1]][c("col", "op", "val", "blank", "sentinels")],
+                   list(col = "s", op = "is_na", val = "", blank = TRUE, sentinels = "Unknown"))
+
+  again <- sv_state_widget(df, loaded)
+  expect_true(sv_wait_js(again, paste0("!!document.querySelector('.sideview-card')._virtualTable.currentFilter")))
+  expect_identical(sv_js(again, sv_state_rows), rows)
+  expect_identical(rows, paste(sv_rows_order(df, filter = loaded$cards[[1]]$filters[[1]]), collapse = ","))
+  expect_identical(sv_js(again, paste0(sv_state_engine, ".generatedCode")), code)
+  # the popover of the restored card shows the saved choices
+  sv_stk_click(again, ".sideview-filter-btn[data-col-name=\"s\"]")
+  expect_identical(sv_js(again, "(() => { const p = document.querySelector('.sideview-filter-popover');
+    return [p.querySelector('.sideview-filter-select').value, String(p.querySelector('.sideview-filter-blank').checked),
+            p.querySelector('.sideview-filter-sentinels').value].join(); })()"), "is_na,true,Unknown")
+  expect_identical(attr(again, "sv_errors")(), character())
+})
+
+test_that("a 0.17 workspace with a contains filter loads with the same rows and code", {
+  skip_if_no_browser()
+  df <- data.frame(s = c("apple", "Apple", NA, "grape", "kiwi"), stringsAsFactors = FALSE)
+  json <- paste0(
+    '{"schema_version":"0.3.0","cards":[{"id":"card_1","name":"t","x":40,"y":40,"width":420,"height":320,',
+    '"minimized":false,"sorts":[],"filters":[{"col":"s","op":"contains","val":"ap"}]}],"connections":[],',
+    '"pipeline":{"code":"","active_tab":"pipeline","pipe":"native","style":"dplyr","steps":[{"id":"s1",',
+    '"kind":"filter","key":"[\\"header-filter\\",\\"t\\"]","table":"t","enabled":true,"source":"header",',
+    '"conds":["grepl(\\"ap\\", s, fixed = TRUE)"],"specs":[{"col":"s","op":"contains","val":"ap",',
+    '"numeric":false,"type":"character","header":true}],"condCols":["s"]}]}}')
+  path <- withr::local_tempfile(fileext = ".json")
+  writeLines(json, path)
+  b <- sv_state_widget(df, sv_load_state(path, launch = FALSE))
+  expect_true(sv_wait_js(b, paste0("!!document.querySelector('.sideview-card')._virtualTable.currentFilter")))
+  expect_identical(sv_js(b, sv_state_rows), "1,4")
+  expect_match(sv_js(b, paste0(sv_state_engine, ".generatedCode")),
+               'dplyr::filter(grepl("ap", s, fixed = TRUE))', fixed = TRUE)
+  expect_identical(attr(b, "sv_errors")(), character())
+})

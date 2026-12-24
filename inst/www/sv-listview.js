@@ -379,6 +379,9 @@
     st.heading = el('h3', 'sideview-lv-table-heading');
     st.heading.tabIndex = -1;
     section.appendChild(st.heading);
+    st.filterLine = el('p', 'sideview-lv-filter');
+    st.filterLine.hidden = true;
+    section.appendChild(st.filterLine);
     this.tables.set(id, st);
     this.refreshSpecBadge(st);
     if (!vt) { st.heading.textContent = headingText(eng, st); return st; }
@@ -477,6 +480,12 @@
     if (st.heading.textContent !== text) st.heading.textContent = text;
     this.refreshColumns(st);
     var vt = st.vt;
+    var f = vt.currentFilter;
+    var said = f ? global.SideviewPipeline.sayFilter(
+      { col: f.colName, op: f.operator, val: f.value, blank: f.blank, inf: f.inf, sentinels: f.sentinels },
+      global.SideviewPipeline.missingKind(vt.filterType(f.colName)) === 'number') : '';
+    if (st.filterLine.textContent !== said) st.filterLine.textContent = said;
+    st.filterLine.hidden = !said;
     var sig = JSON.stringify([vt.getRowCount(), vt.sortState, vt.currentFilter]);
     if (sig !== st.sig) { st.start = 0; st.sig = sig; }
     this.renderRows(st);

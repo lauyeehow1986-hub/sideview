@@ -67,6 +67,10 @@ rstudio bridge: R/rstudio.R
   too. A card payload lists in `numeric_cols` the columns R filters as numbers under another class name (a
   haven-labelled double, integer64); `VirtualTable.filterType()` reads it, `col_types` keeps the class name, and
   haven-labelled values go out as plain vectors (jsonlite cannot write the class).
+- `column_filtered` is `{table, column, operator, value, blank?, inf?, sentinels?, condition, code}`. The popover,
+  and any other control that sets a header filter, goes through `engine.applyHeaderFilter(cardName, spec)`: it sets
+  the rows, replaces the card's header step and sends `column_filtered`, and returns false (nothing changed) for a
+  missing card or column or a spec it cannot apply.
 - `sideview_code_update` carries `source`: `event` (echo of a client step; ignored), `auto_clean`
   (appended as a custom step), `copilot` (offered in the chat bubble only), `ai`/absent (replaces the pipeline).
 - Keep this list in sync when adding inputs/messages.

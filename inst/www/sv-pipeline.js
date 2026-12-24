@@ -172,6 +172,40 @@
     return null;
   }
 
+  /**
+   * Which options "is missing" takes for a column of this type: 'number' (also Inf, sentinels),
+   * 'text' for text and factor columns (also blank, sentinels), else null. A haven-labelled
+   * column that R does not call numeric is text.
+   */
+  function missingKind(type) {
+    var cls = colClass(type);
+    if (cls === 'number') return 'number';
+    return cls === 'text' || cls === 'factor' || /^(ordered|haven_labelled)/.test(String(type || '')) ? 'text' : null;
+  }
+
+  var FILTER_WORDS = { contains: 'contains', equals: 'equals', not_equals: 'does not equal',
+    gt: 'is greater than', gte: 'is at least', lt: 'is less than', lte: 'is at most' };
+
+  /**
+   * A header filter in words, for the list view: {col, op, val} and, for is_na / not_na, blank,
+   * inf and sentinels. `numeric`: the sentinels are numbers.
+   */
+  function sayFilter(spec, numeric) {
+    var op = spec.op;
+    if (op !== 'is_na' && op !== 'not_na') {
+      return spec.col + ' ' + (FILTER_WORDS[op] || op) + ' ' + spec.val;
+    }
+    var parts = ['missing'];
+    if (spec.blank) parts.push('blank');
+    if (spec.inf) parts.push('Inf or -Inf');
+    var values = filterSentinels(spec.sentinels, numeric).values;
+    if (values.length) parts.push('one of ' + values.join(', '));
+    var last = parts.pop();
+    // "Inf or -Inf" holds an "or" of its own, so a comma sets the last one apart
+    var text = parts.length ? parts.join(', ') + (spec.inf && parts.length > 1 ? ',' : '') + ' or ' + last : last;
+    return spec.col + (op === 'is_na' ? ' is ' : ' is not ') + text;
+  }
+
   // The number as.numeric() reads in a cell or a typed value; null when it reads none.
   function rNumber(v) {
     if (typeof v === 'number') return v;
@@ -5402,6 +5436,8 @@
     headerCondition: headerCondition,
     filterRows: filterRows,
     filterSentinels: filterSentinels,
+    missingKind: missingKind,
+    sayFilter: sayFilter,
     sortRows: sortRows,
     decodeDoubles: decodeDoubles,
     cellValue: cellValue,
