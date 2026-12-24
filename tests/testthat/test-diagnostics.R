@@ -1024,3 +1024,56 @@ test_that("the JS twin counts labelled keys from the widget payload as R does", 
     }
   }
 })
+
+test_that("the JS twin reads a labelled key's base type: type_issues and every field as in R", {
+  skip_if_not_installed("haven")
+  wire <- function(df, var) {
+    card <- sideview:::sv_card_payload(sideview:::new_sideview_card(name = var, data = df))
+    list(code = sprintf("const %1$s = %2$s; for (const c of %3$s) %1$s[c] = P.decodeDoubles(%1$s[c]);",
+                        var, htmlwidgets:::toJSON(card$data), jsonlite::toJSON(as.list(card$encoded), auto_unbox = TRUE)),
+         types = jsonlite::toJSON(card$col_types, auto_unbox = TRUE),
+         numeric = jsonlite::toJSON(as.character(unlist(card$numeric_cols))))
+  }
+  lab <- function(v, ...) data.frame(k = haven::labelled(v, ...), at = 1:3)
+  spss <- function(v, ...) data.frame(k = haven::labelled_spss(v, ...), at = 1:3)
+  plain <- function(v) data.frame(k = v, at = c(2L, 3L, 4L), stringsAsFactors = FALSE)
+  num <- c(1, 2, 3)
+  cases <- list(
+    "labelled numeric x numeric" = list(lab(num), plain(num)),
+    "labelled numeric x integer" = list(lab(num), plain(1:3)),
+    "labelled numeric x labelled" = list(lab(num), lab(num)),
+    "labelled numeric x character" = list(lab(num), plain(c("1", "2", "3"))),
+    "labelled numeric x factor" = list(lab(num), plain(factor(c("1", "2", "3")))),
+    "labelled character x character" = list(lab(c("a", "b", "c")), plain(c("a", "b", "z"))),
+    "labelled character x numeric" = list(lab(c("a", "b", "c")), plain(num)),
+    "labelled character, all missing" = list(lab(rep(NA_character_, 3)), plain(c("a", "b", "c"))),
+    "labelled_spss numeric x numeric" = list(spss(num, na_values = 3), plain(num)),
+    "labelled_spss numeric x integer" = list(spss(num, na_values = 3), plain(1:3)),
+    "labelled_spss numeric x character" = list(spss(num, na_values = 3), plain(c("1", "2", "3")))
+  )
+  fields <- c("n_x", "n_y", "distinct_x", "distinct_y", "distinct_matched", "matched_x", "matched_y",
+              "na_x", "na_y", "dup_keys_x", "dup_keys_y", "match_rate_x", "match_rate_y", "relationship",
+              "status")
+  check <- function(x, y, rule, info) {
+    wx <- wire(x, "x")
+    wy <- wire(y, "y")
+    r <- sv_join_diagnostics(x, y, "k", sample_n = 50, x_name = "x", y_name = "y", rule = rule)
+    js <- run_pipeline_js(paste(wx$code, wy$code, sprintf(paste0(
+      "out = P.joinDiagnostics(x, y, [{left: 'k', right: 'k'}], {sampleN: 50, xName: 'x', yName: 'y',",
+      " xTypes: %s, yTypes: %s, xNumeric: %s, yNumeric: %s, rule: %s});"),
+      wx$types, wy$types, wx$numeric, wy$numeric,
+      if (is.null(rule)) "null" else jsonlite::toJSON(rule, auto_unbox = TRUE))))
+    for (f in fields) expect_equal(js[[f]], r[[f]], info = paste(info, f))
+    # a nearest rule has no full or right count: NA in R, absent in the browser
+    expect_equal(unlist(js$rows), unlist(r$rows)[!is.na(unlist(r$rows))], info = info)
+    for (f in c("unmatched_x", "unmatched_y", "type_issues", "warnings")) {
+      expect_identical(as.character(unlist(js[[f]])), as.character(unlist(r[[f]])), info = paste(info, f))
+    }
+  }
+  for (nm in names(cases)) check(cases[[nm]][[1L]], cases[[nm]][[2L]], NULL, nm)
+  # with a date rule the labelled key is read the same way
+  check(lab(num), plain(num), list(shape = "after", xCol = "at", yCol = "at"), "rule")
+  check(spss(c("a", "b", "c"), na_values = "c"), plain(c("a", "b", "c")),
+        list(shape = "after", xCol = "at", yCol = "at"), "rule, character key")
+})
+

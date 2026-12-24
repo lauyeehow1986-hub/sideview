@@ -6501,7 +6501,8 @@ function sendToShiny(name, value) {
       // profiles, rules and reports count missing as R does; join and merge keys keep the value
       out[c] = asMissing ? vt.asMissing(c, vals) : vals;
     }
-    return { cols: out, types: vt.colTypes || {} };
+    var numeric = cols.filter(function (name) { return vt.filterType(name) === 'numeric'; });
+    return { cols: out, types: vt.colTypes || {}, numeric: numeric };
   };
 
   SideviewEngine.prototype.localJoinDiagnostics = function (req) {
@@ -6521,6 +6522,7 @@ function sendToShiny(name, value) {
     if (x.error || y.error) return { error: x.error || y.error };
     return global.SideviewPipeline.joinDiagnostics(x.cols, y.cols, req.by, {
       xName: req.left, yName: req.right, xTypes: x.types, yTypes: y.types, rule: rule,
+      xNumeric: x.numeric, yNumeric: y.numeric,
       naNever: req.na_never === true
     });
   };

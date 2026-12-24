@@ -2949,6 +2949,15 @@
     return t || 'unknown';
   }
 
+  // A key column's kind. class(x)[1] does not tell a labelled number from labelled text: the card's
+  // `numeric` list (numeric_cols) does.
+  function joinKeyKind(type, values, numeric, col) {
+    if (/^haven_labelled/.test(String(type || ''))) {
+      return (numeric || []).indexOf(col) >= 0 ? 'numeric' : 'character';
+    }
+    return keyKind(type || guessKind(values));
+  }
+
   // `nanOwn` gives NaN its own key, as in dplyr (NaN matches NaN, not NA).
   function joinKeys(cols, names, kinds, fn, nanOwn) {
     var n = names.length ? (cols[names[0]] || []).length : 0;
@@ -3118,7 +3127,8 @@
    * Diagnose a join before running it.
    * @param xCols,yCols column arrays keyed by name ({ id: [...], ... }); with a rule, the rule columns too
    * @param by [{ left, right }] key pairs
-   * @param opts { rule, sampleN, xName, yName, xTypes, yTypes } (types are R class names). A rule that
+   * @param opts { rule, sampleN, xName, yName, xTypes, yTypes, xNumeric, yNumeric } (types are R
+   * class names; the numeric lists name the columns R calls numeric, read for labelled keys). A rule that
    *   does not hold gives { error } with the message R stops with.
    */
   function joinDiagnostics(xCols, yCols, by, opts) {
@@ -3127,8 +3137,8 @@
     var sampleN = opts.sampleN === undefined ? 5 : opts.sampleN;
     var byX = by.map(function (p) { return p.left; });
     var byY = by.map(function (p) { return p.right; });
-    var kindsX = byX.map(function (c) { return keyKind((opts.xTypes || {})[c] || guessKind(xCols[c])); });
-    var kindsY = byY.map(function (c) { return keyKind((opts.yTypes || {})[c] || guessKind(yCols[c])); });
+    var kindsX = byX.map(function (c) { return joinKeyKind((opts.xTypes || {})[c], xCols[c], opts.xNumeric, c); });
+    var kindsY = byY.map(function (c) { return joinKeyKind((opts.yTypes || {})[c], yCols[c], opts.yNumeric, c); });
     var rule = opts.rule || null, ruleKind = null;
     if (rule) {
       var colKinds = function (cols, types) {

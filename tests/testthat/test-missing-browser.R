@@ -642,3 +642,21 @@ test_that("row-filter code after a rename names the new column, also once a card
   expect_identical(nrow(env$out), length(sv_rows_order(big, filter = list(op = "any_na"))))
   expect_identical(attr(b, "sv_errors")(), character())
 })
+
+test_that("the widget's key check reads a labelled number key as a number", {
+  skip_if_no_browser()
+  skip_if_not_installed("haven")
+  file <- file.path(withr::local_tempdir(), "w.html")
+  x <- data.frame(k = haven::labelled(c(1, 2, 3), c(One = 1)))
+  suppressMessages(save_sideview(sideview_widget(x = x, y = data.frame(k = c(1, 2, 3))), file,
+                                 selfcontained = FALSE))
+  b <- sv_open_page(paste0("file:///", normalizePath(file, winslash = "/")),
+                    wait_for = "!!(document.querySelector('.sideview-card') || {})._virtualTable")
+  withr::defer(try(b$close(), silent = TRUE))
+  d <- sv_js(b, paste0(sv_miss_engine,
+                       ".localJoinDiagnostics({left: 'x', right: 'y', by: [{left: 'k', right: 'k'}]})"))
+  expect_length(d$type_issues, 0)
+  expect_identical(d$status, "ok")
+  expect_identical(attr(b, "sv_errors")(), character())
+})
+
