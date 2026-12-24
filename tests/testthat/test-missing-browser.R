@@ -681,6 +681,8 @@ sv_badge_sel <- function(card, col) sprintf(".sideview-card[data-card-name=\"%s\
 sv_badge_menu <- "document.querySelector('.sideview-row-filter-menu')"
 sv_badge_items <- paste0("[...document.querySelectorAll('.sideview-row-filter-menu [role^=\"menuitem\"]')]",
                          ".map(e => e.textContent).join('|')")
+# the menu of a badge where R can build the missing rows as a card; a widget has only the first entry
+sv_badge_two <- "Clear this filter|Open missing rows as a card"
 sv_badge_info <- function(b, card, col) {
   sv_js(b, sprintf("(() => { const e = %s; if (!e) return null;
     return { tag: e.tagName, type: e.type, label: e.getAttribute('aria-label'), title: e.getAttribute('title'),
@@ -693,12 +695,12 @@ sv_badge_quiet <- function(b, card) {
     sv_miss_engine, sv_miss_card(card)))
 }
 
-sv_badge_check <- function(b, card, df) {
+sv_badge_check <- function(b, card, df, items = sv_badge_two) {
   at <- sv_badge_quiet(b, card)
   want <- sv_miss_want(df, col = "n", op = "is_na")
   sv_stk_click(b, sv_badge_sel(card, "n"))
   testthat::expect_identical(sv_miss_rows(b, card), want)
-  testthat::expect_identical(sv_js(b, sv_badge_items), "Clear this filter")
+  testthat::expect_identical(sv_js(b, sv_badge_items), items)
   testthat::expect_identical(sv_js(b, sprintf("%s.getAttribute('aria-expanded')", sv_badge(card, "n"))), "true")
   testthat::expect_identical(sv_badge_quiet(b, card), at)
   sv_key(b, "Escape")
@@ -786,7 +788,7 @@ test_that("a widget badge has the whole table's counts and the list view has the
   note <- sv_badge_info(b, "late", "x")
   expect_identical(note$title, "10 missing values (16.7%), filter covers the first 20 rows only")
   expect_identical(note$label, "10 missing values in x. Filter the first 20 rows shown")
-  sv_badge_check(b, "mem", env$bdg_df)
+  sv_badge_check(b, "mem", env$bdg_df, items = "Clear this filter")
 
   sv_js(b, paste0(sv_miss_engine, ".setView('list'); true"))
   lv <- "document.querySelector('.sideview-listview [data-sv-table=\"mem\"]')"
@@ -908,8 +910,72 @@ test_that("a module badge works, and replacing or removing its card closes the m
   sv_js(b, "window.svOld = document.querySelector('.sideview-card'); Shiny.setInputValue('swap', 1); true")
   expect_true(sv_wait_js(b, paste0("!", sv_badge_menu, " && !!", sv_badge("mem", "n"), " && !svOld.querySelector('tbody')?.isConnected")))
   sv_stk_click(b, sv_badge_sel("mem", "n"))
-  expect_identical(sv_js(b, sv_badge_items), "Clear this filter")
+  expect_identical(sv_js(b, sv_badge_items), sv_badge_two)
   sv_js(b, "Shiny.setInputValue('drop', 1); true")
   expect_true(sv_wait_js(b, paste0("!document.querySelector('.sideview-card') && !", sv_badge_menu)))
+  expect_identical(attr(b, "sv_errors")(), character())
+})
+
+sv_open_item <- ".sideview-row-filter-menu [data-na-action=\"open\"]"
+sv_card_names <- "[...document.querySelectorAll('.sideview-card')].map(c => c.dataset.cardName).sort().join()"
+
+# The badge's second entry, on a gadget and on a module: the card, asked again, a second column, a renamed one
+sv_open_missing_check <- function(b) {
+  df <- sv_badge_env()$bdg_df
+  sv_stk_click(b, sv_badge_sel("mem", "n"))
+  sv_stk_click(b, sv_open_item)
+  testthat::expect_true(sv_wait_js(b, paste0("!!", sv_miss_card("mem_missing_n"), "?.querySelector('.sideview-table')?._virtualTable")))
+  testthat::expect_identical(sv_js(b, sprintf("%s.querySelector('.sideview-table')._virtualTable.getRowCount()",
+                                              sv_miss_card("mem_missing_n"))), 2L)
+  testthat::expect_identical(sv_js(b, sv_card_names), "mem,mem_missing_n")
+  testthat::expect_true(sv_wait_js(b, paste0(sv_miss_engine, ".generatedCode.includes('dplyr::filter(mem, is.na(n))')")))
+  # the badge's filter on the source card stays
+  testthat::expect_identical(sv_miss_rows(b, "mem"), sv_miss_want(df, col = "n", op = "is_na"))
+
+  # the view went to the new card: bring both back
+  fit <- function() sv_js(b, paste0(sv_miss_engine, ".fitAll(); true"))
+  fit()
+  # the same column again: the card that is there, not a second one
+  sv_stk_click(b, sv_badge_sel("mem", "n"))
+  sv_stk_click(b, sv_open_item)
+  testthat::expect_true(sv_wait_js(b, "[...document.querySelectorAll('[aria-live]')].some(e => e.textContent.includes('mem_missing_n is already on the canvas'))"))
+  testthat::expect_identical(sv_js(b, sv_card_names), "mem,mem_missing_n")
+
+  # another column of the same table is another card, and the renamed column keeps its name in the recipe
+  fit()
+  sv_miss_rename(b, "mem", "s", "answer")
+  sv_stk_click(b, sv_badge_sel("mem", "answer"))
+  sv_stk_click(b, sv_open_item)
+  testthat::expect_true(sv_wait_js(b, paste0("!!", sv_miss_card("mem_missing_s"), "?.querySelector('.sideview-table')?._virtualTable")))
+  testthat::expect_identical(sv_js(b, sv_card_names), "mem,mem_missing_n,mem_missing_s")
+  testthat::expect_true(sv_wait_js(b, paste0(sv_miss_engine, ".generatedCode.includes('dplyr::filter(mem, is.na(s))')")))
+  env <- list2env(list(mem = df), parent = globalenv())
+  eval(parse(text = sv_miss_generated(b)), env)
+  testthat::expect_identical(env$mem_missing_s$ok, 4L)
+  testthat::expect_identical(env$mem_missing_n$ok, c(2L, 4L))
+}
+
+test_that("a gadget badge opens the missing rows as a card", {
+  skip_if_no_browser()
+  app <- sv_start_app(paste0("local({", sv_badge_code, "
+    sideview(mem = bdg_df, run = FALSE)
+  })"))
+  withr::defer(try(app$proc$kill(), silent = TRUE))
+  b <- sv_open_page(app$url, wait_for = "!!document.querySelector('.sideview-card .sideview-na-badge')")
+  withr::defer(try(b$close(), silent = TRUE))
+  sv_open_missing_check(b)
+  expect_identical(attr(b, "sv_errors")(), character())
+})
+
+test_that("a module badge opens the missing rows as a card", {
+  skip_if_no_browser()
+  app <- sv_start_app(paste0("local({", sv_badge_code, "
+    shiny::shinyApp(shiny::fluidPage(sideview::sideviewUI('m', height = '700px')),
+      function(input, output, session) sideview::sideviewServer('m', cards = list(mem = bdg_df)))
+  })"))
+  withr::defer(try(app$proc$kill(), silent = TRUE))
+  b <- sv_open_page(app$url, wait_for = "!!document.querySelector('.sideview-card .sideview-na-badge')")
+  withr::defer(try(b$close(), silent = TRUE))
+  sv_open_missing_check(b)
   expect_identical(attr(b, "sv_errors")(), character())
 })

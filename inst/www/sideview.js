@@ -4736,8 +4736,9 @@ function sendToShiny(name, value) {
     return asArray(fixes).slice().sort(function (a, b) { return k(a) < k(b) ? -1 : k(a) > k(b) ? 1 : 0; });
   }
 
-  // The args that make two derived tables the same one: side, RDOMAIN, key pairs, the rule, a stack's fixes and its
-  // id column (R stores the default id column, source, which a request leaves out).
+  // The args that make two derived tables the same one: side, RDOMAIN, key pairs, the rule, the column of a
+  // missing-rows table, a stack's fixes and its id column (R stores the default id column, source, which a request
+  // leaves out).
   function deriveArgsKey(args) {
     args = args || {};
     // a join's pairs are {x, y}; a compare's key is a list of plain column names
@@ -4747,7 +4748,8 @@ function sendToShiny(name, value) {
     });
     var idCol = args.id_col && String(args.id_col) !== 'source' ? String(args.id_col) : null;
     return JSON.stringify([args.side || null, args.rdomain || null, by, stableJson(args.rule),
-      stableJson(asArray(args.fixes).length ? sortedFixes(args.fixes) : null), idCol, args.na_never === true]);
+      stableJson(asArray(args.fixes).length ? sortedFixes(args.fixes) : null), idCol, args.na_never === true,
+      args.col || null]);
   }
 
   /** The name of a derived card that already holds what `rec` ({op, inputs, args}) would build, or null. */
@@ -10849,11 +10851,25 @@ function sendToShiny(name, value) {
     var self = this;
     if (this.toggledOff(btn)) return;
     if (!this.applyHeaderFilter(cardName, { col: colName, op: 'is_na' })) return;
-    this.openCardMenu(cardName, btn, 'Missing values in ' + colName, [{
+    var items = [{
       text: 'Clear this filter',
       attrs: { 'data-na-action': 'clear', role: 'menuitem' },
       run: function () { self.pickRowFilter(cardName, 'clear'); }
-    }]);
+    }];
+    // a card of its own needs R to build it: the widget has none
+    if (this.hasR()) {
+      items.push({
+        text: 'Open missing rows as a card',
+        attrs: { 'data-na-action': 'open', role: 'menuitem' },
+        run: function () {
+          var meta = self.cardMetaByName(cardName);
+          var el = meta && meta.element.querySelector('.sideview-table');
+          var vt = el && el._virtualTable;
+          if (vt) self.requestDerive({ op: 'missing', inputs: [cardName], args: { col: vt.sourceColName(colName) } });
+        }
+      });
+    }
+    this.openCardMenu(cardName, btn, 'Missing values in ' + colName, items);
   };
 
   /** A menu of one card under `btn`; an entry is {text, attrs, run}. */

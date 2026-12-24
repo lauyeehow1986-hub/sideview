@@ -232,7 +232,9 @@ rstudio bridge: R/rstudio.R
   test; `sv_stack_clean()` has no unit test for 9 tables or the cast-target whitelist (the handler pre-checks).
 - **Derived cards (D1):** the rows behind a check count as a card of their own. Ops (`sv_derive_ops`): `unmatched`
   and `outside_window` (join check; `args` = `{by, rule?, side}`), `supp_orphans` and `supp_bad_idvarval` (SUPP check;
-  `args` = `{rdomain?}`, the plan is R's). `sv_unmatched()` and `sv_supp_orphans()` are the console forms; all of them
+  `args` = `{rdomain?}`, the plan is R's) and `missing` (a column badge's "Open missing rows as a card": **one**
+  input, `args` = `{col}`, the column's source name; the rows R's `is.na()` counts, NaN included, named
+  `<table>_missing_<col>`; offered only where `hasR()`). `sv_unmatched()` and `sv_supp_orphans()` are the console forms; all of them
   and the canvas builder call `sv_derive_rows()`, so the rows agree. The client sends `derive_request`
   (`{id, op, inputs, args, name?}`); `sv_derive_validate()` / `sv_derive_clean()` check it against the R store (inputs
   must be store names, args off the allowlist are dropped), and a refusal is `sideview_derive_result {id, error}` with
@@ -245,7 +247,7 @@ rstudio bridge: R/rstudio.R
     composed by `deriveExpr()` in sv-pipeline.js. The R builder and the composed code are twins:
     `test-derive-code.R` evaluates the generated code on the inputs and compares it with `sv_derive_rows()` for every
     op, side, rule shape and backend. Change both together.
-  - **Liveness is computed, not stored:** `deriveLive(step)` is true when the step is enabled and both inputs are on
+  - **Liveness is computed, not stored:** `deriveLive(step)` is true when the step is enabled and its inputs are on
     the canvas or written by another live derive step; a derived card without a live step is dropped. `deriveFor(name)`
     finds the live step. `compose()` writes producers first.
   - **Reconcile loop** (`reconcileDerived()`, run on every card or step change): drops derived cards whose step is gone,

@@ -183,6 +183,12 @@
     return cls === 'text' || cls === 'factor' || /^(ordered|haven_labelled)/.test(String(type || '')) ? 'text' : null;
   }
 
+  // TRUE for a NaN in a duckdb column whose type is not known here (isnan() takes numbers only);
+  // duckdb writes a NaN with the sign bit set (-a, a - a) as "-nan"
+  function duckdbNanByType(x) {
+    return 'typeof(' + x + ') %in% c("DOUBLE", "FLOAT") & as.character(' + x + ') %in% c("nan", "-nan")';
+  }
+
   // Table filters (row-filter presets): no column, every column of the table is tested.
   var TABLE_WORDS = { any_na: 'rows with any missing value', complete: 'complete cases only' };
   function isTableOp(op) { return Object.prototype.hasOwnProperty.call(TABLE_WORDS, op); }
@@ -204,8 +210,7 @@
         : ' & dplyr::if_all(' + list(numeric) + ', ~ !isnan(.x))';
     }
     if (lazy === 'duckdb' && unknown && unknown.length) {
-      // duckdb writes a NaN with the sign bit set (-a, a - a) as "-nan"
-      var nan = 'typeof(.x) %in% c("DOUBLE", "FLOAT") & as.character(.x) %in% c("nan", "-nan")';
+      var nan = duckdbNanByType('.x');
       out += any ? ' | dplyr::if_any(' + list(unknown) + ', ~ ' + nan + ')'
         : ' & dplyr::if_all(' + list(unknown) + ', ~ !(' + nan + '))';
     }
@@ -828,6 +833,7 @@
         var dins = [].concat(step.inputs || []);
         if (step.op === 'stack') return 'stack of ' + dins.join(' + ');
         // a compare's inputs are [old, new]
+        if (step.op === 'missing') return 'rows of ' + dins[0] + ' with a missing ' + (step.args || {}).col;
         if (step.op === 'compare_added') return 'added rows of ' + dins[1] + ' vs ' + dins[0];
         if (step.op === 'compare_removed') return 'removed rows of ' + dins[0] + ' vs ' + dins[1];
         if (step.op === 'compare_changed') return 'changed values of ' + dins[1] + ' vs ' + dins[0];
@@ -1485,8 +1491,10 @@
     var self = this;
     if (!step || step.kind !== 'derive' || step.enabled === false) return false;
     var ins = [].concat(step.inputs || []);
-    // a stack has 2 to 8 inputs, every other op exactly 2
-    if (step.op === 'stack' ? (ins.length < 2 || ins.length > 8) : ins.length !== 2) return false;
+    // a stack has 2 to 8 inputs, the missing rows of a column 1, every other op exactly 2
+    if (step.op === 'stack' ? (ins.length < 2 || ins.length > 8) : ins.length !== (step.op === 'missing' ? 1 : 2)) {
+      return false;
+    }
     // a step that is already being asked about is a cycle: not live
     this._liveBusy = this._liveBusy || [];
     if (this._liveBusy.indexOf(step) >= 0) return false;
@@ -1548,7 +1556,8 @@
    * The right-hand side of a derived table's assignment and the backend it ends in:
    * `{code, kind}`, kind `'arrow'`, `'duckdb'` or null (in memory). The step is
    * `{kind: 'derive', table, op, inputs: [x, y], args}`; `args` is what R's builder kept
-   * (`by`, `side`, `rule`; for a SUPP op `rdomain` and `plan`). Nothing is collected.
+   * (`by`, `side`, `rule`; for a SUPP op `rdomain` and `plan`; `missing` has one input and `col`). Nothing
+   * is collected.
    */
   Pipeline.prototype.deriveExpr = function (step) {
     var pipe = this.pipe;
@@ -1562,6 +1571,17 @@
       }
       var sres = stackCode(sp, ins.map(this.refFor, this), ins.map(this.lazyKind, this));
       return sres.code ? sres : { code: '', kind: null };
+    }
+    if (op === 'missing') {
+      var col = args.col;
+      if (ins.length !== 1 || typeof col !== 'string' || !col) return { code: '', kind: null };
+      var kind = this.lazyKind(ins[0]);
+      var meta = this.tables[ins[0]];
+      // the card's columns, by the names R has them: numbers on duckdb also need isnan()
+      var known = !!meta && (meta.colNames || []).indexOf(col) >= 0;
+      var cond = missingCode(ident(col), ident(col), 'is_na', known && meta.numericCols.indexOf(col) >= 0, kind, {});
+      if (!known && kind === 'duckdb') cond += ' | ' + duckdbNanByType(ident(col));
+      return { code: 'dplyr::filter(' + this.refFor(ins[0]) + ', ' + cond + ')', kind: kind };
     }
     if (ins.length !== 2) return { code: '', kind: null };
     if (COMPARE_OPS[op]) {

@@ -573,6 +573,19 @@ sv_lazy_missing_expr <- function(sym, numeric, kind, opts) {
   Reduce(function(a, b) rlang::expr(!!a | !!b), parts)
 }
 
+# The rows of a duckdb tbl with a missing value in `col`, the lazy twin of sv_derive_missing_rows(). The
+# zones and factor levels travel on; the input's temp tables and views stay the input's to release.
+sv_lazy_missing_rows <- function(tbl, col, name) {
+  zero <- as.data.frame(dplyr::collect(utils::head(tbl, 0L)), stringsAsFactors = FALSE)
+  if (!col %in% names(zero)) stop(sprintf("Not in %s: %s", name, col), call. = FALSE)
+  cond <- sv_lazy_missing_expr(rlang::sym(col), FALSE, sv_lazy_kind(zero[[col]]), list())
+  out <- dplyr::filter(tbl, !!cond)
+  # dplyr keeps the input's attributes on the new tbl: releasing this one must not drop what the input reads
+  attr(out, "sv_arrow_views") <- NULL
+  attr(out, "sv_cleanup") <- NULL
+  out
+}
+
 # any_na / complete on duckdb: missing is R's is.na(), so NaN too. The columns are named one by one
 # (the row number the window adds is not one of them) and joined as a balanced tree, because dbplyr
 # recurses too deeply on if_any() over about 1,000 columns.
@@ -2349,6 +2362,11 @@ sv_lazy_derived_tbl <- function(source, con_env, key = NULL) {
   tbls <- lapply(inputs, function(card) {
     if (sv_card_is_lazy(card)) sv_lazy_tbl(card$source, con_env, card$id) else card$data
   })
+  if (identical(source$op, "missing")) {
+    tbl <- sv_lazy_missing_rows(tbls[[1L]], source$args$col, names(inputs)[1L])
+    if (!is.null(key)) con_env$tbls[[key]] <- tbl
+    return(tbl)
+  }
   nms <- names(inputs)
   args <- source$args
   args$op <- source$op

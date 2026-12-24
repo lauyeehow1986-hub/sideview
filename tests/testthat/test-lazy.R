@@ -3557,3 +3557,54 @@ test_that("row-filter code on duckdb keeps NaN after a recode of a number column
   expect_error(run(compose("x", "any_na")), "collect")
 })
 
+
+test_that("a missing-rows card over duckdb and Arrow equals the in-memory rows and stays lazy", {
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("dbplyr")
+  skip_if_not_installed("arrow")
+  e <- sv_lazy_env()
+  withr::defer(sv_lazy_close(e))
+  df <- data.frame(n = c(1, NA, 3, NaN, Inf, 6), s = c("a", "", "NA", NA, "  ", "b"), k = 1:6,
+                   f = factor(c("lo", NA, "hi", "lo", "hi", "lo"), levels = c("lo", "hi")),
+                   stringsAsFactors = FALSE)
+  df$when <- as.POSIXct("2026-01-02 03:04:05", tz = "Asia/Tokyo") + c(0:4, NA)
+  con <- DBI::dbConnect(duckdb::duckdb())
+  withr::defer(DBI::dbDisconnect(con, shutdown = TRUE))
+  DBI::dbWriteTable(con, "d", df[c("n", "s", "k")])
+  inputs <- list(duckdb = dplyr::tbl(con, "d"), arrow = arrow::arrow_table(df))
+  for (kind in names(inputs)) {
+    store <- sv_card_store(list(sv_normalize(inputs[[kind]], name = "t")))
+    for (col in c("n", "s")) {
+      want <- sv_derive_rows("missing", list(t = df), list(col = col))$k
+      r <- sv_derive_rows("missing", list(t = inputs[[kind]]), list(col = col))
+      expect_true(inherits(r, "tbl_lazy"), info = kind)
+      expect_identical(sort(dplyr::collect(r)$k), want, info = paste(kind, col))
+      card <- sv_derive_card(list(op = "missing", inputs = list("t"), args = list(col = col)), store, e)
+      expect_true(sv_card_is_lazy(card), info = kind)
+      expect_equal(card$dims[1], length(want), info = paste(kind, col))
+      tbl <- sv_lazy_tbl(card$source, e, card$id)
+      expect_identical(sort(dplyr::collect(tbl)$k), want, info = paste(kind, col))
+    }
+  }
+  # what duckdb does not keep travels on: factor levels and time zones; releasing the card keeps the source's view
+  src <- store$get("t")
+  parent <- sv_lazy_tbl(src$source, e, src$id)
+  card <- sv_derive_card(list(op = "missing", inputs = list("t"), args = list(col = "n")), store, e)
+  tbl <- sv_lazy_tbl(card$source, e, card$id)
+  expect_false(is.null(attr(parent, "sv_factors")))
+  expect_identical(attr(tbl, "sv_factors"), attr(parent, "sv_factors"))
+  expect_identical(attr(tbl, "sv_tz"), attr(parent, "sv_tz"))
+  expect_null(attr(tbl, "sv_arrow_views"))
+  expect_null(attr(tbl, "sv_cleanup"))
+  sv_lazy_release(tbl, e)
+  expect_identical(nrow(dplyr::collect(parent)), 6L)
+  # the same for an input that is itself a derived table, with temp tables of its own to drop
+  store$add(sv_normalize(data.frame(k = 1:6), name = "y"))
+  u <- sv_derive_card(list(op = "unmatched", inputs = list("t", "y"),
+                           args = list(by = list(list(x = "k", y = "k")), side = "x")), store, e)
+  store$add(u)
+  unmatched <- sv_lazy_tbl(u$source, e, u$id)
+  m <- sv_derive_card(list(op = "missing", inputs = list(u$name), args = list(col = "n")), store, e)
+  sv_lazy_release(sv_lazy_tbl(m$source, e, m$id), e)
+  expect_identical(nrow(dplyr::collect(unmatched)), 0L)
+})

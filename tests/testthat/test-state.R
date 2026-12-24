@@ -675,3 +675,15 @@ test_that("a 0.17 workspace with a contains filter loads with the same rows and 
                'dplyr::filter(grepl("ap", s, fixed = TRUE))', fixed = TRUE)
   expect_identical(attr(b, "sv_errors")(), character())
 })
+
+test_that("a missing-rows card survives a state round trip", {
+  cards <- list(new_sideview_card(name = "t", data = data.frame(n = c(1, NA, NaN), v = 1:3)))
+  st <- list(pipeline = list(steps = list(
+    list(kind = "derive", table = "t_missing_n", op = "missing", inputs = list("t"), args = list(col = "n")))))
+  back <- sv_state_from_json(sv_state_json(new_sideview_state(
+    pipeline = list(code = "", active_tab = "pipeline", steps = st$pipeline$steps, pipe = "|>"))))
+  out <- sv_derive_from_state(cards, back)
+  expect_identical(vapply(out, function(cd) cd$name, ""), c("t", "t_missing_n"))
+  expect_identical(out[[2L]]$data$v, 2:3)
+  expect_identical(out[[2L]]$derived, list(op = "missing", inputs = "t", args = list(col = "n")))
+})

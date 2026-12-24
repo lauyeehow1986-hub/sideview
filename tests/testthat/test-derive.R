@@ -645,3 +645,87 @@ test_that("a derived card reaches the browser with its NaN and Inf", {
   expect_identical(unlist(js[[1]]), c("1", "NaN", "Infinity", "-Infinity", "null"))
   expect_identical(unlist(js[[2]]), c("NaN", "Infinity", "-Infinity", "1", "null"))
 })
+
+missing_table <- function() {
+  df <- data.frame(n = c(1, NA, 3, NaN, Inf, 6), s = c("a", "", "NA", NA, "  ", "b"), ok = 1:6,
+                   stringsAsFactors = FALSE)
+  attr(df$n, "label") <- "Number"
+  df[["a b"]] <- c(NA, 2, 3, 4, 5, 6)
+  df
+}
+
+missing_store <- function() {
+  card <- sv_normalize(missing_table(), name = "t")
+  card$col_labels <- list(n = "Number")
+  card$cdisc <- list(domain = "AE")
+  sv_card_store(list(card, sv_normalize(data.frame(n = 1), name = "u")))
+}
+
+missing_req <- function(col, inputs = list("t"), ...) list(op = "missing", inputs = inputs, args = list(col = col, ...))
+
+test_that("missing: the rows is.na() counts, NaN included, Inf, blank and \"NA\" text not", {
+  df <- missing_table()
+  rows <- sv_derive_rows("missing", list(t = df), list(col = "n"))
+  expect_identical(rows$ok, c(2L, 4L))
+  expect_identical(attr(rows$n, "label"), "Number")
+  expect_identical(sv_derive_rows("missing", list(t = df), list(col = "s"))$ok, 4L)
+  expect_identical(sv_derive_rows("missing", list(t = df), list(col = "a b"))$ok, 1L)
+  expect_identical(nrow(sv_derive_rows("missing", list(t = df), list(col = "ok"))), 0L)
+  expect_error(sv_derive_rows("missing", list(t = df, u = df), list(col = "n")), "one input table")
+  expect_error(sv_derive_rows("missing", list(t = df), list(col = "zz")), "Not in t: zz", fixed = TRUE)
+})
+
+test_that("a missing derive card: name, rows, labels, tag, args", {
+  card <- sv_derive_card(missing_req("n"), missing_store(), NULL)
+  expect_identical(card$name, "t_missing_n")
+  expect_identical(card$dims[1], 2L)
+  expect_identical(card$derived, list(op = "missing", inputs = "t", args = list(col = "n")))
+  expect_identical(card$col_labels, list(n = "Number"))
+  expect_identical(card$cdisc$domain, "AE")
+  expect_identical(sv_derive_card(missing_req("a b"), missing_store(), NULL)$name, "t_missing_a.b")
+  wire <- sv_derived_wire(card$derived)
+  expect_identical(wire$inputs, list("t"))
+  # a card of missing rows is an input like any other, of this op too
+  store <- missing_store()
+  store$add(card)
+  again <- sv_derive_card(missing_req("n", list("t_missing_n")), store, NULL)
+  expect_identical(again$name, "t_missing_n_missing_n")
+  expect_identical(again$dims[1], 2L)
+})
+
+test_that("a missing request is cleaned", {
+  store <- missing_store()
+  clean <- function(req) sv_derive_clean(req, store)
+  for (bad in list(list(), list("t", "u"), NULL, list(1), list(NA_character_))) {
+    expect_error(clean(missing_req("n", bad)), "needs one input table")
+  }
+  expect_error(clean(missing_req("n", list("gone"))), "Not in the canvas: gone", fixed = TRUE)
+  for (bad in list(NULL, "", 1, c("n", "s"), list("n", "s"), NA_character_, TRUE)) {
+    expect_error(clean(missing_req(bad)), "one column name")
+  }
+  long <- paste(rep("z", 300), collapse = "")
+  expect_error(clean(missing_req(long)), paste0("^Not in t: ", substr(long, 1L, 100L), "$"))
+  got <- clean(missing_req("n", path = "x", side = "y", plan = list()))
+  expect_identical(got$args, list(col = "n"))
+  expect_identical(got$inputs, "t")
+})
+
+test_that("the module opens a missing-rows card and refuses a forged request", {
+  shiny::testServer(sideviewServer, args = list(id = "cv", cards = list(t = missing_table(), u = data.frame(n = 1))), {
+    session$setInputs(sideview_ready = list(nonce = 1))
+    last <- function(type) {
+      m <- Filter(function(z) identical(z$type, type), session$userData$custom_messages)
+      m[[length(m)]]$message
+    }
+    session$setInputs(derive_request = list(id = "d1", op = "missing", inputs = list("t", "u"), args = list(col = "n")))
+    expect_identical(last("sideview_derive_result")$id, "d1")
+    expect_match(last("sideview_derive_result")$error, "one input table")
+    session$setInputs(derive_request = list(id = "d2", op = "missing", inputs = list("t"), args = list(col = "zz")))
+    expect_identical(last("sideview_derive_result")$error, "Not in t: zz")
+    session$setInputs(derive_request = list(id = "d3", op = "missing", inputs = list("t"), args = list(col = "n")))
+    m <- last("sideview_card_add")
+    expect_identical(m$request_id, "d3")
+    expect_identical(m$card$name, "t_missing_n")
+    expect_identical(m$card$derived, list(op = "missing", inputs = list("t"), args = list(col = "n")))
+  })
+})

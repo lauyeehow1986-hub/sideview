@@ -410,3 +410,94 @@ test_that("compare code rebuilds the cards", {
     }
   }
 })
+
+# ---- missing: the rows with a missing value in one column ----
+
+# The meta the browser has of a card on the canvas: its imported columns and which of them are numbers
+dc_missing_meta <- function(fx, tables) {
+  for (nm in names(tables)) {
+    df <- tables[[nm]]
+    fx$meta[[nm]]$colNames <- as.list(names(df))
+    fx$meta[[nm]]$numericCols <- as.list(names(df)[vapply(df, is.numeric, NA)])
+  }
+  fx
+}
+
+dc_missing_table <- function() {
+  df <- data.frame(n = c(1, NA, 3, NaN, Inf, 6), s = c("a", "", "NA", NA, "  ", "b"), ok = 1:6,
+                   stringsAsFactors = FALSE)
+  df[["a b"]] <- c(NA, 2, 3, 4, 5, 6)
+  df
+}
+
+test_that("missing: code equals the builder on every input kind, NaN included", {
+  t <- dc_missing_table()
+  for (kind in c("df", "duckdb", "arrow")) {
+    fx <- dc_missing_meta(dc_fixture(list(t = t), kind), list(t = t))
+    for (col in c("n", "s", "a b")) {
+      card <- dc_card(fx, "missing", "t", list(col = col))
+      expect_identical(sort(dc_rows(fx, card)$ok), list(n = c(2L, 4L), s = 4L, `a b` = 1L)[[col]], info = paste(kind, col))
+      res <- dc_compose(fx, list(list(card)))[[1]]
+      dc_expect(fx, res, card, paste(kind, col))
+      quoted <- if (col == "a b") "`a b`" else col
+      want <- if (kind == "duckdb" && col != "s") {
+        sprintf("dplyr::filter(t, is.na(%s) | isnan(%s))", quoted, quoted)
+      } else {
+        sprintf("dplyr::filter(t, is.na(%s))", quoted)
+      }
+      expect_true(grepl(want, res$code, fixed = TRUE), info = paste(kind, col, res$code))
+      expect_identical(res$kind, if (kind != "df") kind, info = kind)
+    }
+  }
+})
+
+test_that("missing on duckdb asks for the type of a column the browser does not know", {
+  t <- dc_missing_table()
+  fx <- dc_fixture(list(t = t), "duckdb")
+  for (col in c("n", "s", "ok")) {
+    card <- dc_card(fx, "missing", "t", list(col = col))
+    res <- dc_compose(fx, list(list(card)))[[1]]
+    expect_match(res$code, "typeof(", fixed = TRUE, info = col)
+    dc_expect(fx, res, card, col)
+  }
+})
+
+test_that("missing of a missing-rows card, and of an unmatched card, evaluates in order", {
+  x <- data.frame(id = c(1:4, NA), n = c(NaN, 2, NA, 4, NA))
+  y <- data.frame(id = 2)
+  for (kind in c("df", "duckdb")) {
+    fx <- dc_missing_meta(dc_fixture(list(x = x, y = y), c(kind, kind)), list(x = x, y = y))
+    u <- dc_card(fx, "unmatched", c("x", "y"), list(by = list(list(x = "id", y = "id")), side = "x"))
+    m <- dc_card(fx, "missing", u$name, list(col = "n"), list(u))
+    mm <- dc_card(fx, "missing", m$name, list(col = "id"), list(u, m))
+    res <- dc_compose(fx, list(list(mm, m, u)))[[1]]
+    expect_parses(res$code, kind)
+    expect_equal(dc_norm(dc_eval(fx, res$code, mm$name)), dc_norm(dc_rows(fx, mm)), tolerance = 1e-12, info = kind)
+    expect_identical(nrow(dc_rows(fx, mm)), 1L, info = kind)
+  }
+})
+
+test_that("renaming the source column, before or after its missing-rows card, keeps the code right", {
+  t <- dc_missing_table()
+  for (kind in c("df", "duckdb", "arrow")) {
+    fx <- dc_missing_meta(dc_fixture(list(t = t), kind), list(t = t))
+    card <- dc_card(fx, "missing", "t", list(col = "n"))
+    d <- card$derived
+    step <- list(kind = "derive", key = "k1", table = card$name, op = "missing", inputs = as.list(d$inputs), args = d$args)
+    ren <- list(kind = "rename", key = "k2", table = "t", from = "n", to = "num")
+    res <- run_pipeline_js(sprintf("
+      out = [[%s, %s], [%s, %s]].map(function (steps) {
+        const p = new P.Pipeline();
+        p.setPipe('|>');
+        p.setTables(%s);
+        steps.forEach(function (s) { p.add(s); });
+        return p.compose();
+      });", dc_json(ren), dc_json(step), dc_json(step), dc_json(ren), dc_json(fx$meta)))
+    for (code in unlist(res)) {
+      expect_parses(code, kind)
+      expect_match(code, "num = n", fixed = TRUE, info = kind)
+      expect_equal(dc_norm(dc_eval(fx, code, card$name)), dc_norm(dc_rows(fx, card)), tolerance = 1e-12,
+                   info = paste(kind, code))
+    }
+  }
+})
