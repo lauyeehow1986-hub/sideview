@@ -87,6 +87,13 @@ rstudio bridge: R/rstudio.R
   numeric columns on duckdb. After a join, supp merge, added column, summarise or reshape the columns are named
   (`c(...)`, the card's own under their names at that step; `chainColumns()` in `compose()`).
   `sv_lazy_table_expr()` builds the row window as a balanced `is.na`/`isnan` tree, not `if_any()`.
+- **Missing-value badge:** a button on every card (`render_col_profiling()` in R/app_ui.R for the gadget,
+  `naBadgeHtml()` in `addCard` for module and widget cards; change both). The card payload carries `naCounts`
+  (`{<col>: {na, blank?}}`, `blank` for character and factor columns) and, when only a lazy card's preview could
+  be counted, `naBasis: "preview"`; both come from `sv_card_na()`: `sv_na_counts()` on the data frame before any
+  encoding, or `sv_lazy_na_counts()` (one aggregate query) on the whole lazy table. The badge counts true `NA`
+  only; blanks are only named in its title. No input or message: `engine.openNaMenu(card, col, btn)` goes through
+  `applyHeaderFilter()` and `openCardMenu()` (shared with the row-filter menu); the list view has a "Missing" button.
 - `sideview_code_update` carries `source`: `event` (echo of a client step; ignored), `auto_clean`
   (appended as a custom step), `copilot` (offered in the chat bubble only), `ai`/absent (replaces the pipeline).
 - Keep this list in sync when adding inputs/messages.

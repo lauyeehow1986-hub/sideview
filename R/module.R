@@ -457,7 +457,7 @@ sv_proxy_add <- function(proxy, card) {
   card <- ctl$store$get(card$name)
   ctl$cards_rv(ctl$store$names())
   if (isTRUE(ctl$ready)) {
-    ctl$send("sideview_card_add", list(card = sv_card_payload(card, sv_preview_rows)))
+    ctl$send("sideview_card_add", list(card = sv_card_payload(card, sv_preview_rows, con_env = ctl$con_env)))
   }
   sv_emit_cdisc(ctl, tags)
   invisible(proxy)
@@ -499,7 +499,8 @@ sv_proxy_replace <- function(proxy, card) {
   ctl$cards_rv(ctl$store$names())
   if (isTRUE(ctl$ready)) {
     for (nm in c(card$name, rebuilt)) {
-      ctl$send("sideview_card_replace", list(card = sv_card_payload(ctl$store$get(nm), sv_preview_rows)))
+      ctl$send("sideview_card_replace",
+               list(card = sv_card_payload(ctl$store$get(nm), sv_preview_rows, con_env = ctl$con_env)))
     }
   }
   if (length(dead)) {
@@ -676,7 +677,8 @@ sv_module_wire <- function(input, session, store, send) {
   shiny::observeEvent(input$sideview_ready, {
     for (card in store$all()) {
       # `initial`: the first population of the canvas, which the list view does not announce
-      send("sideview_card_add", list(card = sv_card_payload(card, sv_preview_rows), initial = TRUE))
+      send("sideview_card_add",
+           list(card = sv_card_payload(card, sv_preview_rows, con_env = ctl$con_env), initial = TRUE))
     }
     queued <- ctl$queue
     ctl$queue <- list()

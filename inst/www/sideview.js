@@ -3122,6 +3122,16 @@ function sendToShiny(name, value) {
       if (cardEl) self.openRowFilterMenu(cardEl, rowBtn);
     });
 
+    // Missing-value badge of a column header: show those rows
+    this.container.addEventListener('click', function (e) {
+      var badge = e.target.closest('[data-action="na-filter"]');
+      if (!badge) return;
+      e.stopPropagation();
+      var cardEl = badge.closest('.sideview-card');
+      var th = badge.closest('th');
+      if (cardEl && th) self.openNaMenu(cardEl.dataset.cardName, th.dataset.colName, badge);
+    });
+
     // Filter Column Click
     this.container.addEventListener('click', function (e) {
       var filterBtn = e.target.closest('[data-action="filter-col"]');
@@ -3235,8 +3245,8 @@ function sendToShiny(name, value) {
       }
       self._portDownHandled = null;
 
-      // Header tool buttons (sort / filter / resize) never connect.
-      if (e.target.closest('.sideview-th-btn, .sideview-col-resizer, .sideview-rename-input')) return;
+      // Header tool buttons (sort / filter / resize / missing badge) never connect.
+      if (e.target.closest('.sideview-th-btn, .sideview-na-badge, .sideview-col-resizer, .sideview-rename-input')) return;
 
       if (!self.activePort) {
         if (port) {
@@ -3490,6 +3500,12 @@ function sendToShiny(name, value) {
               var label = b.getAttribute('aria-label');
               if (label) b.setAttribute('aria-label', label.split(' ')[0] + ' ' + newName);
             });
+            var badge = th.querySelector('.sideview-na-badge');
+            if (badge) {
+              badge.setAttribute('aria-label', badge.getAttribute('aria-label').replace(/ in [\s\S]*$/, function () {
+                return ' in ' + newName + '. Show these rows';
+              }));
+            }
           }
           self.forgetColumnProfiles(cardName);
           var inspected = self.inspectTarget;
@@ -3534,6 +3550,26 @@ function sendToShiny(name, value) {
       this.listenGlobal(document, 'webkitfullscreenchange', onFullscreenChange);
     }
   };
+
+  // A column's missing-value badge, a button: the twin of render_col_profiling() in R/app_ui.R.
+  // `counts` is {na, blank} of `total` rows; `preview` says those are preview rows only.
+  function naBadgeHtml(colName, counts, total, preview) {
+    var n = counts ? Number(counts.na) : 0;
+    if (!(n > 0)) return '';
+    // one decimal, a tie to even as R's round() gives it
+    var tenths = n / total * 1000;
+    var rounded = Math.round(tenths);
+    if (rounded - tenths === 0.5 && rounded % 2) rounded -= 1;
+    var pct = rounded / 10;
+    var title = n + ' missing values (' + (pct === 0 ? '<0.1%' : pct.toFixed(1) + '%') + ')' +
+      (counts.blank > 0 ? ' + ' + counts.blank + ' blank' : '') + (preview ? ', preview rows only' : '');
+    return '<div class="col-header-profile">' +
+      '<button type="button" class="sideview-na-badge' + (pct > 50 ? ' is-high' : '') + '" data-action="na-filter"' +
+      ' title="' + escapeHtml(title) + '"' +
+      ' aria-label="' + escapeHtml(n + ' missing values in ' + colName + '. Show these rows') + '"' +
+      ' aria-haspopup="menu" aria-expanded="false">' +
+      '<span class="sideview-na-pill">' + escapeHtml(pct === 0 ? '<0.1% NA' : pct + '% NA') + '</span></button></div>';
+  }
 
   /**
    * Add a table card to the canvas
@@ -3615,6 +3651,10 @@ function sendToShiny(name, value) {
       var headerRow = document.createElement('tr');
       var colNames = Object.keys(cardData.data);
       var colTypes = cardData.col_types || {};
+      // the badges' counts are of the whole table unless R could count only its preview
+      var naCounts = cardData.naCounts || {};
+      var naPreview = cardData.naBasis === 'preview';
+      var naTotal = naPreview ? shownRows : (cardData.dims ? Number(cardData.dims[0]) : shownRows);
 
       colNames.forEach(function (colName) {
         var th = document.createElement('th');
@@ -3636,6 +3676,8 @@ function sendToShiny(name, value) {
           '    <button class="sideview-th-btn sideview-inspect-btn" data-action="inspect-col" data-col-name="' + safeName + '" title="Inspect column" aria-label="Inspect ' + safeName + '" data-sv-icon="inspect">' + icon('inspect') + '</button>',
           '    <span class="sideview-col-port" data-col-name="' + safeName + '" title="Connect to map field"></span>',
           '  </div>',
+          Object.prototype.hasOwnProperty.call(naCounts, colName)
+            ? naBadgeHtml(colName, naCounts[colName], naTotal, naPreview) : '',
           '</div>',
           '<span class="sideview-col-resizer" title="Drag to resize column width"></span>'
         ].join('');
@@ -5112,6 +5154,7 @@ function sendToShiny(name, value) {
     var name = cardData && cardData.name;
     var meta = this.cardMetaByName(name);
     if (!meta) { warnNoCard(name); return null; }
+    this.closeCardMenu(name);
     // a merge check on this card is out of date: it is asked again (with the plan) when the pipeline renders
     this.forgetSuppChecks(name);
     var el = meta.element;
@@ -5249,6 +5292,7 @@ function sendToShiny(name, value) {
   SideviewEngine.prototype.removeCard = function (name) {
     var meta = this.cardMetaByName(name);
     if (!meta) { warnNoCard(name); return null; }
+    this.closeCardMenu(name);
     this.forgetSuppChecks(name);
     var self = this;
     this.connections.slice().forEach(function (c) {
@@ -10385,6 +10429,11 @@ function sendToShiny(name, value) {
 
   function isUnaryOp(op) { return op === 'is_na' || op === 'not_na'; }
 
+  /** A card that is replaced or removed takes its menu with it. */
+  SideviewEngine.prototype.closeCardMenu = function (cardName) {
+    if (this._activePopover && this._activePopover._cardName === cardName) this.closeActivePopover();
+  };
+
   SideviewEngine.prototype.closeActivePopover = function () {
     var pop = this._activePopover;
     if (pop && pop._closePopover) {
@@ -10745,44 +10794,73 @@ function sendToShiny(name, value) {
     return true;
   };
 
+  /** Close the open menu when `btn` opened it (a second press), and any other popover. */
+  SideviewEngine.prototype.toggledOff = function (btn) {
+    var existing = this._activePopover;
+    if (!existing) return false;
+    var same = existing._sourceBtn === btn;
+    if (existing._closePopover) existing._closePopover();
+    return same;
+  };
+
   /** The card header's row-filter menu: the two presets and Clear. */
   SideviewEngine.prototype.openRowFilterMenu = function (cardEl, btn) {
     var self = this;
-    var existing = this._activePopover;
-    if (existing) {
-      var same = existing._sourceBtn === btn;
-      if (existing._closePopover) existing._closePopover();
-      if (same) return;
-    }
+    if (this.toggledOff(btn)) return;
     var cardName = cardEl.dataset.cardName;
     var table = cardEl.querySelector('.sideview-table');
     var vt = table && table._virtualTable;
     if (!vt) return;
     var current = vt.currentFilter;
+    this.openCardMenu(cardName, btn, 'Row filters for ' + cardName,
+      ROW_FILTERS.concat([['clear', 'Clear row filter']]).map(function (entry) {
+        var clear = entry[0] === 'clear';
+        return {
+          text: entry[1],
+          attrs: clear
+            ? { 'data-row-filter': entry[0], role: 'menuitem', 'aria-disabled': current ? null : 'true' }
+            : { 'data-row-filter': entry[0], role: 'menuitemradio',
+              'aria-checked': String(!!current && current.operator === entry[0]) },
+          run: function () { self.pickRowFilter(cardName, entry[0]); }
+        };
+      }));
+  };
+
+  /** A column's missing-value badge (or its list-view button): show those rows, and offer to undo. */
+  SideviewEngine.prototype.openNaMenu = function (cardName, colName, btn) {
+    var self = this;
+    if (this.toggledOff(btn)) return;
+    if (!this.applyHeaderFilter(cardName, { col: colName, op: 'is_na' })) return;
+    this.openCardMenu(cardName, btn, 'Missing values in ' + colName, [{
+      text: 'Clear this filter',
+      attrs: { 'data-na-action': 'clear', role: 'menuitem' },
+      run: function () { self.pickRowFilter(cardName, 'clear'); }
+    }]);
+  };
+
+  /** A menu of one card under `btn`; an entry is {text, attrs, run}. */
+  SideviewEngine.prototype.openCardMenu = function (cardName, btn, label, entries) {
+    var self = this;
     var menu = document.createElement('div');
     menu.className = 'sideview-row-filter-menu';
     menu.setAttribute('role', 'menu');
-    menu.setAttribute('aria-label', 'Row filters for ' + cardName);
+    menu.setAttribute('aria-label', label);
     menu._sourceBtn = btn;
     menu._sideviewOwner = this;
-    var items = ROW_FILTERS.concat([['clear', 'Clear row filter']]).map(function (entry) {
+    menu._cardName = cardName;
+    var items = entries.map(function (entry) {
       var item = document.createElement('button');
       item.setAttribute('type', 'button');
       item.className = 'sideview-row-filter-item';
       item.setAttribute('tabindex', '-1');
-      item.setAttribute('data-row-filter', entry[0]);
-      if (entry[0] === 'clear') {
-        item.setAttribute('role', 'menuitem');
-        if (!current) item.setAttribute('aria-disabled', 'true');
-      } else {
-        item.setAttribute('role', 'menuitemradio');
-        item.setAttribute('aria-checked', String(!!current && current.operator === entry[0]));
-      }
-      item.textContent = entry[1];
+      Object.keys(entry.attrs).forEach(function (k) {
+        if (entry.attrs[k] !== null) item.setAttribute(k, entry.attrs[k]);
+      });
+      item.textContent = entry.text;
       item.addEventListener('click', function () {
         if (item.getAttribute('aria-disabled') === 'true') return;
         close(true);
-        self.pickRowFilter(cardName, entry[0]);
+        entry.run();
       });
       menu.appendChild(item);
       return item;

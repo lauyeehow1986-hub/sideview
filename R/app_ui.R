@@ -61,26 +61,36 @@ sideview_html_dependency <- function(www_dir = find_sideview_www()) {
 #' Computes sparkline histograms for numeric columns, top category frequency
 #' for categorical/factor columns, and missingness badges.
 #'
-#' @param col_vals A vector of column values.
+#' @param col_vals A vector of column values (of a lazy card, its preview).
+#' @param col The column name, for the badge's label.
+#' @param counts `list(na, blank)` from `sv_na_counts()`, of `total` rows; `preview` says they are
+#'   of preview rows only (see `sv_card_na()`).
 #' @return A `shiny.tag` or `NULL` representing the header profiling summary.
 #' @noRd
-render_col_profiling <- function(col_vals) {
+render_col_profiling <- function(col_vals, col = "", counts = sv_na_counts(list(col_vals))[[1L]],
+                                 total = length(col_vals), preview = FALSE) {
   if (is.null(col_vals) || length(col_vals) == 0L) return(NULL)
   
-  n_total <- length(col_vals)
-  na_cnt <- sum(is.na(col_vals))
-  
-  # 1. Missingness indicator (.sideview-na-badge)
+  # 1. Missingness indicator (.sideview-na-badge), a button. Twin of naBadgeHtml() in sideview.js
   na_badge <- NULL
-  if (na_cnt > 0L && n_total > 0L) {
-    pct <- round(na_cnt / n_total * 100, 1)
-    badge_cls <- if (pct > 50) "sideview-na-badge is-high" else "sideview-na-badge"
-    badge_text <- if (pct == 0) "<0.1% NA" else paste0(pct, "% NA")
-    title_pct <- if (pct == 0) "<0.1%" else sprintf("%.1f%%", pct)
-    na_badge <- htmltools::tags$span(
+  na_cnt <- counts$na
+  if (isTRUE(na_cnt > 0)) {
+    pct <- round(na_cnt / total * 100, 1)
+    badge_cls <- if (isTRUE(pct > 50)) "sideview-na-badge is-high" else "sideview-na-badge"
+    badge_text <- if (isTRUE(pct == 0)) "<0.1% NA" else paste0(pct, "% NA")
+    title_pct <- if (isTRUE(pct == 0)) "<0.1%" else sprintf("%.1f%%", pct)
+    title <- sprintf("%s missing values (%s)", plain_count(na_cnt), title_pct)
+    if (isTRUE(counts$blank > 0)) title <- paste0(title, " + ", plain_count(counts$blank), " blank")
+    if (preview) title <- paste0(title, ", preview rows only")
+    na_badge <- htmltools::tags$button(
+      type = "button",
       class = badge_cls,
-      title = sprintf("%d missing values (%s)", na_cnt, title_pct),
-      badge_text
+      `data-action` = "na-filter",
+      title = title,
+      `aria-label` = sprintf("%s missing values in %s. Show these rows", plain_count(na_cnt), col),
+      `aria-haspopup` = "menu",
+      `aria-expanded` = "false",
+      htmltools::tags$span(class = "sideview-na-pill", badge_text)
     )
   }
   
@@ -323,12 +333,14 @@ render_card_tag <- function(card, index = 1L) {
     df <- card$data
     col_names <- colnames(df)
     col_types <- card$col_types %||% character(0)
+    na <- sv_card_na(card)
     
     # Table header
     th_tags <- lapply(col_names, function(col) {
       c_type <- col_types[col] %||% ""
       col_vals <- df[[col]]
-      profile_summary <- render_col_profiling(col_vals)
+      profile_summary <- render_col_profiling(col_vals, col, na$counts[[col]], na$total,
+                                              identical(na$basis, "preview"))
       
       htmltools::tags$th(
         `data-col-name` = col,

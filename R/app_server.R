@@ -1182,7 +1182,7 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
       card <- sv_derive_card(req, card_store, con_env, lazy_or_preview = lazy_or_preview,
                              card_full = card_full, cdisc = cdisc, clean = chk$clean)
       # the payload first: if it cannot be built, nothing has been added
-      list(card = card, payload = sv_card_payload(card, if (isTRUE(module)) sv_preview_rows else NULL))
+      list(card = card, payload = sv_card_payload(card, if (isTRUE(module)) sv_preview_rows else NULL, con_env = con_env))
     }, error = function(e) {
       fail(conditionMessage(e))
       NULL
@@ -1195,7 +1195,7 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
     if (isTRUE(module) && !is.null(ctl)) {
       tags <- sv_module_refinalize(ctl, except = card$id)
       ctl$cards_rv(card_store$names())
-      payload <- tryCatch(sv_card_payload(card_store$get(card$name), sv_preview_rows), error = function(e) payload)
+      payload <- tryCatch(sv_card_payload(card_store$get(card$name), sv_preview_rows, con_env = con_env), error = function(e) payload)
     }
     dispatch_message("sideview_card_add", list(card = payload, request_id = rid))
     if (isTRUE(module) && !is.null(ctl)) sv_emit_cdisc(ctl, tags)
@@ -1235,7 +1235,7 @@ sideview_server_impl <- function(input, output, session, cards, llm_fn, insert_f
     built <- built[seq_along(built) > length(have)]
     for (card in built) card_store$add(card)
     if (length(built)) {
-      payloads <- lapply(built, function(cd) sv_card_payload(cd, NULL))
+      payloads <- lapply(built, function(cd) sv_card_payload(cd, NULL, con_env = con_env))
       session$onFlushed(function() {
         for (p in payloads) dispatch_message("sideview_card_add", list(card = p))
       }, once = TRUE)

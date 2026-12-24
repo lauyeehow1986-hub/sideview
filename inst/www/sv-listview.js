@@ -423,6 +423,20 @@
         b.addEventListener('click', function () { self.onColumnAction(st, a[1], c); });
         acts.appendChild(b);
       });
+      // the column's missing-value badge, under the same name
+      var header = meta.element.querySelectorAll('thead th')[c];
+      var badge = header && header.querySelector('.sideview-na-badge');
+      if (badge) {
+        var miss = el('button', 'sideview-btn', 'Missing');
+        miss.type = 'button';
+        miss.setAttribute('data-sv-lv-action', 'missing');
+        miss.setAttribute('data-col-index', String(c));
+        miss.setAttribute('aria-label', badge.getAttribute('aria-label'));
+        miss.setAttribute('aria-haspopup', 'menu');
+        miss.setAttribute('aria-expanded', 'false');
+        miss.addEventListener('click', function () { eng.openNaMenu(st.name, vt.colNames[c], miss); });
+        acts.appendChild(miss);
+      }
       li.appendChild(acts);
       var box = el('div', 'sideview-lv-profile');
       st.profileBoxes[c] = box;

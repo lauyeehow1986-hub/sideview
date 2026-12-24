@@ -1075,10 +1075,28 @@ html.sv-standalone body {
   pointer-events: none;
 }
 
-/* Missingness Badges */
-.sideview-na-badge {
+/* Missingness Badges: a button (a 24px target) around the visible pill */
+.sideview-container .sideview-na-badge {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  margin: 0 0 0 auto;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.sideview-container .sideview-na-badge:focus-visible {
+  outline: 2px solid var(--sv-focus-ring);
+  outline-offset: 1px;
+}
+
+.sideview-container .sideview-na-pill {
   font-size: 9px;
   font-weight: 600;
   line-height: 1;
@@ -1088,11 +1106,13 @@ html.sv-standalone body {
   color: var(--sv-na-text);
   border: 1px solid var(--sv-na-border);
   white-space: nowrap;
-  flex-shrink: 0;
-  margin-left: auto;
 }
 
-.sideview-na-badge.is-high {
+.sideview-container .sideview-na-badge:hover .sideview-na-pill {
+  text-decoration: underline;
+}
+
+.sideview-container .sideview-na-badge.is-high .sideview-na-pill {
   background: var(--sv-na-high-bg);
   color: var(--sv-na-high-text);
   border-color: var(--sv-na-high-border);
@@ -4309,7 +4329,7 @@ html.sv-standalone body {
   line-height: 1.2;
 }
 
-.sideview-container.sv-access .sideview-na-badge {
+.sideview-container.sv-access .sideview-na-pill {
   line-height: 1.2;
 }
 

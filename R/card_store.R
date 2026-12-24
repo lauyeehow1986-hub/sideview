@@ -149,9 +149,16 @@ sv_derived_wire <- function(d) {
 #' Drops the R `source` (never serialised), adds labels, `lazy`, `codeRef`, `dmKeys`,
 #' `dataSource` and the true row count. With `preview_rows` the data is cut to that many rows and
 #' `remote = TRUE` is added. The last step is `sv_encode_card()`; `encode = FALSE` leaves it to a
-#' caller that still has to read the data.
+#' caller that still has to read the data. `naCounts` (and `naBasis`) come from `sv_card_na()`,
+#' on `con_env` when the caller has a session's.
 #' @noRd
-sv_card_payload <- function(card, preview_rows = NULL, encode = TRUE) {
+sv_card_payload <- function(card, preview_rows = NULL, encode = TRUE, con_env = NULL) {
+  # first: from the table as R holds it, before haven classes go and doubles are encoded
+  na <- sv_card_na(card, con_env)
+  if (!is.null(na)) {
+    card$naCounts <- na$counts
+    card$naBasis <- na$basis
+  }
   if (is.data.frame(card$data)) {
     labels <- lapply(card$data, function(col) attr(col, "label", exact = TRUE))
     labels <- Filter(function(l) is.character(l) && length(l) == 1L, labels)
@@ -201,6 +208,42 @@ sv_card_payload <- function(card, preview_rows = NULL, encode = TRUE) {
   }
   if (encode) card <- sv_encode_card(card)
   card
+}
+
+# Missing values per column, as is.na() counts them (NaN and SPSS declared-missing too, not Inf and
+# not the text "NA"). Text and factor columns also count `blank`: empty, or only space, tab, CR, LF,
+# as the "is missing" filter's blank option does.
+sv_na_counts <- function(df) {
+  lapply(df, function(x) {
+    miss <- is.na(x)
+    # a matrix or data frame column: a row is missing when any of it is
+    if (!is.null(dim(miss))) miss <- rowSums(miss) > 0
+    out <- list(na = sum(miss))
+    if (is.character(x) || is.factor(x)) {
+      text <- if (is.factor(x)) as.character(x) else as.vector(unclass(x))
+      # by bytes: every card is counted, also one holding text that is not valid UTF-8
+      out$blank <- sum(grepl("^[ \t\r\n]*$", text[!miss], perl = TRUE, useBytes = TRUE))
+    }
+    out
+  })
+}
+
+# The counts behind a card's missing-value badges: `list(counts, total, basis)`, NULL for a card with
+# no table. A lazy card is counted whole (one query); where R cannot reach the table, its preview rows
+# are counted and `basis` is "preview".
+sv_card_na <- function(card, con_env = NULL) {
+  if (!is.data.frame(card$data)) return(NULL)
+  preview <- isTRUE(card$is_lazy)
+  if (preview && sv_card_is_lazy(card)) {
+    env <- con_env
+    if (is.null(env)) {
+      env <- sv_lazy_env()
+      on.exit(sv_lazy_close(env), add = TRUE)
+    }
+    counts <- tryCatch(sv_lazy_na_counts(sv_lazy_tbl(card$source, env, card$id)), error = function(e) NULL)
+    if (!is.null(counts)) return(list(counts = counts, total = card$dims[1], basis = NULL))
+  }
+  list(counts = sv_na_counts(card$data), total = nrow(card$data), basis = if (preview) "preview")
 }
 
 # A double column holding NaN, Inf or -Inf.

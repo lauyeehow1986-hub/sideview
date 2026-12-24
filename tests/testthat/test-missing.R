@@ -1,0 +1,129 @@
+# Missing-value counts behind the header badge: sv_na_counts(), its lazy twin and the card payload.
+
+sv_na_df <- function() {
+  df <- data.frame(
+    n = c(1, NA, NaN, Inf, 5),
+    s = c("a", "", "NA", NA, " \t"),
+    f = factor(c("x", "", NA, "x", "y")),
+    d = as.Date(c("2024-01-01", NA, "2024-01-03", "2024-01-04", "2024-01-05")),
+    i = c(1L, NA, 3L, 4L, 5L),
+    stringsAsFactors = FALSE)
+  df[['a "b c']] <- c(NA, NA, "  ", "z", "\f")
+  df
+}
+
+sv_na_want <- function() {
+  list(n = list(na = 2L), s = list(na = 1L, blank = 2L), f = list(na = 1L, blank = 1L),
+       d = list(na = 1L), i = list(na = 1L), `a "b c` = list(na = 2L, blank = 1L))
+}
+
+sv_na_duck <- function(df, env = parent.frame()) {
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("dbplyr")
+  con <- DBI::dbConnect(duckdb::duckdb())
+  withr::defer(if (DBI::dbIsValid(con)) DBI::dbDisconnect(con, shutdown = TRUE), envir = env)
+  DBI::dbWriteTable(con, "t", df)
+  dplyr::tbl(con, "t")
+}
+
+test_that("sv_na_counts() counts what is.na() counts, and blanks in text columns", {
+  expect_identical(sv_na_counts(sv_na_df()), sv_na_want())
+  df <- data.frame(id = 1:3)
+  df$l <- list(1:2, NA, "a")
+  expect_identical(sv_na_counts(df)$l, list(na = 1L))
+  expect_identical(sv_na_counts(sv_na_df()[0, ])$s, list(na = 0L, blank = 0L))
+})
+
+test_that("sv_na_counts() takes text that is not valid UTF-8", {
+  x <- c("caf\xe9", " ", NA)
+  Encoding(x) <- "UTF-8"
+  expect_identical(sv_na_counts(data.frame(x = x))$x, list(na = 1L, blank = 1L))
+})
+
+test_that("sv_na_counts() counts an SPSS declared-missing value", {
+  skip_if_not_installed("haven")
+  df <- data.frame(v = haven::labelled_spss(c(1, 99, NA), na_values = 99),
+                   s = haven::labelled_spss(c("a", "z", " "), na_values = "z"))
+  expect_identical(sv_na_counts(df), list(v = list(na = 2L), s = list(na = 1L, blank = 1L)))
+})
+
+test_that("the lazy counts equal the in-memory ones on duckdb and arrow, also with 0 rows", {
+  df <- sv_na_df()
+  duck <- sv_na_duck(df)
+  expect_equal(sv_lazy_na_counts(duck), sv_na_want())
+  expect_equal(sv_lazy_na_counts(dplyr::filter(duck, i == -1L)), sv_na_counts(df[0, ]))
+  skip_if_not_installed("arrow")
+  expect_equal(sv_lazy_na_counts(arrow::arrow_table(df)), sv_na_want())
+  expect_equal(sv_lazy_na_counts(arrow::arrow_table(df[0, ])), sv_na_counts(df[0, ]))
+})
+
+test_that("the lazy counts take one aggregate query for the whole card, also a wide one", {
+  wide <- as.data.frame(stats::setNames(
+    lapply(1:400, function(j) if (j %% 2) c(NA, 2) else c("", NA)), paste0("c", 1:400)))
+  duck <- sv_na_duck(wide)
+  seen <- character()
+  real <- dplyr::collect
+  testthat::local_mocked_bindings(collect = function(x, ...) {
+    if (inherits(x, "tbl_lazy")) seen <<- c(seen, as.character(dbplyr::sql_render(x)))
+    real(x, ...)
+  }, .package = "dplyr")
+  # a LIMIT 0 read gets the column classes; the rest reads rows
+  queries <- function() sum(!grepl("LIMIT 0", seen))
+  expect_equal(sv_lazy_na_counts(duck), sv_na_counts(wide))
+  expect_identical(queries(), 1L)
+  skip_if_not_installed("arrow")
+  seen <- character()
+  expect_equal(sv_lazy_na_counts(arrow::arrow_table(wide)), sv_na_counts(wide))
+  expect_identical(queries(), 1L)
+})
+
+sv_na_late <- function() data.frame(x = c(1:50, rep(NA, 10)), y = c(rep("a", 55), rep("", 5)))
+
+test_that("a lazy card reports the whole table, a lost link the preview", {
+  df <- sv_na_late()
+  duck <- sv_na_duck(df)
+  card <- sv_normalize(duck, name = "t")
+  p <- sv_card_payload(card)
+  expect_equal(p$naCounts, list(x = list(na = 10L), y = list(na = 0L, blank = 5L)))
+  expect_null(p$naBasis)
+  # a module sends 500 rows: the counts stay those of the table
+  expect_equal(sv_card_payload(card, 5L)$naCounts, p$naCounts)
+  html <- as.character(render_card_tag(card))
+  expect_match(html, "10 missing values (16.7%)", fixed = TRUE)
+  expect_false(grepl("preview rows only", html, fixed = TRUE))
+
+  DBI::dbDisconnect(dbplyr::remote_con(duck), shutdown = TRUE)
+  lost <- sv_card_payload(card)
+  expect_identical(lost$naBasis, "preview")
+  expect_equal(lost$naCounts$x, list(na = 0L))
+})
+
+test_that("a lazy card without duckdb says its counts are of the preview", {
+  duck <- sv_na_duck(data.frame(x = c(NA, 2:60)))
+  card <- sv_normalize(duck, name = "t")
+  withr::local_options(sideview.use_duckdb = FALSE)
+  expect_identical(sv_card_payload(card)$naBasis, "preview")
+  expect_match(as.character(render_card_tag(card)), "1 missing values (2.0%), preview rows only", fixed = TRUE)
+})
+
+test_that("a widget with capped rows reports the counts of the whole table", {
+  w <- suppressMessages(sideview_widget(t = sv_na_late(), max_rows = 5))
+  card <- w$x$cards[[1]]
+  expect_identical(nrow(card$data), 5L)
+  expect_equal(card$naCounts, list(x = list(na = 10L), y = list(na = 0L, blank = 5L)))
+  expect_null(card$naBasis)
+})
+
+test_that("the badge is a button with its count, blanks in the title, and none without NA", {
+  df <- data.frame(n = c(1, NA, NaN, Inf, 5, 6), s = c("a", "", "NA", NA, "b", " "), ok = c("", 1:5),
+                   big = c(1, rep(NA, 5)))
+  df[['a "<b']] <- c(NA, 2:6)
+  html <- as.character(render_card_tag(sv_normalize(df, name = "t")))
+  expect_match(html, '<button type="button" class="sideview-na-badge" data-action="na-filter"', fixed = TRUE)
+  expect_match(html, 'title="2 missing values (33.3%)"', fixed = TRUE)
+  expect_match(html, 'aria-label="2 missing values in n. Show these rows"', fixed = TRUE)
+  expect_match(html, 'title="1 missing values (16.7%) + 2 blank"', fixed = TRUE)
+  expect_match(html, 'class="sideview-na-badge is-high"', fixed = TRUE)
+  expect_match(html, 'aria-label="1 missing values in a &quot;&lt;b. Show these rows"', fixed = TRUE)
+  expect_false(grepl("in ok\\.", html))
+})

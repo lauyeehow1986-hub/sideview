@@ -507,6 +507,46 @@ sv_lazy_text_expr <- function(sym, kind, tz = NULL, tz_range = NULL) {
   )
 }
 
+# Blank: empty, or only space, tab, CR, LF (what R's trimws() strips).
+sv_lazy_blank_expr <- function(text) {
+  rlang::expr(stringr::str_detect(!!text, "^[ \\t\\r\\n]*$"))
+}
+
+# Twin of sv_na_counts(): the whole table in one aggregate query (after a 0-row read for the column
+# classes). An Arrow object goes through duckdb, as in sv_lazy_column_profile().
+sv_lazy_na_counts <- function(tbl, con_env = sv_lazy_env()) {
+  own_env <- missing(con_env)
+  force(con_env)
+  if (own_env) on.exit(sv_lazy_close(con_env), add = TRUE)
+  if (!inherits(tbl, "tbl_lazy")) {
+    tbl <- sv_lazy_tbl(tbl, con_env, levels = FALSE)
+    name <- dbplyr::remote_name(tbl)
+    on.exit(sv_lazy_detach_arrow(sv_lazy_con(con_env), name), add = TRUE, after = FALSE)
+  }
+  zero <- dplyr::collect(utils::head(tbl, 0L))
+  cols <- names(zero)
+  if (!length(cols)) return(sv_na_counts(zero))
+  text <- which(vapply(zero, function(x) is.character(x) || is.factor(x), logical(1)))
+  count <- function(cond) rlang::expr(sum(if_else(!!cond, 1, 0), na.rm = TRUE))
+  missing <- lapply(cols, function(col) {
+    count(sv_lazy_missing_expr(rlang::sym(col), FALSE, sv_lazy_kind(zero[[col]]), list()))
+  })
+  # a missing value matches no pattern, so it is not counted as blank too
+  blank <- lapply(text, function(j) {
+    sym <- rlang::sym(cols[j])
+    value <- if (is.factor(zero[[j]])) sv_lazy_text_expr(sym, "other") else sym
+    count(sv_lazy_blank_expr(value))
+  })
+  # names no column has: dbplyr refuses an aggregate that reads an earlier one
+  names(missing) <- paste0(".sv_na", seq_along(missing))
+  if (length(blank)) names(blank) <- paste0(".sv_bl", seq_along(blank))
+  r <- dplyr::collect(dplyr::summarise(tbl, !!!c(missing, blank)))
+  num <- function(name) sv_lazy_count(sv_lazy_num0(r[[name]]))
+  out <- stats::setNames(lapply(seq_along(cols), function(j) list(na = num(paste0(".sv_na", j)))), cols)
+  for (i in seq_along(text)) out[[text[i]]]$blank <- num(paste0(".sv_bl", i))
+  out
+}
+
 # is_na for a lazy (duckdb) column; twin of sv_missing_condition(). On duckdb is.na() of a double
 # misses NaN, and trimws() takes spaces only.
 sv_lazy_missing_expr <- function(sym, numeric, kind, opts) {
@@ -514,9 +554,7 @@ sv_lazy_missing_expr <- function(sym, numeric, kind, opts) {
   if (identical(kind, "double")) parts <- c(parts, rlang::expr(isnan(!!sym)))
   # the text R's trimws() and %in% would see
   text <- if (identical(kind, "character")) sym else sv_lazy_text_expr(sym, kind)
-  if (isTRUE(opts$blank)) {
-    parts <- c(parts, rlang::expr(stringr::str_detect(!!text, "^[ \\t\\r\\n]*$")))
-  }
+  if (isTRUE(opts$blank)) parts <- c(parts, sv_lazy_blank_expr(text))
   if (isTRUE(opts$inf)) parts <- c(parts, rlang::expr(isinf(!!sym)))
   values <- sv_filter_sentinels(opts$sentinels %||% "", numeric)
   if (length(values)) {
