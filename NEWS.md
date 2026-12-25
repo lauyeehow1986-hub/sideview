@@ -10,15 +10,18 @@ Filters can now ask for missing values.
 * For a lazy (duckdb or Arrow) table the percentage is of the whole table. Where only a preview could be counted or
   filtered, the card says so ("preview rows only", "first N rows only").
 * Each table has a **Row filters** button: rows with any missing value, or complete cases only.
-* A join has a **Missing keys never match** button in its key check.
+* A join's key check has a **Missing keys never match** button. It shows when the check finds missing keys in
+  either table, or while the setting is on. Date-window joins do not have it.
 
 ## Behaviour change
 
-* Code for joins of duckdb and Arrow tables now says `na_matches = "na"`, so missing keys match as they do for data
-  frames. On duckdb a saved join can return more rows than before. Use "Missing keys never match" to keep them
-  apart.
-* In saved widgets and module canvases, `NaN` and `Inf` now show as themselves instead of `NA`, and `Inf` is no
-  longer counted as missing.
+* Code for joins of duckdb and Arrow tables now says `na_matches = "na"` for every join type, so missing keys
+  match as they do for data frames. On duckdb a saved join can therefore give a different result: inner, left,
+  right and semi joins can return more rows than before, anti joins fewer, and full joins either. Date-window
+  joins are not changed. Use "Missing keys never match" to keep missing keys apart.
+* A `NaN` cell now reads `NaN` instead of `NA`, in gadget cards too. In saved widgets and module canvases, `Inf`
+  and `-Inf` also show as themselves instead of `NA`, and the widget's column inspector no longer counts `Inf`
+  as missing.
 * The key check of a plain join no longer matches a `NaN` key to an `NA` key.
 * The column filter compares by the column's type. In a text column `007` no longer equals `7`, in a logical column
   only `TRUE` and `FALSE` match, and ordered factors and times of day are no longer compared by their leading number.

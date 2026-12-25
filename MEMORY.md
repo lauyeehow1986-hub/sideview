@@ -86,18 +86,28 @@ Other pending tasks:
   - Gadget, 1 card, 8 runs each: first render 8.59 s (8.43-8.69) then, 8.73 s (8.48-8.93) now; header filter
     172 ms (159-553) then, **584 ms (191-608) now**. Filter times have two levels, about 150 and 580 ms, on both
     commits; the slow level came in 4 of 32 applies then and 24 of 32 now (first apply of each run left out).
+    These runs applied within two frames of opening the popover.
+  - **The header filter is not slower as a person uses it.** Second measurement (the controller's): gadget, one
+    400-column card, 0.5 s between opening the popover and Apply, first apply of each run left out, 3 finished runs
+    (12 applies) per version, alternating, no other agent running. Click to two frames 581 ms (546-669) then,
+    566 ms (546-585) now; click to the last changed row painted 759 ms (698-852) then, 754 ms (699-794) now. Two
+    more runs per version did not finish in 170 s. The 172 / 584 ms gap is only in the script above.
   - Traces of slow frames on this branch: about 430 ms of one is Chrome's accessibility serialisation
     (`Blink.Accessibility.UpdateTime`), one trace only. With `--disable-renderer-accessibility`, 5 runs each:
     226 ms (141-593) then, 250 ms (153-613) now; slow applies 3 of 20 then, 7 of 20 now. Main-thread time per run
-    differed by 6% (4.45 s, 4.70 s). Hiding the badges did not remove the slow level. **Why the slow level comes
-    more often now is not established; no package code was changed for it.**
+    differed by 6% (4.45 s, 4.70 s). Hiding the badges did not remove the slow level. Why the slow frame comes
+    more often in that script on this branch is still not established; no package code was changed for it.
   - The gadget at 16 cards did not finish in 590 s on 1e47fcb (3.2 million cells; not run on this branch). At 2
     cards only one run each finished (render 20.1 s then, 18.5 s now); the second run of each did not.
-  - New in 0.18.0, so no earlier number (one 400-column table): badge count on a duckdb card 9.3 s; "rows with a
-    missing value" / "complete rows" code 1.4 / 1.9 s on duckdb and 14.5 / 28.6 s on arrow. On arrow at 400 columns
-    dplyr warns "Expression not supported in Arrow" and pulls the data into R (rows are right); at 350 columns the
-    any-missing condition did not. That code uses
-    `if_any()`, known to fail on lazy tables near 1,000 columns (comment in `R/lazy.R`; not re-run here).
+  - New in 0.18.0, so no earlier number (5,000 rows). Badge count while a lazy card opens, at first through
+    `dplyr::summarise()`, then as SQL written in `sv_lazy_na_counts()` (medians of 3): duckdb 100 columns 2.55 s,
+    now 0.05 s; duckdb 400 columns 10.52 s, now 0.18 s; arrow 100 columns 2.79 s, now 0.30 s; arrow 400 columns
+    11.50 s, now 1.12 s.
+  - "Rows with a missing value" / "complete rows" code at 400 columns: 1.4 / 1.9 s on duckdb and 14.5 / 28.6 s on
+    arrow. On arrow dplyr warns "Expression not supported in Arrow" and pulls the data into R (rows are right); at
+    350 columns the any-missing condition did not. **Accepted for 0.18:** the rows are right, dplyr warns, and the
+    card's own rows go through duckdb and do not use that code. The code uses `if_any()`, known to fail on lazy
+    tables near 1,000 columns (comment in `R/lazy.R`; not re-run here).
 
 ### 2026-12-08 - 0.16.0: the AI sees no table values unless ai_values allows them
 - **Change:** the AI schema text drops values (ranges, factor levels, example values) by default; `ai_values`
