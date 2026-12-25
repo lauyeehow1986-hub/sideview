@@ -1,3 +1,40 @@
+# sideview 0.18.0
+
+Filters can now ask for missing values.
+
+* The column filter has **is missing** and **is not missing**. For a text column you can tick "Also blank", for a
+  number column "Also Inf / -Inf", and you can type values that also count as missing (such as `-99`). The same
+  two filters work on duckdb and Arrow tables, in saved widgets and in the code.
+* The missing-value percentage on a column is now a button, on saved widgets and module canvases too. It filters to
+  the missing rows, and in the gadget and module it can also open them as a new table card.
+* For a lazy (duckdb or Arrow) table the percentage is of the whole table. Where only a preview could be counted or
+  filtered, the card says so ("preview rows only", "first N rows only").
+* Each table has a **Row filters** button: rows with any missing value, or complete cases only.
+* A join has a **Missing keys never match** button in its key check.
+
+## Behaviour change
+
+* Code for joins of duckdb and Arrow tables now says `na_matches = "na"`, so missing keys match as they do for data
+  frames. On duckdb a saved join can return more rows than before. Use "Missing keys never match" to keep them
+  apart.
+* In saved widgets and module canvases, `NaN` and `Inf` now show as themselves instead of `NA`, and `Inf` is no
+  longer counted as missing.
+* The key check of a plain join no longer matches a `NaN` key to an `NA` key.
+* The column filter compares by the column's type. In a text column `007` no longer equals `7`, in a logical column
+  only `TRUE` and `FALSE` match, and ordered factors and times of day are no longer compared by their leading number.
+* Sorting a card compares whole values (dates were compared by their year alone) and puts missing values last in
+  both directions.
+* A filter naming a column the table does not have is now refused.
+* SPSS declared-missing values (`haven_labelled_spss`) show their value in a card (they showed `NA`). They are
+  still counted as missing.
+
+## Fixes
+
+* `sideview_widget()` failed on `haven_labelled` columns.
+* The join key check of labelled keys gave wrong messages: numbers were padded to one width, and the widget said
+  dplyr would refuse a join that it accepts.
+* A duckdb or Arrow card dropped the `NaN` rows when a number column was filtered with "not equals" and a text.
+
 # sideview 0.17.0
 
 New **Export report** button, and `sv_report()` in R. It writes a Quarto file (`.qmd`) that says in plain words what

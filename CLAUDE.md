@@ -64,7 +64,12 @@ rstudio bridge: R/rstudio.R
   `sentinels` (the comma-separated text as typed). R in memory, lazy, JS and the generated code read them alike
   (`inst/extdata/filter-contract.json`). A spec R refuses raises `sv_filter_refused`: an `error` reply in
   `sideview_rows`, never the lazy-to-preview fallback. A filter naming a column the table does not have is refused
-  too. A card payload lists in `numeric_cols` the columns R filters as numbers under another class name (a
+  too. **Contract rule:** a new operator is a row in that JSON file (name, arity, column kinds, what counts as
+  missing) plus four implementations: R in memory (`R/rows.R`, `sv_filter_condition()`), lazy
+  (`sv_lazy_filter_expr()` in `R/lazy.R`), the browser (`SideviewPipeline.filterRows()`) and the generated code
+  (`headerCondition()` and the other code builders in `sv-pipeline.js`). Add cases to the file;
+  `test-filter-contract.R` holds R memory, duckdb, Arrow, `filterRows()` and the generated `dplyr::filter()` to
+  the same rows. A card payload lists in `numeric_cols` the columns R filters as numbers under another class name (a
   haven-labelled double, integer64); `VirtualTable.filterType()` reads it, `col_types` keeps the class name, and
   haven-labelled values go out as plain vectors (jsonlite cannot write the class).
   An SPSS declared-missing value (`na_values` / `na_range`) **keeps its value** in the payload; the optional card
