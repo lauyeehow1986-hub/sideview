@@ -77,6 +77,46 @@ test_that("the lazy counts take one aggregate query for the whole card, also a w
   expect_identical(queries(), 1L)
 })
 
+test_that("the lazy counts hold for awkward column names and every column kind", {
+  df <- data.frame(
+    dbl = c(1, NA, NaN, Inf, -Inf), int = c(1L, NA, 3L, 4L, 5L), big = c(1, NA, 3, 4, 5),
+    dec = c(1.5, NA, 2, NA, 3), lgl = c(TRUE, NA, FALSE, NA, TRUE), chr = c("a", "", NA, " \t\r\n", "\f"),
+    fct = factor(c("x", "", NA, " ", "y")), date = as.Date("2024-01-01") + c(0, NA, 2, 3, NA),
+    time = as.POSIXct("2024-01-01", tz = "UTC") + c(NA, 1, 2, 3, 4), stringsAsFactors = FALSE)
+  odd <- c('a "b" c', "it's", "100%", "%s %d", "two words", "select", "a.b", "back\\slash", ".sv_na1", "1a", "order")
+  for (j in seq_along(odd)) df[[odd[j]]] <- if (j %% 2) c(NA, NaN, j, NA, 1) else c("", NA, "  ", "z", NA)
+  df[["\u00e9\u03bb"]] <- c(NA, "\u00e9", " ", "", NA)
+  duck <- sv_na_duck(df)
+  con <- dbplyr::remote_con(duck)
+  DBI::dbExecute(con, paste("CREATE TABLE u AS SELECT * REPLACE",
+                            "(CAST(big AS BIGINT) AS big, CAST(dec AS DECIMAL(10, 2)) AS dec) FROM t"))
+  u <- dplyr::tbl(con, "u")
+  want <- sv_na_counts(df)
+  expect_identical(want$dbl, list(na = 2L))
+  expect_identical(want$fct, list(na = 1L, blank = 2L))
+  got <- sv_lazy_na_counts(u, rows = TRUE)
+  expect_equal(attr(got, "rows"), 5L)
+  attr(got, "rows") <- NULL
+  expect_identical(got, want)
+  # a query with its own steps: grouped and sorted
+  q <- dplyr::arrange(dplyr::group_by(dplyr::filter(u, int > 2L), lgl), dbl)
+  expect_identical(sv_lazy_na_counts(q), sv_na_counts(df[which(df$int > 2L), ]))
+  skip_if_not_installed("arrow")
+  expect_identical(sv_lazy_na_counts(arrow::arrow_table(df)), want)
+})
+
+# dbplyr takes about 10 s to build a summarise() of 400 columns: the card would not open meanwhile
+test_that("the lazy counts write their aggregate query themselves", {
+  wide <- as.data.frame(stats::setNames(
+    lapply(1:400, function(j) if (j %% 2) c(NA, 2) else c("", NA)), paste0("c", 1:400)))
+  duck <- sv_na_duck(wide)
+  testthat::local_mocked_bindings(summarise = function(...) stop("summarise() was called"),
+                                  .package = "dplyr")
+  expect_equal(sv_lazy_na_counts(duck), sv_na_counts(wide))
+  skip_if_not_installed("arrow")
+  expect_equal(sv_lazy_na_counts(arrow::arrow_table(wide)), sv_na_counts(wide))
+})
+
 sv_na_late <- function() data.frame(x = c(1:50, rep(NA, 10)), y = c(rep("a", 55), rep("", 5)))
 
 test_that("a lazy card reports the whole table, a lost link the preview", {

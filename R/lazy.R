@@ -508,12 +508,15 @@ sv_lazy_text_expr <- function(sym, kind, tz = NULL, tz_range = NULL) {
 }
 
 # Blank: empty, or only space, tab, CR, LF (what R's trimws() strips).
+sv_lazy_blank_re <- "^[ \\t\\r\\n]*$"
 sv_lazy_blank_expr <- function(text) {
-  rlang::expr(stringr::str_detect(!!text, "^[ \\t\\r\\n]*$"))
+  rlang::expr(stringr::str_detect(!!text, !!sv_lazy_blank_re))
 }
 
 # Twin of sv_na_counts(): the whole table in one aggregate query (after a 0-row read for the column
-# classes). An Arrow object goes through duckdb, as in sv_lazy_column_profile().
+# classes). An Arrow object goes through duckdb, as in sv_lazy_column_profile(). The query is written
+# here: dbplyr takes about 10 s to build a summarise() of 400 columns, and the card waits for it.
+# The conditions are those of sv_lazy_missing_expr() and sv_lazy_blank_expr().
 sv_lazy_na_counts <- function(tbl, con_env = sv_lazy_env(), rows = FALSE) {
   own_env <- missing(con_env)
   force(con_env)
@@ -530,21 +533,23 @@ sv_lazy_na_counts <- function(tbl, con_env = sv_lazy_env(), rows = FALSE) {
   cols <- names(zero)
   if (!length(cols)) return(sv_na_counts(zero))
   text <- which(vapply(zero, function(x) is.character(x) || is.factor(x), logical(1)))
-  count <- function(cond) rlang::expr(sum(if_else(!!cond, 1, 0), na.rm = TRUE))
-  missing <- lapply(cols, function(col) {
-    count(sv_lazy_missing_expr(rlang::sym(col), FALSE, sv_lazy_kind(zero[[col]]), list()))
-  })
-  # a missing value matches no pattern, so it is not counted as blank too
-  blank <- lapply(text, function(j) {
-    sym <- rlang::sym(cols[j])
-    value <- if (is.factor(zero[[j]])) sv_lazy_text_expr(sym, "other") else sym
-    count(sv_lazy_blank_expr(value))
-  })
-  # names no column has: dbplyr refuses an aggregate that reads an earlier one
-  names(missing) <- paste0(".sv_na", seq_along(missing))
-  if (length(blank)) names(blank) <- paste0(".sv_bl", seq_along(blank))
-  total <- if (rows) list(.sv_rows = rlang::expr(n()))
-  r <- dplyr::collect(dplyr::summarise(tbl, !!!c(missing, blank, total)))
+  con <- dbplyr::remote_con(tbl)
+  ident <- as.character(DBI::dbQuoteIdentifier(con, cols))
+  double <- vapply(zero, function(x) identical(sv_lazy_kind(x), "double"), logical(1))
+  missing <- paste0(ident, " IS NULL", ifelse(double, paste0(" OR isnan(", ident, ")"), ""))
+  # a factor is a duckdb enum: tested on its text. A missing value matches no pattern.
+  value <- ident[text]
+  enum <- vapply(zero[text], is.factor, logical(1))
+  value[enum] <- paste0("CAST(", value[enum], " AS VARCHAR)")
+  blank <- paste0("regexp_matches(", value, ", ", as.character(DBI::dbQuoteString(con, sv_lazy_blank_re)), ")",
+                  recycle0 = TRUE)
+  alias <- function(prefix, n) paste0(prefix, seq_len(n), recycle0 = TRUE)
+  names <- c(alias(".sv_na", length(cols)), alias(".sv_bl", length(text)))
+  select <- paste0("COUNT(CASE WHEN ", c(missing, blank), " THEN 1 END) AS ",
+                   as.character(DBI::dbQuoteIdentifier(con, names)))
+  if (rows) select <- c(select, paste("COUNT(*) AS", as.character(DBI::dbQuoteIdentifier(con, ".sv_rows"))))
+  sql <- paste0("SELECT ", paste(select, collapse = ", "), " FROM (", dbplyr::sql_render(tbl), ") AS sv_na")
+  r <- dplyr::collect(dplyr::tbl(con, dplyr::sql(sql)))
   num <- function(name) sv_lazy_count(sv_lazy_num0(r[[name]]))
   out <- stats::setNames(lapply(seq_along(cols), function(j) list(na = num(paste0(".sv_na", j)))), cols)
   for (i in seq_along(text)) out[[text[i]]]$blank <- num(paste0(".sv_bl", i))
