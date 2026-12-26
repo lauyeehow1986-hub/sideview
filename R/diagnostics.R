@@ -52,7 +52,9 @@
 #'   `relationship`, `rows` (named list of row counts per join type),
 #'   `unmatched_x`, `unmatched_y` (sample keys), `type_issues`, `hints` (list
 #'   of `fix`, `label`, `extra_x`, `extra_y`), `strict_args`, `warnings` and
-#'   `status` (`"ok"`, `"warn"` or `"error"`).
+#'   `status` (`"ok"`, `"warn"` or `"error"`). With `na_matches = "never"` and
+#'   `NaN` keys in a duckdb or Arrow table also `na_matched_x`, `na_matched_y`:
+#'   the matched rows whose key is missing.
 #'
 #'   `strict_args` is a named list with an entry per join type (`left_join`,
 #'   `inner_join`, `right_join`, `full_join`) holding the arguments a Strict

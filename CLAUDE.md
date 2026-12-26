@@ -91,6 +91,23 @@ rstudio bridge: R/rstudio.R
   The R code is `if_any(everything(), is.na)` / `if_all(everything(), ~ !is.na(.x))`, plus `isnan()` terms for the
   numeric columns on duckdb. After a join, supp merge, added column, summarise or reshape the columns are named
   (`c(...)`, the card's own under their names at that step; `chainColumns()` in `compose()`).
+  **Grouped tables:** the code runs on the user's table, and `if_any()` / `if_all()` cannot see the columns it is grouped
+  by (data frames and duckdb: `everything()` skips them, naming one is an error). R sends those names with the card,
+  only when there are any: `group_cols` in the payload (module, widget), `data-group-cols` on a gadget card; `groupCols`
+  in `setTables()`. `rowFilterCondition()` writes a term for each (`!is.na(g) & if_all(c(...), ...)`), never
+  `ungroup()`; `Pipeline.groupsOf()` and `chainColumns().groups()` follow them through derived cards, renames and
+  summarise. After a custom step that names the table the grouping is not known: a data frame is asked as the code runs
+  (`anyNA(dplyr::cur_group())`), duckdb names the columns, so a grouping column is an error and not a wrong row. Arrow's
+  `if_any()` sees grouping columns, so its code has no such terms.
+- **"Is missing" on duckdb, column type not known:** for a column a step made or overwrote (`chainColumns().typeUnknown()`)
+  `headerCondition(..., unknown)` writes a condition that reads `typeof()` in the database (`duckdbMissingByType()`):
+  `isnan()` and a text-to-number comparison are errors on the wrong type. Do not put the column's name in a
+  `dbplyr::sql()` text there: dbplyr folds `mutate(s = x) |> filter()` into one SELECT where that name is the old column.
+- **"What else counts as missing" fields** (Also blank, Also Inf / -Inf, the values box) have one implementation for the
+  header popover and each condition of the drawer's filter builder, which the list view opens: `missingFieldsHtml()` /
+  `missingFields()`; `refreshFilterRow()` shows the ones a condition's operator and column take. Change them there.
+- **Replacing a card** (`replaceCard()`) keeps the header filter only while its column has the same kind of values
+  (`filterKind()`); else the filter and its step go, undo is cleared and the one notice says so. Row filters stay.
   `sv_lazy_table_expr()` builds the row window as a balanced `is.na`/`isnan` tree, not `if_any()`.
 - **Missing-value badge:** a button on every card (`render_col_profiling()` in R/app_ui.R for the gadget,
   `naBadgeHtml()` in `addCard` for module and widget cards; change both). The card payload carries `naCounts`
@@ -111,6 +128,8 @@ rstudio bridge: R/rstudio.R
   columns. The browser decodes them once, in `addCard` (`SideviewPipeline.decodeDoubles()`); `null` still means NA.
   A server-rendered missing cell carries `data-na="1"` (text `NA`, or `NaN`), read by `cellValue()`, so the text
   "NA" stays a value. Turn a number into R's text with `numText()` (`Inf`, not `Infinity`).
+  In a list column only a cell for which `is.na()` is TRUE goes out as null: `sv_encode_list_cells()` sends `NULL` as
+  `[]` and a single `Inf` as an array of one; `sv_rows_html()` marks the missing ones.
 - **Module routing (`ns`):** every input a module canvas sends is prefixed with the container's `data-sv-ns`
   (`review-column_mapped`; the gadget's prefix is `""`). Shiny allows one handler per custom message type, so
   `onMessage()` registers each type once and routes by the `ns` field of the message to the engine registry
@@ -185,7 +204,9 @@ rstudio bridge: R/rstudio.R
   A join step's `na_never` ("Missing keys never match"; absent when off, ignored with a rule; `pipeline.setNaNever()`)
   writes `na_matches = "never"` and is read by the three twins (`na_matches =` in R, `naNever` in JS) and by the
   "Open unmatched rows" twins. With no rule NaN is its own key, as in dplyr; duckdb and Arrow match NaN to NaN even
-  under `"never"`, and the lazy check says so. `joinSig()` gains a fifth element only with the flag.
+  under `"never"`, and the lazy check says so. It then also returns `na_matched_x` / `na_matched_y`, the matched rows whose
+  key is missing (only there; absent otherwise), which `dmOrphanCount()` needs so that they are not taken off twice.
+  `joinSig()` gains a fifth element only with the flag.
   `join_diagnostics_request` is `{id, left, right, by, rule?, na_never?}` (only a single `true` counts; the reply
   echoes it) (`id` = `pipeline.joinSig()`; a rule column missing
   from a table answers `Not in <table>: <col>` like a key); the reply adds `rule`, `rule_kind`, `rule_dropped_x/y`

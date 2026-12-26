@@ -50,7 +50,9 @@ An object of class \code{sv_join_diagnostics}: a list with \code{by}
 \code{relationship}, \code{rows} (named list of row counts per join type),
 \code{unmatched_x}, \code{unmatched_y} (sample keys), \code{type_issues}, \code{hints} (list
 of \code{fix}, \code{label}, \code{extra_x}, \code{extra_y}), \code{strict_args}, \code{warnings} and
-\code{status} (\code{"ok"}, \code{"warn"} or \code{"error"}).
+\code{status} (\code{"ok"}, \code{"warn"} or \code{"error"}). With \code{na_matches = "never"} and
+\code{NaN} keys in a duckdb or Arrow table also \code{na_matched_x}, \code{na_matched_y}:
+the matched rows whose key is missing.
 
 \code{strict_args} is a named list with an entry per join type (\code{left_join},
 \code{inner_join}, \code{right_join}, \code{full_join}) holding the arguments a Strict
