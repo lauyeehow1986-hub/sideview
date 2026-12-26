@@ -1064,3 +1064,47 @@ test_that("a preset on a grouped widget card writes code for the rows the card s
   eval(parse(text = sv_grouped_code), env)
   sv_grouped_check(sv_badge_widget(sideview_widget(grp = env$grp)))
 })
+
+test_that("the opened missing rows of a duckdb card are the rows its code gives", {
+  skip_if_no_browser()
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("dbplyr")
+  data <- "big_df <- data.frame(id = 1:90, x = rep(c(1, NA, NaN), 30), s = rep(c('NA', 'a', NA, '', 'b'), 18),
+                                stringsAsFactors = FALSE)
+    con <- DBI::dbConnect(duckdb::duckdb())
+    DBI::dbWriteTable(con, 'big', big_df)
+    big <- dplyr::tbl(con, 'big')"
+  app <- sv_start_app(paste0("local({", data, "
+    shiny::shinyApp(shiny::fluidPage(sideview::sideviewUI('m', height = '700px')),
+      function(input, output, session) sideview::sideviewServer('m', cards = list(big = big)))
+  })"))
+  withr::defer(try(app$proc$kill(), silent = TRUE))
+  b <- sv_open_page(app$url, wait_for = "!!document.querySelector('.sideview-card .sideview-na-badge')")
+  withr::defer(try(b$close(), silent = TRUE))
+  env <- new.env(parent = globalenv())
+  eval(parse(text = data), env)
+  withr::defer(DBI::dbDisconnect(env$con, shutdown = TRUE))
+  # NULL and NaN are missing in the number column; the text "NA" and "" are not in the text one
+  want <- list(x = env$big_df$id[is.na(env$big_df$x)], s = env$big_df$id[is.na(env$big_df$s)])
+  expect_identical(lengths(want), c(x = 60L, s = 18L))
+  for (col in names(want)) {
+    card <- paste0("big_missing_", col)
+    sv_js(b, paste0(sv_miss_engine, ".fitAll(); true"))
+    sv_stk_click(b, sv_badge_sel("big", col))
+    sv_stk_click(b, sv_open_item)
+    vt <- paste0(sv_miss_card(card), "?.querySelector('.sideview-table')?._virtualTable")
+    expect_true(sv_wait_js(b, sprintf("!!%s && %s.getRowCount() === %d", vt, vt, length(want[[col]]))), info = col)
+    # the rows on screen, by the id they show
+    seen <- function() sv_js(b, sprintf("[...%s.querySelectorAll('tbody tr:not(.sideview-virtual-spacer)')]
+      .map(r => r.cells[%s.querySelector('th[data-col-name=\"id\"]').cellIndex].textContent.trim()).join(',')",
+      sv_miss_card(card), sv_miss_card(card)))
+    # the rows come from R in blocks: wait for the first one
+    for (try in 1:50) if (grepl("^[0-9]", seen())) break else Sys.sleep(0.2)
+    shown <- as.integer(strsplit(seen(), ",")[[1]])
+    expect_identical(shown, utils::head(want[[col]], length(shown)), info = col)
+    code <- sv_miss_generated(b)
+    eval(parse(text = code), env)
+    expect_identical(sort(dplyr::collect(env[[card]])$id), want[[col]], info = code)
+  }
+  expect_identical(attr(b, "sv_errors")(), character())
+})
