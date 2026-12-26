@@ -2784,3 +2784,81 @@ test_that("a preset on a table with no columns or no number column gives code th
     expect_equal(nrow(eval(parse(text = code), env)), 0L)
   }
 })
+
+# ---- "is missing" on a column an earlier step made or overwrote ----
+
+test_that("is_na on a duckdb column a step retyped or computed keeps the rows R keeps", {
+  skip_unless_lazy_stack()
+  df <- data.frame(id = 1:8, x = c(1, NA, 0, NaN, Inf, -99, 5, -5), y = c(1, 1, 0, 1, 1, 1, 0, 0),
+                   s = c("a", NA, "", " \t", "NA", "-99", "5", "Unknown"), stringsAsFactors = FALSE)
+  con <- DBI::dbConnect(duckdb::duckdb())
+  withr::defer(DBI::dbDisconnect(con, shutdown = TRUE))
+  DBI::dbWriteTable(con, "t", df)
+  mem <- list2env(list(t = df), parent = globalenv())
+  duck <- list2env(list(t = dplyr::tbl(con, "t")), parent = globalenv())
+  num <- list(numeric = TRUE, type = "numeric")
+  txt <- list(numeric = FALSE, type = "character")
+  mut <- function(name, expr) list(kind = "mutate", table = "t", name = name, expr = expr)
+  cases <- list(
+    list(what = "a number made text", steps = list(mut("x", "ifelse(id == 2L, NA, 'z')")), col = "x", is = num),
+    list(what = "a number made text, inf", steps = list(mut("x", "as.character(id)")), col = "x", is = num, opts = list(inf = TRUE)),
+    list(what = "a number made text, sentinels", steps = list(mut("x", "as.character(id)")), col = "x", is = num,
+         opts = list(sentinels = "3, 99", inf = TRUE)),
+    list(what = "0 / 0", steps = list(mut("r", "x / y")), col = "r", is = list(numeric = TRUE, type = "")),
+    list(what = "0 / 0, the builder's first idea of a new column", steps = list(mut("r", "x / y")), col = "r",
+         is = list(numeric = FALSE, type = "")),
+    list(what = "a number overwritten, with every option", steps = list(mut("x", "x / y")), col = "x", is = num,
+         opts = list(inf = TRUE, sentinels = "-99")),
+    list(what = "text made a number", steps = list(mut("s", "x")), col = "s", is = txt, opts = list(blank = TRUE, sentinels = "-99, 5, a")),
+    list(what = "text overwritten", steps = list(mut("s", "ifelse(id == 1L, '', s)")), col = "s", is = txt,
+         opts = list(blank = TRUE, sentinels = "NA, Unknown")),
+    list(what = "made TRUE / FALSE", steps = list(mut("x", "x > 0")), col = "x", is = num, opts = list(inf = TRUE, sentinels = "1")))
+  body <- unlist(lapply(cases, function(case) {
+    lapply(c("is_na", "not_na"), function(op) {
+      spec <- c(list(col = case$col, op = op, val = ""), case$is, case$opts)
+      lapply(c(TRUE, FALSE), function(header) {
+        if (header) spec$header <- TRUE
+        steps <- c(case$steps, list(list(kind = "filter", table = "t", combine = "and", conds = list("old"),
+                                         condCols = list(case$col), specs = list(spec))))
+        lapply(list(NULL, "duckdb"), function(kind) {
+          meta <- list(t = list(lazy = kind, codeRef = "t", colNames = I(names(df)), numericCols = I(c("id", "x", "y"))))
+          sprintf("{ const p = new P.Pipeline(); p.setTables(%s); %s.forEach(s => p.add(s)); out.push(p.compose()); }",
+                  jsonlite::toJSON(meta, auto_unbox = TRUE, null = "null"), jsonlite::toJSON(steps, auto_unbox = TRUE))
+        })
+      })
+    })
+  }))
+  code <- unlist(run_pipeline_js(paste(c("out = [];", body), collapse = "\n")))
+  expect_length(code, 8 * length(cases))
+  i <- 0
+  for (case in cases) {
+    kept <- list()
+    for (op in c("is_na", "not_na")) for (from in c("header", "builder")) {
+      info <- paste(case$what, op, from)
+      want <- eval(parse(text = code[i + 1]), mem)$id
+      got <- tryCatch(sort(dplyr::collect(eval(parse(text = code[i + 2]), duck))$id), error = function(e) "error")
+      expect_identical(got, want, info = paste(info, code[i + 2]))
+      kept[[op]] <- want
+      i <- i + 2
+    }
+    expect_setequal(unlist(kept), df$id)
+    expect_true(length(kept$is_na) < 8, info = case$what)
+  }
+  # the 0 / 0 rows are really there: is.na() alone misses them on duckdb
+  expect_true(any(grepl("isnan(r)", code, fixed = TRUE)) || any(grepl('typeof(r) %in% c("DOUBLE", "FLOAT")', code, fixed = TRUE)))
+})
+
+test_that("is_na on a column no step touched is written as before", {
+  one <- function(steps) {
+    run_pipeline_js(sprintf("const p = new P.Pipeline();
+      p.setTables({t: {lazy: 'duckdb', codeRef: 't', colNames: ['id', 'x', 's'], numericCols: ['id', 'x']}});
+      %s
+      p.add({kind:'filter', table:'t', conds:['old'], condCols:['x'], combine:'and',
+        specs:[{col:'x', op:'is_na', val:'', numeric:true, type:'numeric', inf:true, sentinels:'-99'}]});
+      out = p.compose();", steps))
+  }
+  want <- "dplyr::filter(is.na(x) | isnan(x) | isinf(x) | x %in% c(-99))"
+  expect_match(one(""), want, fixed = TRUE)
+  expect_match(one("p.add({kind:'mutate', table:'t', name:'z', expr:'x + 1'}); p.add({kind:'arrange', table:'t', cols:[{col:'x'}]});"),
+               want, fixed = TRUE)
+})

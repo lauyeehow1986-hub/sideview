@@ -136,12 +136,17 @@
   var BLANK_RE = new RegExp(BLANK_PATTERN);
 
   // is_na / not_na as R code; the twin of sv_missing_condition() (in memory) and
-  // sv_lazy_missing_expr(). `text` is the column as the text R sees, for a lazy table.
-  function missingCode(c, text, op, numeric, lazy, opts) {
+  // sv_lazy_missing_expr(). `text` is the column as the text R sees, for a lazy table. `byType`:
+  // on duckdb, a column a step made or overwrote, so its type is not known here.
+  function missingCode(c, text, op, numeric, lazy, opts, byType) {
     var sentinels = filterSentinels(opts.sentinels, numeric);
     // a box that cannot be read applies nothing
     if (sentinels.error) return 'TRUE';
     var parts = ['is.na(' + c + ')'];
+    if (lazy === 'duckdb' && byType) {
+      parts = parts.concat(duckdbMissingByType(c, numeric, opts, sentinels.values));
+      return op === 'is_na' ? parts.join(' | ') : '!(' + parts.join(' | ') + ')';
+    }
     // is.na() of a duckdb double misses NaN
     if (lazy === 'duckdb' && numeric) parts.push('isnan(' + c + ')');
     if (opts.blank) {
@@ -187,6 +192,32 @@
   // duckdb writes a NaN with the sign bit set (-a, a - a) as "-nan"
   function duckdbNanByType(x) {
     return 'typeof(' + x + ') %in% c("DOUBLE", "FLOAT") & as.character(' + x + ') %in% c("nan", "-nan")';
+  }
+
+  // What else than NULL counts as missing in such a column, as R code that runs on every type and keeps
+  // R's rows: isnan(), isinf() and a comparison of text with a number are errors in duckdb. R compares by
+  // value where the column is a number now, else by the text; only text is blank.
+  // The column stays outside the SQL text: dbplyr writes `mutate(s = x) |> filter()` as one SELECT, where
+  // "s" in the text would be the old s.
+  function duckdbMissingByType(c, numeric, opts, values) {
+    var text = 'as.character(' + c + ')';
+    var parts = [duckdbNanByType(c)];
+    if (opts.inf) parts.push('typeof(' + c + ') %in% c("DOUBLE", "FLOAT") & ' + text + ' %in% c("inf", "-inf")');
+    if (opts.blank) parts.push('stringr::str_detect(' + text + ', ' + str(BLANK_PATTERN) + ')');
+    if (values.length) {
+      parts.push(text + ' %in% c(' + values.map(function (v) { return str(numeric ? numberCode(Number(v)) : v); }).join(', ') + ')');
+      // a sentinel for text is a number only as R writes that number
+      var numbers = values.filter(function (v) {
+        return SUPP_DBL_RE.test(v) && (numeric || numberCode(Number(v)) === v);
+      }).map(function (v) { return numberCode(Number(v)); });
+      if (numbers.length) {
+        // R takes TRUE for 1 where it compares with a number
+        parts.push('stringr::str_detect(typeof(' + c + '), "^(' + (numeric ? 'BOOLEAN|' : '') +
+          'DOUBLE|FLOAT|DECIMAL.*|[A-Z]*INT(EGER)?)$") & ' +
+          'TRY_CAST(' + c + ' %AS% ' + stackSql('DOUBLE') + ') %in% c(' + numbers.join(', ') + ')');
+      }
+    }
+    return parts;
   }
 
   // Table filters (row-filter presets): no column, every column of the table is tested.
@@ -439,8 +470,10 @@
    * The header filter's condition as R code: what condition() writes, except that the value is
    * always what was typed ("NA" is that text), and that on an arrow or duckdb table (`lazy`) the
    * code keeps the rows the card shows. `type` is the column's type, `opts` {blank, inf, sentinels}.
+   * `unknown`: a step before the filter made or overwrote the column, so its type may be another one;
+   * for is_na / not_na on duckdb the code then asks for it.
    */
-  function headerCondition(col, op, val, numeric, lazy, type, opts) {
+  function headerCondition(col, op, val, numeric, lazy, type, opts, unknown) {
     var c = ident(col);
     var cls = colClass(type);
     // R's text of a logical is "TRUE" / "FALSE"; duckdb's is "true", and it reads "t" or "yes" as TRUE
@@ -454,7 +487,7 @@
         // R's %in% matches no date-time against text; the database would read the text as a time
         if (cls === 'datetime') o = { blank: o.blank, inf: o.inf };
       }
-      return missingCode(c, text, op, cls ? cls === 'number' : !!numeric, lazy, o);
+      return missingCode(c, text, op, cls ? cls === 'number' : !!numeric, lazy, o, unknown);
     }
     if (op === 'contains') {
       if (lazy && !numeric && cls === 'logical') {
@@ -748,7 +781,8 @@
               ctx.rowAnyGroup);
           }
           if (sp && (sp.header || sp.op === 'is_na' || sp.op === 'not_na')) {
-            return headerCondition(sp.col, sp.op, sp.val, sp.numeric, ctx.kind, sp.type, sp);
+            return headerCondition(sp.col, sp.op, sp.val, sp.numeric, ctx.kind, sp.type, sp,
+              !!ctx.typeUnknown && ctx.typeUnknown(sp.col));
           }
           return sp && sp.op === 'contains'
             ? condition(sp.col, sp.op, sp.val, sp.numeric, ctx.kind)
@@ -2219,6 +2253,11 @@
         own: function () { return own.map(function (c) { return c.name; }); },
         numeric: function () { return own.filter(function (c) { return c.numeric; }).map(function (c) { return c.name; }); },
         unknown: function () { return own.filter(function (c) { return c.unknown; }).map(function (c) { return c.name; }); },
+        // may the column have another type here than on the card? Not answered for a card without column names.
+        typeUnknown: function (name) {
+          if (!(meta.colNames || []).length) return false;
+          return !own.some(function (c) { return c.name === name && !c.unknown; });
+        },
         groups: function () { return own.filter(function (c) { return c.group; }).map(function (c) { return c.name; }); },
         all: function () { return all && all.slice(); },
         step: function (s) {
@@ -2361,7 +2400,7 @@
         var named = cols.narrowed || (kind !== 'arrow' && grouped.length) || (kind === 'duckdb' && maybe);
         var vs = verbs(s, ident, { kind: kind, rowCols: named ? cols.own() : null, rowNumeric: cols.numeric(),
           rowUnknown: cols.unknown(), rowGroups: grouped,
-          rowAnyGroup: maybe && !(named && cols.own().length) });
+          rowAnyGroup: maybe && !(named && cols.own().length), typeUnknown: cols.typeUnknown });
         cols.step(s);
         if (s.kind === 'reshape' && kind === 'arrow' && vs.length) {
           // arrow has no pivot: bring the data into R first (duckdb pivots in SQL).
