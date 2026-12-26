@@ -1291,7 +1291,11 @@ test_that("with shortcuts off, f, t and d on a list heading change nothing", {
              cls: c.className, theme: document.documentElement.getAttribute('data-theme') || '' }; })()", sv_eng))
   settle <- function() expect_true(sv_wait_js(b, "new Promise(r => requestAnimationFrame(() => setTimeout(() => r(true), 0)))"))
   focus_heading <- function() sv_js(b, "document.querySelector('.sideview-listview h2').focus(); true")
-  # control: with shortcuts ON the same keys, pressed on the same list heading, do act (so the test below can fail)
+  # control: with shortcuts ON the same keys, pressed on the same list heading, do act (so the test below can fail).
+  # They are off by default in the list view, so turn them on; the stored choice is removed again after.
+  withr::defer(try(sv_js(b, "localStorage.removeItem('sideview.shortcuts'); true"), silent = TRUE), priority = "first")
+  sv_js(b, paste0(sv_eng, ".setShortcuts(true); true"))
+  expect_true(sv_js(b, paste0(sv_eng, ".shortcutsOn()")))
   focus_heading()
   on_before <- state()
   sv_key(b, "d", text = "d")

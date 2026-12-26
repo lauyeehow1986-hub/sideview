@@ -44,39 +44,55 @@ labs <- data.frame(
 )
 '
 
+# The url a child wrote, or NULL while there is none to read yet: no file, or one that cannot be
+# opened (Windows can hold a just-renamed file for a moment) or does not hold a whole url.
+sv_read_app_url <- function(path) {
+  line <- tryCatch(readLines(path, n = 1L, warn = FALSE),
+                   warning = function(w) NULL, error = function(e) NULL)
+  if (length(line) == 1L && grepl("^http://127\\.0\\.0\\.1:[0-9]+/?$", line)) line
+}
+
 # Start the gadget app in a background R process; returns list(proc, url).
+# Shiny picks the port in the child and the child says which: it writes the url once its server
+# listens. Do not draw a port here (httpuv::randomPort() follows the global seed, which the fixture
+# sets, so separate R processes drew the same ports and could open each other's apps).
 sv_start_app <- function(app_expr = "sideview(patients, visits, labs, run = FALSE)", app_file = NULL) {
-  port <- httpuv::randomPort()
+  url_file <- tempfile("sv-app-url-")
+  on.exit(unlink(c(url_file, paste0(url_file, ".tmp"))), add = TRUE)
   proc <- callr::r_bg(
-    function(root, fixture, app_expr, app_file, port) {
+    function(root, fixture, app_expr, app_file, url_file) {
       if (nzchar(root)) {
         suppressMessages(pkgload::load_all(root, quiet = TRUE, export_all = FALSE))
       } else {
         suppressMessages(library(sideview))
       }
       eval(parse(text = fixture), envir = globalenv())
-      if (!is.null(app_file)) {
-        return(shiny::runApp(dirname(app_file), port = port, launch.browser = FALSE))
+      # written then renamed, so the parent never reads half a url
+      report <- function(url) {
+        writeLines(url, paste0(url_file, ".tmp"))
+        file.rename(paste0(url_file, ".tmp"), url_file)
       }
-      app <- eval(parse(text = app_expr), envir = globalenv())
-      shiny::runApp(app, port = port, launch.browser = FALSE)
+      app <- if (!is.null(app_file)) dirname(app_file) else eval(parse(text = app_expr), envir = globalenv())
+      shiny::runApp(app, host = "127.0.0.1", launch.browser = report)
     },
     args = list(root = sv_pkg_root(), fixture = sv_fixture_code, app_expr = app_expr,
-                app_file = app_file, port = port),
+                app_file = app_file, url_file = url_file),
     stdout = "|", stderr = "|"
   )
-  url <- sprintf("http://127.0.0.1:%d", port)
+  url <- NULL
   started <- Sys.time()
   ok <- FALSE
-  # 480 tries: minutes, not seconds (a cold R start is slow under load, and on
-  # Windows a refused connection alone takes about 2 s).
-  for (i in 1:480) {
+  # minutes, not seconds: a cold R start is slow under load
+  while (as.numeric(difftime(Sys.time(), started, units = "secs")) < 1080) {
     if (!proc$is_alive()) break
-    con <- url(url)
-    ok <- tryCatch(length(readLines(con, n = 1, warn = FALSE)) > 0,
-                   warning = function(w) FALSE, error = function(e) FALSE)  # not listening yet
-    try(close(con), silent = TRUE)
-    if (isTRUE(ok)) break
+    if (is.null(url)) url <- sv_read_app_url(url_file)
+    if (!is.null(url)) {
+      con <- url(url)
+      ok <- tryCatch(length(readLines(con, n = 1, warn = FALSE)) > 0,
+                     warning = function(w) FALSE, error = function(e) FALSE)  # not answering yet
+      try(close(con), silent = TRUE)
+      if (isTRUE(ok)) break
+    }
     Sys.sleep(0.25)
   }
   if (!isTRUE(ok)) {
@@ -93,9 +109,9 @@ sv_start_app <- function(app_expr = "sideview(patients, visits, labs, run = FALS
       proc$get_result()
       "none (the app returned)"
     }, error = function(e) conditionMessage(e))
-    stop(sprintf("sideview test app failed to start: the process %s; exit status %s; port %d; waited %.1f s\nstderr: %s\nR error: %s",
+    stop(sprintf("sideview test app failed to start: the process %s; exit status %s; %s; waited %.1f s\nstderr: %s\nR error: %s",
                  if (died) "died" else "was still running at the time limit",
-                 format(status %||% NA), port, waited, err, child))
+                 format(status %||% NA), if (is.null(url)) "no url from the app" else url, waited, err, child))
   }
   list(proc = proc, url = url)
 }
