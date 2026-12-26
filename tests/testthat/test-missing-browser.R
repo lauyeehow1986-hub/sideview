@@ -375,7 +375,7 @@ test_that("the popover fits and nothing covers its controls, in a widget at each
     sv_miss_type(b, ".sideview-filter-sentinels", "-99")
     sv_stk_click(b, ".sideview-filter-apply")
     expect_identical(sv_miss_rows(b, "mem"), sv_miss_want(df, col = "n", op = "is_na", inf = TRUE, sentinels = "-99"),
-                     info = size[1])
+                     info = paste(size[1]))
     expect_match(sv_miss_generated(b), "dplyr::filter(is.na(n) | is.infinite(n) | n %in% c(-99))", fixed = TRUE)
     expect_identical(attr(b, "sv_errors")(), character())
   }
@@ -599,9 +599,9 @@ test_that("the row-filter menu fits and works in a widget at each size", {
         h = document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2); return !h || !(h === e || e.contains(h)); }).length;
       return { inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
                covered: covered }; })()")
-    expect_identical(fit, list(inside = TRUE, covered = 0L), info = size[1])
+    expect_identical(fit, list(inside = TRUE, covered = 0L), info = paste(size[1]))
     sv_stk_click(b, ".sideview-row-filter-menu [data-row-filter=\"any_na\"]")
-    expect_identical(sv_miss_rows(b, "mem"), sv_miss_want(df, op = "any_na"), info = size[1])
+    expect_identical(sv_miss_rows(b, "mem"), sv_miss_want(df, op = "any_na"), info = paste(size[1]))
     expect_match(sv_miss_generated(b), "dplyr::if_any(dplyr::everything(), is.na)", fixed = TRUE)
     expect_identical(attr(b, "sv_errors")(), character())
   }
@@ -1106,5 +1106,90 @@ test_that("the opened missing rows of a duckdb card are the rows its code gives"
     eval(parse(text = code), env)
     expect_identical(sort(dplyr::collect(env[[card]])$id), want[[col]], info = code)
   }
+  expect_identical(attr(b, "sv_errors")(), character())
+})
+
+# ---- a replaced card whose filtered column has another type ----
+
+sv_retype_app <- "local({
+  num <- data.frame(id = 1:30, x = c(1, NA, Inf, -99, 5, 6), v = c(1, NA))
+  int <- transform(num, x = rep(c(2L, NA, 3L, -99L, 5L, 6L), 5))
+  txt <- transform(num, x = ifelse(is.na(x), NA, as.character(x)))
+  con <- DBI::dbConnect(duckdb::duckdb())
+  for (n in c('num', 'int', 'txt')) DBI::dbWriteTable(con, n, get(n))
+  shiny::shinyApp(shiny::fluidPage(sideview::sideviewUI('m', height = '800px')), function(input, output, session) {
+    p <- sideview::sideviewServer('m', cards = list(mem = num, duck = dplyr::tbl(con, 'num')))
+    shiny::observeEvent(input$to, {
+      sideview::sv_replace_card(p, 'mem', get(input$to))
+      sideview::sv_replace_card(p, 'duck', dplyr::tbl(con, input$to))
+    })
+  })
+})"
+
+test_that("replacing a card drops the filter of a column with another type, and only that one", {
+  skip_if_no_browser()
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("dbplyr")
+  app <- sv_start_app(sv_retype_app)
+  withr::defer(try(app$proc$kill(), silent = TRUE))
+  b <- sv_open_page(app$url, wait_for = "document.querySelectorAll('.sideview-card .sideview-row-filter-btn').length === 2")
+  withr::defer(try(b$close(), silent = TRUE))
+  sv_js(b, sprintf("(() => { const e = %s; window.svToasts = []; const show = e.showToast.bind(e);
+    e.showToast = function (text) { svToasts.push(text); return show.apply(null, arguments); }; return true; })()", sv_miss_engine))
+  sv_rows_log_start(b)
+  type <- function(card) sv_js(b, sprintf("%s.querySelector('th[data-col-name=\"x\"]').dataset.colType + '/' +
+    %s.querySelector('.sideview-table')._virtualTable.filterType('x')", sv_miss_card(card), sv_miss_card(card)))
+  filters <- function(card) sv_js(b, sprintf("%s.pipeline.steps.filter(s => s.kind === 'filter' && s.table === '%s').length",
+                                             sv_miss_engine, card))
+  active <- function(card) sv_js(b, sprintf("%s.querySelectorAll('.sideview-filter-btn.active').length", sv_miss_card(card)))
+  swap <- function(to) {
+    sv_js(b, sprintf("%s.querySelectorAll('.sideview-table').forEach(t => { t.svOld = true; }); true", "document"))
+    sv_js(b, sprintf("Shiny.setInputValue('to', '%s'); true", to))
+    expect_true(sv_wait_js(b, "[...document.querySelectorAll('.sideview-card .sideview-table')].every(t => !t.svOld && t._virtualTable)"), info = to)
+  }
+  said <- function() {
+    out <- unlist(sv_js(b, "svToasts.splice(0)"))
+    if (is.null(out)) character() else out
+  }
+  cards <- c("mem", "duck")
+  for (card in cards) {
+    sv_miss_open(b, card, "x")
+    sv_miss_choose(b, "is_na")
+    sv_stk_click(b, ".sideview-filter-inf")
+    sv_miss_type(b, ".sideview-filter-sentinels", "-99")
+    sv_stk_click(b, ".sideview-filter-apply")
+    sv_wait_rows(b, card, 15L)
+  }
+  said()
+  # whole numbers are still numbers: the filter stays, on the new rows
+  swap("int")
+  for (card in cards) {
+    sv_wait_rows(b, card, 10L)
+    expect_equal(c(filters(card), active(card)), c(1, 1), info = card)
+  }
+  expect_identical(said(), character())
+  # text: the filter goes with its step, the card shows all its rows, and one message says so
+  swap("txt")
+  for (card in cards) {
+    sv_wait_rows(b, card, 30L)
+    expect_equal(c(filters(card), active(card)), c(0, 0), info = paste(card, type(card)))
+  }
+  expect_setequal(said(), paste0(cards, " refreshed: the filter on x is off, its type changed"))
+  expect_false(sv_js(b, paste0(sv_miss_engine, ".pipeline.canUndo()")))
+  sv_js(b, paste0(sv_miss_engine, ".setView('list'); true"))
+  for (card in cards) expect_identical(sv_miss_sentence(b, card), "", info = card)
+  sv_js(b, paste0(sv_miss_engine, ".setView('canvas'); true"))
+  # a row preset is about every column: it stays whatever the types are
+  for (card in cards) {
+    sv_miss_pick(b, card, "any_na")
+    sv_wait_rows(b, card, 15L)
+  }
+  said()
+  swap("num")
+  for (card in cards) {
+    sv_wait_rows(b, card, 15L)
+    expect_equal(filters(card), 1, info = card)
+  }
+  expect_identical(said(), character())
   expect_identical(attr(b, "sv_errors")(), character())
 })

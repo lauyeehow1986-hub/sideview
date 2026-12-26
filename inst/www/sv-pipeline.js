@@ -5714,6 +5714,7 @@
     filterRows: filterRows,
     filterSentinels: filterSentinels,
     missingKind: missingKind,
+    colClass: colClass,
     sayFilter: sayFilter,
     sortRows: sortRows,
     decodeDoubles: decodeDoubles,

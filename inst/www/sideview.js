@@ -5165,6 +5165,9 @@ function sendToShiny(name, value) {
     this.renderRules();
   };
 
+  // What a header filter was made for: a number, text, ... (the type itself where the filters know no more).
+  function filterKind(type) { return global.SideviewPipeline.colClass(type) || String(type || ''); }
+
   function stepsPhrase(n) { return n + ' step' + (n === 1 ? '' : 's') + ' disabled'; }
 
   /**
@@ -5196,6 +5199,8 @@ function sendToShiny(name, value) {
     };
     var oldVt = el._virtualTable;
     var view = cardViewOf(el);
+    var oldType = {};
+    view.filters.forEach(function (v) { if (v.col) oldType[v.col] = oldVt.filterType(v.col); });
     var oldColumns = [];
     el.querySelectorAll('.sideview-col-port').forEach(function (port) {
       if (port.dataset && port.dataset.colName !== undefined) oldColumns.push(port.dataset.colName);
@@ -5286,12 +5291,21 @@ function sendToShiny(name, value) {
     var keepFilter = view.filters.filter(function (v) {
       return global.SideviewPipeline.isTableOp(v.op) || (columns.indexOf(v.col) >= 0 && stillOn('filter', v.col));
     })[0];
+    // a filter made for a number says nothing about text (R refuses it): it goes, with its step
+    var retyped = null;
+    if (keepFilter && keepFilter.col && nvt &&
+        filterKind(oldType[keepFilter.col]) !== filterKind(nvt.filterType(keepFilter.col))) {
+      retyped = keepFilter.col;
+      keepFilter = undefined;
+      // undo would bring the step back for the old data, as with a disabled one
+      if (this.pipeline.removeKey(headerFilterKey(name), 'filter')) this.pipeline.clearHistory();
+    }
     if (keepSort || keepFilter) this.applyCardView(nel, keepSort, keepFilter);
     this.resetDataCaches();
-    if (out.disabled.length) {
-      this.showToast(name + ' refreshed: ' + stepsPhrase(out.disabled.length) +
-        ' (' + out.missing.join(', ') + ' not found)', 'warning');
-    }
+    var said = [];
+    if (out.disabled.length) said.push(stepsPhrase(out.disabled.length) + ' (' + out.missing.join(', ') + ' not found)');
+    if (retyped !== null) said.push('the filter on ' + retyped + ' is off, its type changed');
+    if (said.length) this.showToast(name + ' refreshed: ' + said.join('; '), 'warning');
     this.scheduleConnectorUpdate();
     this.scheduleSnapshot();
     return out;
