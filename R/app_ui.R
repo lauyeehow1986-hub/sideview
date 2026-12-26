@@ -217,10 +217,16 @@ sv_rows_html <- function(df, col_names, n) {
     missing <- logical(length(rows))
     # a declared missing value (SPSS) shows its value and is marked apart: filters go by the value
     haven <- inherits(values, "haven_labelled")
+    # in a list column is.na() is TRUE for a cell that is one NA
+    list_na <- is.list(values) && is.null(dim(values))
+    if (list_na) list_na <- is.na(values)
     declared <- logical(length(rows))
     text <- vapply(rows, function(r) {
       val <- values[r]
-      if (is.null(val) || length(val) == 0L) {
+      if (isTRUE(list_na[r])) {
+        missing[r] <<- TRUE
+        "NA"
+      } else if (is.null(val) || length(val) == 0L) {
         ""
       } else if (is.list(val) || length(val) > 1L) {
         "[list]"

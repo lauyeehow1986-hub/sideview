@@ -215,3 +215,37 @@ test_that("counting an arrow card reads the factor levels only for a table the s
   # the cached table still has its levels
   expect_identical(attr(sv_lazy_tbl(card$source, env, card$id), "sv_factors")$f$levels, "a")
 })
+
+test_that("the browser counts a list column's missing cells as is.na() does", {
+  df <- data.frame(id = 1:7)
+  df$l <- list(NULL, 1:2, NA, "a", list(NA), Inf, NaN)
+  want <- which(is.na(df$l))
+  expect_identical(want, c(3L, 7L))
+  expect_equal(sv_na_counts(df)$l$na, 2)
+  expect_equal(sv_column_profile(df$l)$n_missing, 2)
+  expect_identical(sv_rows_order(df, filter = list(col = "l", op = "is_na", val = "")), want)
+  js <- function(df) run_pipeline_js(paste(wire_js(df, "d"),
+    "out = {n: P.columnProfile(d.l, 'list').n_missing,",
+    "is_na: P.filterRows(d, {l: 'list'}, {col: 'l', op: 'is_na', val: ''}),",
+    "not_na: P.filterRows(d, {l: 'list'}, {col: 'l', op: 'not_na', val: ''}),",
+    "any: P.filterRows(d, {id: 'integer', l: 'list'}, {op: 'any_na'})};"))
+  got <- js(df)
+  expect_equal(got$n, 2)
+  expect_equal(unlist(got$is_na) + 1, want)
+  expect_equal(unlist(got$not_na) + 1, setdiff(1:7, want))
+  expect_equal(unlist(got$any) + 1, want)
+  # a column with nothing but NULL has no missing cell
+  none <- data.frame(id = 1:2)
+  none$l <- list(NULL, NULL)
+  expect_equal(js(none)$n, 0)
+  expect_equal(sv_na_counts(none)$l$na, 0 * length(sv_na_counts(none)$l$na))
+  # the server-rendered cell of a gadget card carries the same mark
+  cells <- regmatches(html <- as.character(sv_rows_html(df, "l", 7)), gregexpr("<td[^>]*>", html))[[1]]
+  expect_identical(which(grepl("data-na=\"1\"", cells, fixed = TRUE)), want)
+  # other cards go out as before, byte for byte
+  plain <- list(data = sv_na_df())
+  expect_identical(sv_encode_card(plain)$data$s, plain$data$s)
+  whole <- data.frame(id = 1:2)
+  whole$l <- list(1:2, NA)
+  expect_identical(sv_encode_card(list(data = whole))$data, whole)
+})

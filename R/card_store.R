@@ -302,9 +302,25 @@ sv_encode_doubles <- function(df) {
   df
 }
 
+# The cells of a list column that JSON would write as null although is.na() does not call them missing
+# (NULL, a single Inf): NULL goes out as an empty array, another value as an array of one. The browser
+# takes null, and only null, as missing.
+sv_encode_list_cells <- function(x) {
+  alone <- function(v) is.null(v) || (is.atomic(v) && length(v) == 1L && (is.na(v) || is.infinite(v)))
+  at <- which(vapply(x, alone, NA) & !is.na(x))
+  if (length(at)) {
+    x <- as.list(unclass(x))
+    x[at] <- lapply(x[at], function(v) if (is.null(v)) list() else list(v))
+  }
+  x
+}
+
 # A card payload with its data encoded; `encoded` names the changed columns (absent when none).
 sv_encode_card <- function(card) {
   if (!is.data.frame(card$data)) return(card)
+  for (col in which(vapply(card$data, function(x) is.list(x) && !is.data.frame(x) && !inherits(x, "POSIXlt"), NA))) {
+    card$data[[col]] <- sv_encode_list_cells(card$data[[col]])
+  }
   changed <- names(card$data)[vapply(card$data, sv_has_special, logical(1))]
   if (length(changed)) {
     card$data <- sv_encode_doubles(card$data)
