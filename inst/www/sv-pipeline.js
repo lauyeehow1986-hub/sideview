@@ -2872,7 +2872,12 @@
       return /^[-+]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][-+]?[0-9]+)?$/.test(String(v).trim()) && isFinite(Number(v));
     }
     function valueCode(v, kind) {
-      if (kind === 'numeric') return isNumberText(v) ? String(Number(v)) : str(v);
+      if (kind === 'numeric') {
+        // as the card's check reads it: "Inf" is the number, and in quotes it would make the whole set text
+        var num = rNumber(v);
+        if (num === Infinity || num === -Infinity) return numberCode(num);
+        return isNumberText(v) ? String(Number(v)) : str(v);
+      }
       if (kind === 'Date') {
         var d = dateText(v);
         return d === null ? str(v) : 'as.Date(' + str(d) + ')';
@@ -2899,6 +2904,8 @@
       }
       if (rule.kind === 'in_set') {
         var set = Array.isArray(rule.set) ? rule.set : [];
+        // NaN is a missing value, which fails this rule on the card: in the set it would pass
+        if (kind === 'numeric') set = set.filter(function (v) { var x = rNumber(v); return x === null || !isNaN(x); });
         if (!set.length) { note(where + 'the rule has no allowed values, so it is left out'); return null; }
         return { mark: m, call: pb('col_vals_in_set', ['columns = ' + dmColumns(cols),
           'set = c(' + set.map(function (v) { return valueCode(v, kind); }).join(', ') + ')'],
