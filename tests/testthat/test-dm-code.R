@@ -412,6 +412,7 @@ dm_orphan_run <- function(ch, p, by, swap = FALSE, rule = NULL) {
 }
 
 test_that("the orphan note appears exactly when dm_examine_constraints() fails the join's key", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("dm")
   num <- function(...) data.frame(id = c(...))
   two <- function(a, b) data.frame(a = a, b = b)
@@ -448,6 +449,7 @@ test_that("the orphan note appears exactly when dm_examine_constraints() fails t
 })
 
 test_that("with a date rule, a row the rule drops is not taken for an orphan", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("dm")
   day <- function(...) as.Date("2026-01-01") + c(...)
   p <- data.frame(id = c(1, 2), from = day(0, 0), to = day(10, 10))
@@ -464,6 +466,7 @@ test_that("with a date rule, a row the rule drops is not taken for an orphan", {
 })
 
 test_that("with several key columns and missing parts on both sides an orphan can go unseen", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("dm")
   # one (1, NA) child row has a partner in the parent; the counts cannot tell such a row from one
   # with none, so each is taken to have none: the note is never wrong, but here it is not written
@@ -828,6 +831,7 @@ test_that("a dm of zero-row tables round-trips", {                              
 })
 
 test_that("a duckdb-backed dm round-trips with no notes", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("dm")
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")

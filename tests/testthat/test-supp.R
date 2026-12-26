@@ -1177,6 +1177,7 @@ test_that("suppCheck: a key value R may write differently is not ok (rule 7)", {
 })
 
 test_that("sv_inexact_cols() names each double column 16-digit JSON does not carry exactly", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("htmlwidgets")
   set.seed(20261122)
   r <- c(runif(150) * 10^sample(-20:20, 150, TRUE), round(runif(50) * 1e6) / 8,
@@ -1425,6 +1426,7 @@ test_that("suppCheck: rule 7 checks the sure region on an IDVARVAL the browser m
 })
 
 test_that("suppNumSure(): every text the browser calls sure is the double R reads", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   # random decimal texts: 1 to 20 significant digits, exponents across the double range, in
   # scientific, integer-mantissa, fixed (with and without trailing zeros) and leading-zero forms;
   # plus the exact texts of dyadic fractions and of integers, which are the sure region
@@ -1801,6 +1803,7 @@ test_that("server answers supp_check_request", {
 })
 
 test_that("server says combine_supp() needs data frames for a lazy card, also after a lost link", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   cs_last <- function(session) {

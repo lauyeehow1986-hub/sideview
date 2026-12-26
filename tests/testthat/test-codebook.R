@@ -276,6 +276,7 @@ test_that("the JS codebook row takes a table size like n_total", {
 })
 
 test_that("the server profiles columns on the full data and exports the codebook", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   patients <- data.frame(patient_id = 1:800, age = c(rep(40:79, 20)), sex = rep(c("M", "F", " m", NA), 200))
   visits <- data.frame(pid = c(1, 1, 2), visit = c("v1", "v2", "v1"))
   cards <- list(sv_normalize(patients, name = "patients"), sv_normalize(visits, name = "visits"))

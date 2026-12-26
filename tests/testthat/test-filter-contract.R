@@ -11,6 +11,7 @@ test_that("R in memory keeps the contract's rows", {
 })
 
 test_that("duckdb and arrow cards keep the contract's rows", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   skip_if_not_installed("arrow")
   for (case in filter_contract()$cases) for (kind in c("duckdb", "arrow")) {
@@ -51,6 +52,7 @@ test_that("the browser filter reads the cells of a server-rendered card the same
 })
 
 test_that("the generated filter() keeps the contract's rows on every backend", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   skip_if_not_installed("arrow")
   skip_if_not_installed("stringr")
@@ -61,6 +63,7 @@ test_that("the generated filter() keeps the contract's rows on every backend", {
 })
 
 test_that("a NaN of either sign is the text NaN, as in R", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   skip_if_not_installed("arrow")
   skip_if_not_installed("stringr")

@@ -48,6 +48,7 @@ test_that("sv_na_counts() counts an SPSS declared-missing value", {
 })
 
 test_that("the lazy counts equal the in-memory ones on duckdb and arrow, also with 0 rows", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   df <- sv_na_df()
   duck <- sv_na_duck(df)
   expect_equal(sv_lazy_na_counts(duck), sv_na_want())
@@ -58,6 +59,7 @@ test_that("the lazy counts equal the in-memory ones on duckdb and arrow, also wi
 })
 
 test_that("the lazy counts take one aggregate query for the whole card, also a wide one", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   wide <- as.data.frame(stats::setNames(
     lapply(1:400, function(j) if (j %% 2) c(NA, 2) else c("", NA)), paste0("c", 1:400)))
   duck <- sv_na_duck(wide)
@@ -78,6 +80,7 @@ test_that("the lazy counts take one aggregate query for the whole card, also a w
 })
 
 test_that("the lazy counts hold for awkward column names and every column kind", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   df <- data.frame(
     dbl = c(1, NA, NaN, Inf, -Inf), int = c(1L, NA, 3L, 4L, 5L), big = c(1, NA, 3, 4, 5),
     dec = c(1.5, NA, 2, NA, 3), lgl = c(TRUE, NA, FALSE, NA, TRUE), chr = c("a", "", NA, " \t\r\n", "\f"),
@@ -107,6 +110,7 @@ test_that("the lazy counts hold for awkward column names and every column kind",
 
 # dbplyr takes about 10 s to build a summarise() of 400 columns: the card would not open meanwhile
 test_that("the lazy counts write their aggregate query themselves", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   wide <- as.data.frame(stats::setNames(
     lapply(1:400, function(j) if (j %% 2) c(NA, 2) else c("", NA)), paste0("c", 1:400)))
   duck <- sv_na_duck(wide)

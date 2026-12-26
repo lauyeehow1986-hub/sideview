@@ -56,6 +56,7 @@ test_that("ASCII fixtures give ASCII lines of at most 100 characters", {
 })
 
 test_that("lazy tables give the same lines and are profiled lazily", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")

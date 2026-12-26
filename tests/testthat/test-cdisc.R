@@ -367,6 +367,7 @@ test_that("xpt round trip keeps labels", {
 })
 
 test_that("parquet is lazy by default and eager on request", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("arrow")
   skip_if_not_installed("withr")
   f <- sv_cdisc_fixtures()
@@ -526,6 +527,7 @@ test_that("column names are matched whatever their case", {
 })
 
 test_that("lower-case names work for lazy tables too", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("withr")
@@ -664,6 +666,7 @@ test_that("a lower-case SPECIES column still flips the canvas to SEND", {
 })
 
 test_that("a lower-case SPECIES column flips a lazy canvas too", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("withr")
@@ -718,6 +721,7 @@ test_that("suppqual targets follow rdomains", {
 })
 
 test_that("a lazy SUPPQUAL with three RDOMAINs has every one, as in memory", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")

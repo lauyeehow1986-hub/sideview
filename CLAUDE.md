@@ -467,6 +467,9 @@ rstudio bridge: R/rstudio.R
 - R: `& "C:\Program Files\R\R-4.5.2\bin\Rscript.exe"`
 - Tests: `Rscript -e "devtools::test()"`; full check: `Rscript -e "devtools::check()"`.
   Real-browser tests are skipped "on CRAN": set `NOT_CRAN=true` to run them.
+- **Slow tests:** a test of more than about a second calls `skip_on_cran()`, and its file goes in the `slow` list of
+  `.github/scripts/run-lazy-tests.R` (the "slow tests" CI job runs those files with `NOT_CRAN=true` and fails on a CRAN
+  skip). With `NOT_CRAN=false` all test files together should stay under about 5 minutes.
 - Accessibility tests: `test-a11y-browser.R` (AX tree, keys, axe-core). Install `npm install --no-save axe-core@4.10.3`
   or set `SV_AXE_PATH`. An accepted axe rule goes in `SV_AXE_ACCEPTED` with its reason.
 - Prefer real input (`b$Input$dispatchMouseEvent` via chromote) over `dispatchEvent` in browser tests —

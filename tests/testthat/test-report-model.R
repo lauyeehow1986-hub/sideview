@@ -62,6 +62,7 @@ test_that("an unknown hidden column warns once, a repeated card name shows no ro
 })
 
 test_that("a lazy table shows a few rows and is not checked in a join", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   con <- DBI::dbConnect(duckdb::duckdb())
@@ -150,6 +151,7 @@ test_that("code that is NA, NULL or not a string is written as no code", {
 })
 
 test_that("one bare lazy table is one table, not a list of its parts", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   con <- DBI::dbConnect(duckdb::duckdb())

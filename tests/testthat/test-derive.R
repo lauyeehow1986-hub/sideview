@@ -18,6 +18,7 @@ test_that("unmatched with no rule equals n_x - matched_x, NA matching NA", {
 })
 
 test_that("with a rule, unmatched + outside_window partition what the rule drops", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   for (kind in c("Date", "date-time", "numeric")) {
     t <- rule_tables(kind, 7)
     for (rule in rule_cases()) {
@@ -225,6 +226,7 @@ test_that("SUPP offers: orphans and bad IDVARVAL, no plan", {
 })
 
 test_that("the join and SUPP replies carry derive_offers, [] when empty, none on an error", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   f <- derive_fx()
   sf <- derive_supp_fx()
   cards <- sv_normalize_cards(list(ae = f$ae, dm = f$dm, sae = sf$ae, suppae = sf$supp))
@@ -265,6 +267,7 @@ test_that("the join and SUPP replies carry derive_offers, [] when empty, none on
 })
 
 test_that("the module path carries derive_offers on both replies", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   f <- derive_fx()
   sf <- derive_supp_fx()
   shiny::testServer(sideviewServer, args = list(id = "cv",
@@ -293,6 +296,7 @@ stack_store <- function(tags = NULL) {
 }
 
 test_that("stack derive card: name, rows, tag, args", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   req <- list(op = "stack", inputs = list("wave1", "wave2"), args = list(fixes = list()))
   card <- sv_derive_card(req, stack_store(c("AE", "AE")), NULL)
   expect_equal(card$name, "wave1_stacked")
@@ -396,6 +400,7 @@ test_that("stack_check_request replies with the columns, counts, text and code; 
 })
 
 test_that("compare_request replies with the key, counts, text and code; Open adds the card", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   cards <- sv_normalize_cards(list(
     cut1 = data.frame(USUBJID = paste0("S", 1:4), AESEV = c("MILD", "MILD", "SEVERE", "MILD"), stringsAsFactors = FALSE),
     cut2 = data.frame(USUBJID = paste0("S", 2:5), AESEV = c("MILD", "MODERATE", "SEVERE", "MILD"), stringsAsFactors = FALSE)))
@@ -455,6 +460,7 @@ test_that("compare_request replies with the key, counts, text and code; Open add
 })
 
 test_that("compare_request with no compared column sends per_column as {} and compared as []", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   cards <- sv_normalize_cards(list(k1 = data.frame(id = 1:3), k2 = data.frame(id = 2:4)))
   shiny::testServer(sideview_server(cards), {
     session$setInputs(compare_request = list(id = "n1", old = "k1", new = "k2", by = list("id")))

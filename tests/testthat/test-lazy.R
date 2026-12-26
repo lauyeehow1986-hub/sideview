@@ -1,5 +1,5 @@
 # Tests that take more than about a second call skip_on_cran(): they compare many
-# cases against the in-memory results. The "lazy tests" CI job runs this whole file
+# cases against the in-memory results. The "slow tests" CI job runs this whole file
 # (.github/scripts/run-lazy-tests.R). Do the same for a new slow test.
 
 # Lazy (arrow / duckdb) cards keep their source so later code can use the whole
@@ -379,6 +379,7 @@ test_that("lazy row windows equal in-memory windows", {
 })
 
 test_that("lazy sorts do not depend on the database's null order", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("stringr")
@@ -397,6 +398,7 @@ test_that("lazy sorts do not depend on the database's null order", {
 })
 
 test_that("lazy row windows clamp and memoise like the in-memory path", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("stringr")
@@ -808,6 +810,7 @@ test_that("the lazy join check handles zero-row and all-NA keys", {
 })
 
 test_that("tables on different connections give the message", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   fx1 <- lazy_fixture()
@@ -859,6 +862,7 @@ test_that("a join check leaves the user's connection clean", {
 })
 
 test_that("the join check on private tables leaves the shared connection empty", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -1241,6 +1245,7 @@ test_that("lazy input needs column", {
 })
 
 test_that("lazy issue texts count tabs and newlines as whitespace", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -1417,6 +1422,7 @@ test_that("the lazy join check shows and compares Arrow time zones as R does", {
 })
 
 test_that("a direct lazy codebook row closes the connection it opened", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -1545,6 +1551,7 @@ cdisc_lazy_skip <- function() {
 }
 
 test_that("lazy CDISC tables get the in-memory tag", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   cdisc_lazy_skip()
   f <- sv_cdisc_fixtures()
   con <- DBI::dbConnect(duckdb::duckdb())
@@ -1909,6 +1916,7 @@ test_that("the pharmaverse grouped and IDVARVAL guards pass a lazy parent", {
 })
 
 test_that("lazy supp check reads a float32 key as the double it collects to, like memory", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -1939,6 +1947,7 @@ test_that("lazy supp check reads a float32 key as the double it collects to, lik
 })
 
 test_that("lazy supp check compares a full-precision IDVARVAL to a float32 key at full precision", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -1966,6 +1975,7 @@ test_that("lazy supp check compares a full-precision IDVARVAL to a float32 key a
 })
 
 test_that("an int64 key past the integer range is a double key in memory and on arrow", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("arrow")
   skip_if_not_installed("bit64")
   f <- sv_cdisc_fixtures()
@@ -1993,6 +2003,7 @@ test_that("an int64 key past the integer range is a double key in memory and on 
 })
 
 test_that("lazy supp check follows sample_n and a larger parent", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -2011,6 +2022,7 @@ test_that("lazy supp check follows sample_n and a larger parent", {
 })
 
 test_that("lazy supp check never collects the parent", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -2300,6 +2312,7 @@ test_that("release runs cleanup", {
 })
 
 test_that("a lazy derived card serves from R, sends no source, and forget evicts it (D1 task 5)", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   con <- DBI::dbConnect(duckdb::duckdb())
@@ -2338,6 +2351,7 @@ test_that("a lazy derived card serves from R, sends no source, and forget evicts
 })
 
 test_that("a derive_request after a lost link falls back to the preview rows with one toast (D1 task 5)", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   con <- DBI::dbConnect(duckdb::duckdb())
@@ -2581,6 +2595,7 @@ test_that("time zones and factors survive", {
 })
 
 test_that("lazy stack is never collected", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   stk_need("arrow")
   e <- sv_lazy_env()
   withr::defer(sv_lazy_close(e))
@@ -2688,6 +2703,7 @@ test_that("the lazy code rebuilds the lazy stack (every placement form)", {
 })
 
 test_that("a lazy derived stack card follows its recipe", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   stk_need("arrow")
   e <- sv_lazy_env()
   withr::defer(sv_lazy_close(e))
@@ -3326,6 +3342,7 @@ test_that("sv_lazy_spec_check matches sv_spec_check on duckdb and arrow", {
 })
 
 test_that("the generated duckdb join keeps the rows the key check counts", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   left <- data.frame(k = c(1, 2, NA))
@@ -3351,6 +3368,7 @@ test_that("the generated duckdb join keeps the rows the key check counts", {
 # ---- "Missing keys never match" ----
 
 test_that("lazy join diagnostics with NA keys equal in-memory under \"na\" and \"never\"", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -3372,6 +3390,7 @@ test_that("lazy join diagnostics with NA keys equal in-memory under \"na\" and \
 })
 
 test_that("NaN keys on duckdb and arrow: the check counts what the written join does, and says so", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -3413,6 +3432,7 @@ test_that("NaN keys on duckdb and arrow: the check counts what the written join 
 })
 
 test_that("a lazy card does not share a cached count between filters that differ in their options", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   con <- DBI::dbConnect(duckdb::duckdb())
   withr::defer(DBI::dbDisconnect(con, shutdown = TRUE))
@@ -3461,6 +3481,7 @@ test_that("a filter on a column a lazy table does not have is refused as in memo
 })
 
 test_that("a row-filter preset pages a lazy table too wide for if_any()", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   con <- DBI::dbConnect(duckdb::duckdb())
@@ -3559,6 +3580,7 @@ test_that("row-filter code on duckdb keeps NaN after a recode of a number column
 
 
 test_that("a missing-rows card over duckdb and Arrow equals the in-memory rows and stays lazy", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")

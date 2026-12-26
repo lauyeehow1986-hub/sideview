@@ -1,3 +1,7 @@
+# Slow file: skipped for CRAN (NOT_CRAN not true). The "slow tests" CI job runs it
+# (.github/scripts/run-lazy-tests.R), so it is still tested on every push.
+skip_on_cran()
+
 # The code twin of the derived-card builder (D1 task 7): the code the pipeline composes for a derive step,
 # evaluated on the input objects, gives the rows sv_derive_card() builds. Rows are compared sorted, so
 # only the set of rows has to agree (the derived card's own order is the builder's, and a database has none).
