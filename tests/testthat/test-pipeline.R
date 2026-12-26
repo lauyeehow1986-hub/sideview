@@ -2603,6 +2603,165 @@ test_that("a preset after a join tests the card's own columns under their names 
   }
 })
 
+# if_any() / if_all() in filter() cannot see the grouping columns of a grouped data frame or duckdb
+# table. The oracle: the chain without the preset, ungrouped, then the card's own columns tested in R.
+grouped_fixture <- function() {
+  list(d = data.frame(gg = c(1, NA, 2, 3, 3, NaN), h = c("a", "b", "a", NA, "b", "a"),
+                      v = c(1, 2, NA, 4, NaN, 6), id = 1:6),
+       r = data.frame(gg = c(1, 2, 9), id = c(1L, 3L, 4L), w = c(NA, 5, 6)))
+}
+# `by`: the grouping of `d`; `rby`: of `r`. The meta is what R sends (sv_card_payload()).
+grouped_run <- function(steps, own, op, kind = NULL, by = "gg", rby = character(), group = dplyr::group_by,
+                        code_only = FALSE) {
+  fx <- grouped_fixture()
+  con <- DBI::dbConnect(duckdb::duckdb())
+  withr::defer(DBI::dbDisconnect(con, shutdown = TRUE))
+  env <- new.env(parent = globalenv())
+  meta <- frames <- list()
+  for (nm in names(fx)) {
+    tbl <- fx[[nm]]
+    if (identical(kind, "duckdb")) {
+      DBI::dbWriteTable(con, nm, tbl)
+      tbl <- dplyr::tbl(con, nm)
+    }
+    keys <- if (nm == "d") by else rby
+    if (length(keys)) tbl <- group(tbl, dplyr::across(dplyr::all_of(keys)))
+    # (group_by() on an Arrow table makes a query, which a card does not keep lazy)
+    if (identical(kind, "arrow")) {
+      frames[[nm]] <- tbl
+      tbl <- arrow::arrow_table(tbl)
+    }
+    env[[nm]] <- tbl
+    card <- sv_card_payload(sv_normalize_cards(stats::setNames(list(tbl), nm))[[1]])
+    expect_identical(unlist(card$group_cols), if (length(keys)) keys)
+    df <- fx[[nm]]
+    meta[[nm]] <- list(lazy = kind, codeRef = nm, colNames = I(names(df)),
+                       numericCols = I(names(df)[vapply(df, is.numeric, logical(1))]))
+    if (!is.null(card$group_cols)) meta[[nm]]$groupCols <- card$group_cols
+  }
+  meta <- jsonlite::toJSON(meta, auto_unbox = TRUE, null = "null")
+  before <- compose_lazy(meta, steps)
+  code <- compose_lazy(meta, paste(steps, preset_js(op, "d")))
+  if (code_only) return(code)
+  run <- function(text) {
+    if (!nzchar(text)) return(as.data.frame(dplyr::collect(env$d)))
+    here <- list2env(as.list(env), parent = globalenv())
+    # arrow's summarise() and to_duckdb() take the grouping off the Table they are given: a new one each run
+    for (nm in names(frames)) here[[nm]] <- arrow::arrow_table(frames[[nm]])
+    # the script's value is the chain
+    as.data.frame(dplyr::collect(eval(parse(text = text), here)))
+  }
+  all <- run(before)
+  missing <- rowSums(is.na(all[own])) > 0
+  list(code = code, want = all[if (op == "any_na") missing else !missing, , drop = FALSE],
+       got = tryCatch(run(code), error = function(e) paste("ERROR:", conditionMessage(e))))
+}
+grouped_steps <- list(
+  alone = list(js = "", own = c("gg", "h", "v", "id")),
+  "all columns" = list(js = "", own = c("gg", "h", "v", "id"), by = c("gg", "h", "v", "id")),
+  "two groups" = list(js = "", own = c("gg", "h", "v", "id"), by = c("gg", "h")),
+  rename = list(js = "p.add({kind:'rename', table:'d', from:'gg', to:'k k'});", own = c("k k", "h", "v", "id")),
+  overwrite = list(js = "p.add({kind:'mutate', table:'d', name:'gg', expr:'v * 2'});", own = c("gg", "h", "v", "id")),
+  "overwrite by text" = list(js = "p.add({kind:'mutate', table:'d', name:'gg', expr:'h'});", own = c("gg", "h", "v", "id")),
+  "added column" = list(js = "p.add({kind:'mutate', table:'d', name:'z', expr:'v * 2'});", own = c("gg", "h", "v", "id")),
+  recode = list(js = "p.add({kind:'recode', table:'d', col:'gg', map:[{from:'3', to:'7'}], numeric:true});",
+                own = c("gg", "h", "v", "id")),
+  "join by the group" = list(js = "p.addJoinKey('d', 'r', 'gg', 'gg', 'left_join');", own = c("gg", "h", "v", "id.x")),
+  "semi join" = list(js = "p.addJoinKey('d', 'r', 'id', 'id', 'semi_join');", own = c("gg", "h", "v", "id")),
+  "right table grouped" = list(js = "p.addJoinKey('d', 'r', 'gg', 'gg', 'left_join');", own = c("gg", "h", "v", "id.x"),
+                               by = character(), rby = "w"),
+  "both grouped" = list(js = "p.addJoinKey('d', 'r', 'gg', 'gg', 'full_join');", own = c("gg", "h", "v", "id.x"), rby = "w"),
+  "own summarise" = list(js = "p.add({kind:'summarise', table:'d', groups:['h'], aggs:[{fn:'n'}]});", own = "h"),
+  "summarise by the table's group" = list(js = "p.add({kind:'summarise', table:'d', groups:[], aggs:[{fn:'n'}]});", own = "gg"),
+  "summarise by the table's two groups" = list(js = "p.add({kind:'summarise', table:'d', groups:[], aggs:[{fn:'n'}]});",
+                                               own = c("gg", "h"), by = c("gg", "h")),
+  wider = list(js = "p.add({kind:'reshape', table:'d', type:'pivot_wider', namesFrom:'h', valuesFrom:'v'});",
+               own = c("gg", "id")),
+  longer = list(js = "p.add({kind:'reshape', table:'d', type:'pivot_longer', cols:['v','id']});", own = c("gg", "h")),
+  "longer over the group" = list(js = "p.add({kind:'reshape', table:'d', type:'pivot_longer', cols:['gg','v']});",
+                                 own = c("h", "id"), by = c("gg", "h")))
+
+test_that("a preset on a grouped table keeps the rows the card shows, wherever the chain takes the grouping", {
+  skip_unless_lazy_stack()
+  for (nm in names(grouped_steps)) for (kind in list(NULL, "duckdb", "arrow")) for (op in c("any_na", "complete")) {
+    cs <- grouped_steps[[nm]]
+    # tidyr on duckdb has its own ways with a grouping column a pivot uses up
+    if (identical(kind, "duckdb") && nm %in% c("longer over the group")) next
+    res <- suppressWarnings(suppressMessages(
+      grouped_run(cs$js, cs$own, op, kind, by = cs$by %||% "gg", rby = cs$rby %||% character())))
+    info <- paste(nm, kind %||% "memory", op, res$code, sep = "\n")
+    if (is.character(res$got)) fail(paste(info, res$got, sep = "\n")) else expect_same_rows(res$got, res$want, info = info)
+  }
+})
+
+test_that("a grouping column that a join gives a suffix is no longer one: memory runs, duckdb says so", {
+  skip_unless_lazy_stack()
+  js <- "p.addJoinKey('d', 'r', 'id', 'id', 'left_join');"
+  for (op in c("any_na", "complete")) {
+    res <- grouped_run(js, c("gg.x", "h", "v", "id"), op)
+    expect_same_rows(res$got, res$want, info = res$code)
+    # dbplyr still holds the old name as the group: the first if_any() after it stops, with no rows given
+    expect_match(suppressWarnings(grouped_run(js, c("gg.x", "h", "v", "id"), op, "duckdb")$got), "^ERROR")
+  }
+})
+
+test_that("a rowwise card's preset keeps the rows the card shows", {
+  skip_unless_lazy_stack()
+  for (op in c("any_na", "complete")) for (by in list("gg", c("gg", "h"))) {
+    res <- grouped_run("", c("gg", "h", "v", "id"), op, by = by,
+                       group = function(tbl, ...) dplyr::rowwise(tbl, dplyr::all_of(by)))
+    expect_same_rows(res$got, res$want, info = res$code)
+  }
+})
+
+test_that("custom code that groups the table is asked for its groups in memory, and is an error on duckdb", {
+  skip_unless_lazy_stack()
+  own <- c("gg", "h", "v", "id")
+  custom <- "p.add({kind:'custom', code:'d <- dplyr::group_by(d, h)'});"
+  for (op in c("any_na", "complete")) {
+    for (by in list(character(), "h")) {
+      res <- grouped_run(custom, own, op, by = by)
+      # the chain alone writes nothing after the custom code: its value is the table
+      expect_same_rows(res$got, res$want, info = res$code)
+    }
+    # grouped by another column than the card: naming the columns stops, with no rows given
+    expect_match(grouped_run(custom, own, op, by = "gg")$got, "^ERROR")
+    expect_match(suppressWarnings(grouped_run(custom, own, op, "duckdb", by = character())$got), "^ERROR")
+    # custom code about something else, the auto-clean code and no custom code leave the preset as it was
+    plain <- paste0("dplyr::filter(", if (op == "any_na") "dplyr::if_any(dplyr::everything(), is.na))"
+                    else "dplyr::if_all(dplyr::everything(), ~ !is.na(.x)))")
+    for (code in c("", "p.add({kind:'custom', code:'x <- 1'});",
+                   "p.add({kind:'custom', code:'d <- dplyr::mutate(d, v = v)', label:'auto-clean'});")) {
+      expect_match(grouped_run(code, own, op, by = character(), code_only = TRUE), plain, fixed = TRUE)
+    }
+  }
+})
+
+test_that("the grouping goes with a card only when there is one, and the other filters do not need it", {
+  skip_if_not_installed("dplyr")
+  d <- data.frame(gg = c(1, NA, 2), s = c("", NA, "NA"), id = 1:3)
+  wire <- function(x) sv_card_payload(sv_normalize_cards(list(d = x))[[1]])
+  tag <- function(x) as.character(render_card_tag(sv_normalize_cards(list(d = x))[[1]]))
+  expect_false("group_cols" %in% names(wire(d)))
+  expect_no_match(tag(d), "data-group-cols", fixed = TRUE)
+  g <- dplyr::group_by(d, gg, s)
+  expect_identical(wire(g)$group_cols, list("gg", "s"))
+  expect_match(tag(g), "data-group-cols=\"[&quot;gg&quot;,&quot;s&quot;]\"", fixed = TRUE)
+  expect_identical(wire(dplyr::rowwise(d))$group_cols, NULL)
+  # everything else on the wire is the plain table's
+  expect_identical(wire(g)$naCounts, wire(d)$naCounts)
+  # a filter that names its column sees a grouping column, with every option
+  js <- "p.add({kind:'filter', table:'d', conds:['x'], specs:[{col:'%s', op:'%s', val:'', numeric:%s, type:'%s', header:true%s}]});"
+  for (op in c("is_na", "not_na")) {
+    for (cs in list(list("gg", "true", "numeric", ", inf:true, sentinels:'2'"),
+                    list("s", "false", "character", ", blank:true, sentinels:'NA'"))) {
+      code <- compose_lazy("{d: {}}", sprintf(js, cs[[1]], op, cs[[2]], cs[[3]], cs[[4]]))
+      expect_identical(eval(parse(text = code), list(d = g))$id, eval(parse(text = code), list(d = d))$id, info = code)
+    }
+  }
+  expect_identical(sv_derive_missing_rows(list(d = g), list(col = "gg"))$id, 2L)
+})
+
 test_that("a preset on a table with no columns or no number column gives code that runs", {
   skip_unless_lazy_stack()
   meta <- function(cols, num, kind) {

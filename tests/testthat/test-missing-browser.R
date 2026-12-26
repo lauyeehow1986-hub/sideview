@@ -1014,3 +1014,53 @@ test_that("a module badge opens the missing rows as a card", {
   sv_open_missing_check(b)
   expect_identical(attr(b, "sv_errors")(), character())
 })
+
+# ---- grouped tables, and the opened missing rows of a duckdb card -----------------------------
+
+# The preset's code leaves the rows the card shows, on a table grouped by a column with a gap in it.
+sv_grouped_code <- "
+  grp <- dplyr::group_by(data.frame(gg = c(1, NA, 2, 3), v = c(1, 2, NA, 4), id = 1:4), gg)
+"
+sv_grouped_check <- function(b) {
+  env <- new.env(parent = globalenv())
+  eval(parse(text = sv_grouped_code), env)
+  for (op in c("any_na", "complete")) {
+    sv_miss_pick(b, "grp", op)
+    rows <- if (op == "any_na") 2:3 else c(1L, 4L)
+    testthat::expect_identical(sv_miss_rows(b, "grp"), paste(rows, collapse = ","), info = op)
+    code <- sv_miss_generated(b)
+    testthat::expect_identical(eval(parse(text = code), env)$id, rows, info = code)
+  }
+  testthat::expect_identical(attr(b, "sv_errors")(), character())
+}
+
+test_that("a preset on a grouped card writes code for the rows the card shows: gadget and module", {
+  skip_if_no_browser()
+  apps <- list(
+    gadget = "sideview(grp = grp, run = FALSE)",
+    module = "shiny::shinyApp(shiny::fluidPage(sideview::sideviewUI('m', height = '700px')),
+      function(input, output, session) sideview::sideviewServer('m', cards = list(grp = grp)))")
+  for (kind in names(apps)) {
+    app <- sv_start_app(paste0("local({", sv_grouped_code, apps[[kind]], "})"))
+    withr::defer(try(app$proc$kill(), silent = TRUE))
+    b <- sv_open_page(app$url, wait_for = "!!document.querySelector('.sideview-card .sideview-row-filter-btn')")
+    withr::defer(try(b$close(), silent = TRUE))
+    sv_grouped_check(b)
+    # the missing rows opened as a card are grouped too, and so is its code
+    sv_stk_click(b, sv_miss_row_btn("grp"))
+    sv_stk_click(b, ".sideview-row-filter-menu [data-row-filter=\"clear\"]")
+    sv_stk_click(b, sv_badge_sel("grp", "v"))
+    sv_stk_click(b, sv_open_item)
+    expect_true(sv_wait_js(b, paste0("!!", sv_miss_card("grp_missing_v"), "?.querySelector('.sideview-table')?._virtualTable")),
+                info = kind)
+    expect_identical(sv_js(b, paste0("JSON.stringify(", sv_miss_engine, ".pipeline.groupsOf('grp_missing_v'))")), "[\"gg\"]",
+                     info = kind)
+  }
+})
+
+test_that("a preset on a grouped widget card writes code for the rows the card shows", {
+  skip_if_no_browser()
+  env <- new.env()
+  eval(parse(text = sv_grouped_code), env)
+  sv_grouped_check(sv_badge_widget(sideview_widget(grp = env$grp)))
+})

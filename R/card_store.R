@@ -153,6 +153,9 @@ sv_derived_wire <- function(d) {
 #' on `con_env` when the caller has a session's.
 #' @noRd
 sv_card_payload <- function(card, preview_rows = NULL, encode = TRUE, con_env = NULL) {
+  # before the counts: arrow's to_duckdb() takes the grouping off the Table it is given
+  groups <- sv_card_groups(card)
+  if (length(groups)) card$group_cols <- as.list(groups)
   # first: from the table as R holds it, before haven classes go and doubles are encoded
   na <- sv_card_na(card, con_env)
   if (!is.null(na)) {
@@ -210,6 +213,16 @@ sv_card_payload <- function(card, preview_rows = NULL, encode = TRUE, con_env = 
   }
   if (encode) card <- sv_encode_card(card)
   card
+}
+
+# The columns the user's table is grouped by, character(0) for none. Generated code runs on that table,
+# and if_any() / if_all() cannot see its grouping columns: the browser writes a term for each.
+# A lazy card keeps its grouping in `source` (its preview is a plain data frame).
+sv_card_groups <- function(card) {
+  tbl <- if (isTRUE(card$is_lazy)) card$source else if (is.data.frame(card$data)) card$data
+  # a derived lazy card holds a recipe, not a table: the browser knows it from the cards it came from
+  if (is.null(tbl)) return(character())
+  tryCatch(as.character(dplyr::group_vars(tbl)), error = function(e) character())
 }
 
 # Missing values per column, as is.na() counts them (NaN and SPSS declared-missing too, not Inf and

@@ -198,23 +198,44 @@
    * test (null or empty: every column of the chain), `numeric` the number columns among them, which
    * on duckdb also need isnan() (is.na() there is only NULL). `unknown` names the columns a mutate
    * overwrote: their type is not known here and isnan() takes numbers only, so the type is asked for.
+   * `groups` names the columns the table is (or may be) grouped by. In a data frame and in duckdb
+   * if_any() and if_all() cannot see those: everything() leaves them out without a word and naming one
+   * is an error, so each gets a term of its own, which is right whether the table is grouped or not.
+   * Arrow's if_any() sees them. `anyGroup`: a data frame whose grouping custom code may have changed.
    */
-  function rowFilterCondition(op, cols, numeric, lazy, unknown) {
+  function rowFilterCondition(op, cols, numeric, lazy, unknown, groups, anyGroup) {
     if (!isTableOp(op)) return '';
     function list(names) { return 'c(' + names.map(ident).join(', ') + ')'; }
-    var sel = cols && cols.length ? list(cols) : 'dplyr::everything()';
     var any = op === 'any_na';
-    var out = any ? 'dplyr::if_any(' + sel + ', is.na)' : 'dplyr::if_all(' + sel + ', ~ !is.na(.x))';
-    if (lazy === 'duckdb' && numeric && numeric.length) {
-      out += any ? ' | dplyr::if_any(' + list(numeric) + ', ~ isnan(.x))'
-        : ' & dplyr::if_all(' + list(numeric) + ', ~ !isnan(.x))';
+    var duck = lazy === 'duckdb';
+    var own = (lazy !== 'arrow' && groups) || [];
+    function rest(names) { return (names || []).filter(function (n) { return own.indexOf(n) < 0; }); }
+    function has(names, n) { return !!names && names.indexOf(n) >= 0; }
+    var terms = own.map(function (n) {
+      var c = ident(n);
+      if (duck && has(unknown, n)) {
+        return any ? 'is.na(' + c + ') | ' + duckdbNanByType(c) : '!is.na(' + c + ') & !(' + duckdbNanByType(c) + ')';
+      }
+      if (duck && has(numeric, n)) return any ? 'is.na(' + c + ') | isnan(' + c + ')' : '!is.na(' + c + ') & !isnan(' + c + ')';
+      return (any ? '' : '!') + 'is.na(' + c + ')';
+    });
+    if (anyGroup && !lazy) terms.push((any ? '' : '!') + 'anyNA(dplyr::cur_group())');
+    var named = rest(cols);
+    // with every column a grouping column nothing is left (and duckdb keeps every row for an empty if_any())
+    if (named.length || !own.length || !(cols && cols.length)) {
+      var sel = named.length ? list(named) : 'dplyr::everything()';
+      terms.push(any ? 'dplyr::if_any(' + sel + ', is.na)' : 'dplyr::if_all(' + sel + ', ~ !is.na(.x))');
     }
-    if (lazy === 'duckdb' && unknown && unknown.length) {
+    var num = duck ? rest(numeric) : [];
+    if (num.length) {
+      terms.push(any ? 'dplyr::if_any(' + list(num) + ', ~ isnan(.x))' : 'dplyr::if_all(' + list(num) + ', ~ !isnan(.x))');
+    }
+    var unk = duck ? rest(unknown) : [];
+    if (unk.length) {
       var nan = duckdbNanByType('.x');
-      out += any ? ' | dplyr::if_any(' + list(unknown) + ', ~ ' + nan + ')'
-        : ' & dplyr::if_all(' + list(unknown) + ', ~ !(' + nan + '))';
+      terms.push(any ? 'dplyr::if_any(' + list(unk) + ', ~ ' + nan + ')' : 'dplyr::if_all(' + list(unk) + ', ~ !(' + nan + '))');
     }
-    return out;
+    return terms.join(any ? ' | ' : ' & ');
   }
 
   var FILTER_WORDS = { contains: 'contains', equals: 'equals', not_equals: 'does not equal',
@@ -722,7 +743,10 @@
         var conds = (step.conds || []).map(function (c, i) {
           var sp = specs[i];
           // compose() gives the columns a table filter tests at this point of the chain
-          if (sp && isTableOp(sp.op)) return rowFilterCondition(sp.op, ctx.rowCols, ctx.rowNumeric, ctx.kind, ctx.rowUnknown);
+          if (sp && isTableOp(sp.op)) {
+            return rowFilterCondition(sp.op, ctx.rowCols, ctx.rowNumeric, ctx.kind, ctx.rowUnknown, ctx.rowGroups,
+              ctx.rowAnyGroup);
+          }
           if (sp && (sp.header || sp.op === 'is_na' || sp.op === 'not_na')) {
             return headerCondition(sp.col, sp.op, sp.val, sp.numeric, ctx.kind, sp.type, sp);
           }
@@ -894,8 +918,9 @@
    * are optional too. So are the fields of the dm export: `dm` (`{ expr }`, the user's dm the card was
    * pulled from; `expr` null when R has no expression for it) or null, `dmKeys` (the dm's keys for the
    * table) or null, `source` (`{ id, label }`, where the data lives; memory when not given), `derived`
-   * (a card the canvas made), `tabular` (false for a gt / flextable / htmlwidget card) and `colNames`
-   * (every column of the card as imported, unaffected by renames).
+   * (a card the canvas made), `tabular` (false for a gt / flextable / htmlwidget card), `colNames`
+   * (every column of the card as imported, unaffected by renames) and `groupCols` (those among them the
+   * table is grouped by; none when not given).
    * It is not pipeline state (undo, saved workspaces): the cards carry it.
    */
   Pipeline.prototype.setTables = function (meta) {
@@ -920,11 +945,40 @@
       next[name].colNames = Array.isArray(m.colNames)
         ? m.colNames.filter(function (c) { return typeof c === 'string'; }) : [];
       next[name].numericCols = (Array.isArray(m.numericCols) ? m.numericCols : []).filter(function (c) { return typeof c === 'string'; });
+      next[name].groupCols = (Array.isArray(m.groupCols) ? m.groupCols : []).filter(function (c) { return typeof c === 'string'; });
     });
     if (JSON.stringify(next) === JSON.stringify(this.tables)) return false;
     this.tables = next;
     this.emit('tables');
     return true;
+  };
+
+  /**
+   * The columns a table is grouped by, by their names on its card: what R sent with the card, and for a
+   * lazy derived card (R keeps its recipe, not the table) also those its inputs bring. A column too many
+   * is harmless to a table filter's code, a missing one is not.
+   */
+  Pipeline.prototype.groupsOf = function (name) {
+    var m = this.tables[name];
+    var out = m ? m.groupCols.slice() : [];
+    var d = this.deriveFor(name);
+    if (!d || !this.lazyKind(name)) return out;
+    var add = function (c) { if (out.indexOf(c) < 0 && (!m || m.colNames.indexOf(c) >= 0)) out.push(c); };
+    this._groupBusy = this._groupBusy || {};
+    if (this._groupBusy[name]) return out;
+    this._groupBusy[name] = true;
+    try {
+      var stacked = d.op === 'stack' && d.args && d.args.plan ? [].concat(d.args.plan.columns || []) : [];
+      [].concat(d.inputs || []).forEach(function (input, i) {
+        this.groupsOf(String(input)).forEach(function (g) {
+          add(g);
+          stacked.forEach(function (c) { if (c.rename_from && c.rename_from[i] === g) add(c.name); });
+        });
+      }, this);
+    } finally {
+      this._groupBusy[name] = false;
+    }
+    return out;
   };
 
   /** 'arrow' | 'duckdb' for a lazy table, else null. */
@@ -2079,7 +2133,7 @@
     var chains = {};
     steps.forEach(function (s) {
       if (s.kind === 'custom') {
-        if (s.code && String(s.code).trim()) blocks.push({ custom: String(s.code).trim() });
+        if (s.code && String(s.code).trim()) blocks.push({ custom: String(s.code).trim(), ours: s.label === 'auto-clean' });
         return;
       }
       if (!s.table || s.kind === 'derive') return;
@@ -2150,11 +2204,14 @@
      * The column names of t's chain as its steps run, for a table filter: the card's own columns
      * under their names at that point, and every column of the chain (null once unknown). A join,
      * supp merge, added column, summarise or reshape `narrowed`s the filter to the card's own.
+     * `groups()` is the grouping columns among the card's own. A mutate leaves a table grouped, a rename
+     * renames the group, and a join that gives the column a suffix drops it: still listed, which is right too.
      */
     function chainColumns(t) {
       var meta = self.tables[t] || {};
+      var grouped = self.groupsOf(t);
       var own = (meta.colNames || []).map(function (n) {
-        return { name: n, numeric: (meta.numericCols || []).indexOf(n) >= 0 };
+        return { name: n, numeric: (meta.numericCols || []).indexOf(n) >= 0, group: grouped.indexOf(n) >= 0 };
       });
       var all = meta.colNames && meta.colNames.length ? meta.colNames.slice() : null;
       var out = {
@@ -2162,6 +2219,7 @@
         own: function () { return own.map(function (c) { return c.name; }); },
         numeric: function () { return own.filter(function (c) { return c.numeric; }).map(function (c) { return c.name; }); },
         unknown: function () { return own.filter(function (c) { return c.unknown; }).map(function (c) { return c.name; }); },
+        groups: function () { return own.filter(function (c) { return c.group; }).map(function (c) { return c.name; }); },
         all: function () { return all && all.slice(); },
         step: function (s) {
           if (s.kind === 'rename') {
@@ -2179,7 +2237,11 @@
             return;
           }
           if (s.kind === 'summarise') {
-            own = own.filter(function (c) { return (s.groups || []).indexOf(c.name) >= 0; });
+            // its own group_by() replaces the table's groups and is dropped at the end; without one the
+            // table's own grouping columns stay
+            var by = (s.groups || []).filter(Boolean);
+            own = own.filter(function (c) { return by.length ? by.indexOf(c.name) >= 0 : c.group; });
+            if (by.length) own.forEach(function (c) { c.group = false; });
           } else if (s.kind === 'reshape') {
             var gone = s.type === 'pivot_wider' ? [s.namesFrom, s.valuesFrom] : (s.cols || []);
             own = own.filter(function (c) { return gone.indexOf(c.name) < 0; });
@@ -2211,6 +2273,12 @@
         }
       };
       return out;
+    }
+
+    // Does custom code written so far name this table? The auto-clean code is R's own and groups nothing.
+    var customs = [];
+    function touched(t) {
+      return customs.some(function (code) { return code.indexOf(t) >= 0; });
     }
 
     function render(t) {
@@ -2285,8 +2353,15 @@
           lines = lines.concat(verbs(s, function () { return rightRef; }, ctx));
           return;
         }
-        var vs = verbs(s, ident, { kind: kind, rowCols: cols.narrowed ? cols.own() : null, rowNumeric: cols.numeric(),
-          rowUnknown: cols.unknown() });
+        // Custom code written above may have grouped the table under its name, which is not known here: a data
+        // frame's groups are asked for as the code runs, and on duckdb the columns are named, so that a
+        // grouping column among them is an error, not a row kept or lost.
+        var grouped = cols.groups();
+        var maybe = !grouped.length && touched(t);
+        var named = cols.narrowed || (kind !== 'arrow' && grouped.length) || (kind === 'duckdb' && maybe);
+        var vs = verbs(s, ident, { kind: kind, rowCols: named ? cols.own() : null, rowNumeric: cols.numeric(),
+          rowUnknown: cols.unknown(), rowGroups: grouped,
+          rowAnyGroup: maybe && !(named && cols.own().length) });
         cols.step(s);
         if (s.kind === 'reshape' && kind === 'arrow' && vs.length) {
           // arrow has no pivot: bring the data into R first (duckdb pivots in SQL).
@@ -2330,8 +2405,10 @@
     }
 
     blocks.forEach(function (b) {
-      if (b.custom !== undefined) out.push(b.custom);
-      else visit(b.table);
+      if (b.custom !== undefined) {
+        out.push(b.custom);
+        if (!b.ours) customs.push(b.custom);
+      } else visit(b.table);
     });
     return out.join('\n\n');
   };

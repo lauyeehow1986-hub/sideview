@@ -3622,6 +3622,8 @@ function sendToShiny(name, value) {
     if (cardData.dm) cardEl.dataset.dm = JSON.stringify(cardData.dm);
     if (cardData.dmKeys) cardEl.dataset.dmKeys = JSON.stringify(cardData.dmKeys);
     if (cardData.dataSource) cardEl.dataset.source = JSON.stringify(cardData.dataSource);
+    // the columns the table is grouped by (sent only when there are any)
+    if (cardData.group_cols) cardEl.dataset.groupCols = JSON.stringify(cardData.group_cols);
     cardEl.dataset.rowsBasis = isPreviewCard ? 'preview' : 'full';
     if ((isLazyCard || isTruncated) && shownRows != null) cardEl.dataset.previewRows = String(shownRows);
     header.innerHTML = [
@@ -3790,7 +3792,8 @@ function sendToShiny(name, value) {
         source: parseJsonText(d.source),
         derived: d.derived === 'true',
         tabular: !!vt,
-        colNames: c.colNames || []
+        colNames: c.colNames || [],
+        groupCols: parseJsonText(d.groupCols)
       };
     });
     this.pipeline.setTables(meta);
@@ -10747,10 +10750,13 @@ function sendToShiny(name, value) {
 
     var numericForCode = typeKnown ? isNumericCol : !unary && !isNaN(Number(val));
     var lazyKind = self.tableLazyKind(cardName);
+    var grouped = whole ? self.pipeline.groupsOf(cardName) : [];
+    var groupCols = whole ? tv.colNames.filter(function (c) { return grouped.indexOf(tv.sourceColName(c)) >= 0; }) : [];
     var condExpr = whole
-      ? global.SideviewPipeline.rowFilterCondition(op, null, tv.colNames.filter(function (c) {
-          return global.SideviewPipeline.missingKind(tv.filterType(c)) === 'number';
-        }), lazyKind)
+      ? global.SideviewPipeline.rowFilterCondition(op, groupCols.length && lazyKind !== 'arrow' ? tv.colNames : null,
+          tv.colNames.filter(function (c) {
+            return global.SideviewPipeline.missingKind(tv.filterType(c)) === 'number';
+          }), lazyKind, null, groupCols)
       : global.SideviewPipeline.headerCondition(colName, op, val, numericForCode, lazyKind, filterType, opts);
 
     // The preview holds one header filter per table, and so does the pipeline.

@@ -388,6 +388,7 @@ render_card_tag <- function(card, index = 1L) {
   }
   
   body_tag <- htmltools::tags$div(class = "sideview-card-body", body_content)
+  groups <- sv_card_groups(card)
   
   htmltools::tags$div(
     class = "sideview-card panzoom-exclude",
@@ -403,6 +404,8 @@ render_card_tag <- function(card, index = 1L) {
     # a dm table's expression and keys, and where the table's rows are; JSON text
     `data-dm` = if (!is.null(card[["dm"]])) sv_attr_json(card[["dm"]]),
     `data-dm-keys` = if (!is.null(card$dm_keys)) sv_attr_json(sv_dm_keys_wire(card$dm_keys)),
+    # the columns the table is grouped by, if any (generated row filters name them apart)
+    `data-group-cols` = if (length(groups)) sv_attr_json(as.list(groups)),
     `data-source` = if (!is.null(card$data_source)) sv_attr_json(card$data_source),
     # a derived card (the rows behind a check count): the engine keeps it with the step that writes it
     `data-derived` = if (!is.null(card$derived)) "true" else NULL,
