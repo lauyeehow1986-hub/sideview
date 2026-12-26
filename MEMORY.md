@@ -667,6 +667,19 @@ Each sub-project gets its own spec, plan and build, in this order:
 
 ## Log
 
+### 2026-12-26 - 0.18.0 task 10, fix round 2: browser-test helpers (branch `f/missing-values`, not pushed)
+- **Change (tests only):** `sv_start_app()` no longer draws a port with `httpuv::randomPort()`. Shiny picks it in the
+  child, which writes the url to a temp file (write, then rename); `sv_read_app_url()` treats a missing, unreadable or
+  partial file as not there yet. The "shortcuts off" a11y test now turns shortcuts on for its control and removes the
+  stored choice.
+- **Why:** the fixture's `set.seed(42)` made separate test processes draw the same ports (11152, 22503), and the a11y
+  control passed only when an earlier test's stored choice was left over for the same address.
+- **Verification:** `test-helper-app.R` (new) 16/0; `a11y-browser` alone 1213/0 twice; `missing-browser` 552/0,
+  `lazy-browser` 127/0, `state` 219/0; the other app and page files passed before the url-read change.
+- **Seen once, not explained:** a child R process with a duckdb table died with an access violation (-1073741819)
+  before giving a url (20 of 20 repeats started; not shown to be old or new). With three files running at once,
+  `a11y-browser` had animation-frame waits and Chrome calls time out; alone it did not.
+
 ### 2026-12-07 - E5 final-review fix wave (branch `e/spec-check`, not pushed)
 - **Change:** `sideview_server()` loses the write-only `spec =` (new on this branch; `spec_rv` gone; `sideviewServer(spec =)`
   unchanged). `sv_spec_resolve()` returns `notice` (the spec file by basename, for payloads and toasts) and
