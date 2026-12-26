@@ -2436,6 +2436,7 @@ html.sv-standalone body {
 
 .sideview-container .sideview-builder-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
 }
@@ -2443,6 +2444,25 @@ html.sv-standalone body {
 .sideview-container .sideview-builder-row > select,
 .sideview-container .sideview-builder-row > input {
   flex: 1 1 0;
+}
+
+.sideview-container .sideview-builder-row > [hidden] {
+  display: none;
+}
+
+/* what else counts as missing: a line of its own under the condition */
+.sideview-container .sideview-builder-missing {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 100%;
+  gap: 8px;
+  font-size: 12px;
+  padding: 2px 0 6px 8px;
+  border-left: 2px solid var(--sv-border);
+}
+
+.sideview-container .sideview-builder-missing [hidden] {
+  display: none;
 }
 
 .sideview-container .sideview-builder-actions {

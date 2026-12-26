@@ -7576,6 +7576,92 @@ function sendToShiny(name, value) {
     { value: 'sum', label: 'sum' }
   ];
 
+  // What "is missing" / "is not missing" can count as missing too: the same fields in the header popover
+  // and in each condition of the filter builder. `kind` is SideviewPipeline.missingKind(), or 'any' for
+  // all fields (show() then hides those the column does not take).
+  var MISSING_PLACEHOLDER = { number: '-99, 999', text: 'NA, NULL, Unknown' };
+
+  function missingFieldsHtml(kind, errorId) {
+    var check = function (name, label) {
+      return '<label class="sideview-filter-check"><input type="checkbox" class="sideview-filter-' + name +
+        '" data-field="' + name + '" /> ' + label + '</label>';
+    };
+    return (kind === 'text' || kind === 'any' ? check('blank', 'Also blank') : '') +
+      (kind === 'number' || kind === 'any' ? check('inf', 'Also Inf / -Inf') : '') +
+      (kind ? '<label class="sideview-filter-more">Also these values <input type="text" class="sideview-filter-sentinels" ' +
+        'data-field="sentinels" placeholder="' + (MISSING_PLACEHOLDER[kind] || '') + '" /></label>' : '') +
+      '<div class="sideview-filter-error" id="' + errorId + '" role="alert"></div>';
+  }
+
+  /** The fields of missingFieldsHtml() under `root`: show them, read them, say what is wrong with them. */
+  function missingFields(root) {
+    var blank = root.querySelector('.sideview-filter-blank');
+    var inf = root.querySelector('.sideview-filter-inf');
+    var sentinels = root.querySelector('.sideview-filter-sentinels');
+    var errorLine = root.querySelector('.sideview-filter-error');
+    function showError(text) {
+      if (errorLine) errorLine.textContent = text;
+      if (!sentinels) return;
+      if (text) {
+        sentinels.setAttribute('aria-invalid', 'true');
+        sentinels.setAttribute('aria-describedby', errorLine.id);
+      } else {
+        sentinels.removeAttribute('aria-invalid');
+        sentinels.removeAttribute('aria-describedby');
+      }
+    }
+    return {
+      sentinels: sentinels,
+      showError: showError,
+      /** Only the fields a column of this kind takes; null: none. */
+      show: function (kind) {
+        if (blank) blank.parentNode.hidden = kind !== 'text';
+        if (inf) inf.parentNode.hidden = kind !== 'number';
+        if (sentinels) {
+          sentinels.parentNode.hidden = !kind;
+          if (kind) sentinels.placeholder = MISSING_PLACEHOLDER[kind];
+        }
+        showError('');
+      },
+      fill: function (from) {
+        if (blank) blank.checked = !!from.blank;
+        if (inf) inf.checked = !!from.inf;
+        if (sentinels) sentinels.value = from.sentinels || '';
+      },
+      /** Put what is chosen into `spec`. False, with the reason shown, when the values cannot be read. */
+      read: function (spec, kind) {
+        var text = kind && sentinels ? sentinels.value.trim() : '';
+        var error = global.SideviewPipeline.filterSentinels(text, kind === 'number').error;
+        if (error) { showError(error); return false; }
+        missingOptions(spec, { blank: kind === 'text' && !!blank && blank.checked,
+          inf: kind === 'number' && !!inf && inf.checked, sentinels: text });
+        return true;
+      }
+    };
+  }
+
+  // The column's type as tableSchemas() gives it: "numeric" for every class R filters as a number.
+  function schemaType(schema, col) {
+    var c = schema ? schema.columns.filter(function (x) { return x.name === col; })[0] : null;
+    return c ? c.type : '';
+  }
+
+  /** A condition of the filter builder shows the fields its operator and column take. */
+  SideviewEngine.prototype.refreshFilterRow = function (row) {
+    var builder = row.closest('.sideview-builder');
+    var box = row.querySelector('.sideview-builder-missing');
+    if (!builder || !box) return;
+    var table = fieldValue(builder, 'table');
+    var schema = this.tableSchemas().filter(function (t) { return t.name === table; })[0];
+    var col = fieldValue(row, 'col');
+    var unary = isUnaryOp(fieldValue(row, 'op'));
+    var kind = unary ? global.SideviewPipeline.missingKind(schemaType(schema, col)) : null;
+    row.querySelector('[data-field="val"]').hidden = unary;
+    box.hidden = !kind;
+    box.setAttribute('aria-label', 'Also missing in ' + col);
+    missingFields(box).show(kind);
+  };
+
   SideviewEngine.prototype.builderRow = function (kind, cols) {
     var names = cols.map(function (c) { return c.name; });
     var remove = '<button type="button" class="sideview-icon-btn" data-builder-action="remove-row" aria-label="Remove row">' +
@@ -7584,7 +7670,9 @@ function sendToShiny(name, value) {
       return '<div class="sideview-builder-row">' +
         '<select data-field="col" aria-label="Column">' + optionList(names) + '</select>' +
         '<select data-field="op" aria-label="Operator">' + optionList(FILTER_OPS) + '</select>' +
-        '<input type="text" data-field="val" placeholder="value" aria-label="Value" />' + remove + '</div>';
+        '<input type="text" data-field="val" placeholder="value" aria-label="Value" />' + remove +
+        '<div class="sideview-builder-missing" role="group" hidden>' +
+        missingFieldsHtml('any', 'sv-filter-error-' + (++filterErrorCount)) + '</div></div>';
     }
     if (kind === 'arrange') {
       return '<div class="sideview-builder-row">' +
@@ -9448,10 +9536,13 @@ function sendToShiny(name, value) {
       var colSel = builder.querySelector('[data-field="col"]');
       if (colSel && Array.prototype.some.call(colSel.options, function (o) { return o.value === preset.column; })) {
         colSel.value = preset.column;
+        var firstRow = kind === 'filter' ? colSel.closest('.sideview-builder-row') : null;
+        if (firstRow) this.refreshFilterRow(firstRow);
       }
     }
     if (listMode && heading) { try { heading.focus({ preventScroll: false }); } catch (e) { heading.focus(); } }
     var fields = builder ? Array.prototype.slice.call(builder.querySelectorAll('input[data-field], textarea[data-field]')) : [];
+    fields = fields.filter(function (f) { return !f.closest('[hidden]') && f.type !== 'checkbox'; });
     var empty = fields.filter(function (f) { return !f.value; })[0] || fields[0] || null;
     if (empty) { try { empty.focus({ preventScroll: false }); } catch (e2) { empty.focus(); } }
     return true;
@@ -9462,6 +9553,7 @@ function sendToShiny(name, value) {
    * position; a choice that no longer exists is dropped), and so does focus.
    */
   SideviewEngine.prototype.renderBuilder = function (kind, keepTable, preserve) {
+    var self = this;
     var pane = this.paneNode(kind);
     if (!pane) return;
     if (kind === 'stack') { this.renderStackBuilder(pane); return; }
@@ -9473,7 +9565,7 @@ function sendToShiny(name, value) {
       var act = document.activeElement;
       pane.querySelectorAll('[data-field]').forEach(function (f) {
         var n = seen[f.dataset.field] = (seen[f.dataset.field] || 0) + 1;
-        saved.push({ f: f.dataset.field, n: n, v: f.value });
+        saved.push({ f: f.dataset.field, n: n, v: f.type === 'checkbox' ? f.checked : f.value });
         if (f === act) focusAt = { f: f.dataset.field, n: n };
       });
       saved.rows = pane.querySelectorAll('.sideview-builder-row').length;
@@ -9542,10 +9634,13 @@ function sendToShiny(name, value) {
         if (!f || sv.f === 'table') return;
         if (f.tagName === 'SELECT' && !f.multiple) {
           if (Array.prototype.some.call(f.options, function (o) { return o.value === sv.v; })) f.value = sv.v;
+        } else if (f.type === 'checkbox') {
+          f.checked = sv.v;
         } else if (f.tagName !== 'SELECT') {
           f.value = sv.v;
         }
       });
+      if (kind === 'filter') b.querySelectorAll('.sideview-builder-row').forEach(function (r) { self.refreshFilterRow(r); });
       var back = focusAt && byKey[focusAt.f + '#' + focusAt.n];
       if (back) { try { back.focus({ preventScroll: true }); } catch (e) { back.focus(); } }
     }
@@ -10151,14 +10246,12 @@ function sendToShiny(name, value) {
     var kind = builder.dataset.builder;
     var table = fieldValue(builder, 'table');
     var schema = this.tableSchemas().filter(function (t) { return t.name === table; })[0];
-    var typeOf = function (col) {
-      var c = schema ? schema.columns.filter(function (x) { return x.name === col; })[0] : null;
-      return c ? c.type : '';
-    };
+    var typeOf = function (col) { return schemaType(schema, col); };
     var rows = Array.prototype.slice.call(builder.querySelectorAll('.sideview-builder-row'));
     var step = null;
     var problem = '';
     if (kind === 'filter') {
+      var unread = null;
       var parts = rows.map(function (r) {
         var col = fieldValue(r, 'col');
         var op = fieldValue(r, 'op');
@@ -10166,10 +10259,20 @@ function sendToShiny(name, value) {
         if (!col || (val === '' && op !== 'is_na' && op !== 'not_na')) return null;
         var t = typeOf(col);
         var numeric = t ? !!P.NUMERIC_TYPES[t] : P.literal(val, true) !== P.str(val);
-        return { col: col, op: op, val: val, numeric: numeric, type: t };
+        var part = { col: col, op: op, val: val, numeric: numeric, type: t };
+        if (isUnaryOp(op)) {
+          var more = missingFields(r);
+          if (!more.read(part, P.missingKind(t)) && !unread) unread = more.sentinels;
+        }
+        return part;
       }).filter(Boolean);
+      // values that cannot be read: said next to their box, and nothing is added
+      if (unread) { unread.focus(); return null; }
       var lazyKind = self.tableLazyKind(table);
-      var conds = parts.map(function (c) { return P.condition(c.col, c.op, c.val, c.numeric, lazyKind); });
+      var conds = parts.map(function (c) {
+        return isUnaryOp(c.op) ? P.headerCondition(c.col, c.op, c.val, c.numeric, lazyKind, c.type, c)
+          : P.condition(c.col, c.op, c.val, c.numeric, lazyKind);
+      });
       if (!conds.length) problem = 'Enter a value for at least one condition.';
       else {
         step = {
@@ -10333,6 +10436,9 @@ function sendToShiny(name, value) {
       } else if (t.dataset && t.dataset.field === 'table') {
         var builder = t.closest('.sideview-builder');
         if (builder) self.renderBuilder(builder.dataset.builder, t.value);
+      } else if (t.dataset && (t.dataset.field === 'col' || t.dataset.field === 'op')) {
+        var cond = t.closest('[data-builder="filter"] .sideview-builder-row');
+        if (cond) self.refreshFilterRow(cond);
       }
     });
 
@@ -10342,6 +10448,8 @@ function sendToShiny(name, value) {
       if (t && t.classList && (t.classList.contains('sideview-rule-from') || t.classList.contains('sideview-rule-to'))) {
         self.onRuleControl(t);
       }
+      var more = t && t.closest ? t.closest('.sideview-builder-missing') : null;
+      if (more) missingFields(more).showError('');
     });
 
     // Ctrl/Cmd+Z undoes and Ctrl+Y / Ctrl+Shift+Z redoes pipeline changes,
@@ -10462,7 +10570,7 @@ function sendToShiny(name, value) {
   var NUMERIC_COL_TYPES = { numeric: 1, integer: 1, double: 1, dbl: 1, int: 1, num: 1 };
   var TEXT_COL_TYPES = { character: 1, factor: 1, logical: 1, chr: 1, fct: 1, lgl: 1 };
   // ids of the popovers' error lines, unique on the page
-  var filterPopoverCount = 0;
+  var filterErrorCount = 0;
 
   function isUnaryOp(op) { return op === 'is_na' || op === 'not_na'; }
 
@@ -10547,7 +10655,7 @@ function sendToShiny(name, value) {
     if (isTextCol) ops = ops.slice(0, 3).concat(ops.slice(-2));
     // what "is missing" can count as missing too
     var kind = global.SideviewPipeline.missingKind(filterType);
-    var errorId = 'sv-filter-error-' + (++filterPopoverCount);
+    var errorId = 'sv-filter-error-' + (++filterErrorCount);
     var defaultOp = isTextCol || !typeKnown ? 'contains' : 'equals';
 
     popover.innerHTML = [
@@ -10561,11 +10669,7 @@ function sendToShiny(name, value) {
       }).join(''),
       '</select>',
       '<input type="text" class="sideview-filter-input" placeholder="Value (case-sensitive)" aria-label="Filter value" />',
-      kind === 'text' ? '<label class="sideview-filter-check"><input type="checkbox" class="sideview-filter-blank" /> Also blank</label>' : '',
-      kind === 'number' ? '<label class="sideview-filter-check"><input type="checkbox" class="sideview-filter-inf" /> Also Inf / -Inf</label>' : '',
-      kind ? '<label class="sideview-filter-more">Also these values <input type="text" class="sideview-filter-sentinels" placeholder="' +
-        (kind === 'number' ? '-99, 999' : 'NA, NULL, Unknown') + '" /></label>' : '',
-      '<div class="sideview-filter-error" id="' + errorId + '" role="alert"></div>',
+      missingFieldsHtml(kind, errorId),
       '<div class="sideview-filter-actions">',
       '  <button class="sideview-filter-clear">Clear</button>',
       '  <button class="sideview-filter-apply">Apply</button>',
@@ -10613,44 +10717,25 @@ function sendToShiny(name, value) {
 
     var select = popover.querySelector('.sideview-filter-select');
     var input = popover.querySelector('.sideview-filter-input');
-    var blank = popover.querySelector('.sideview-filter-blank');
-    var inf = popover.querySelector('.sideview-filter-inf');
-    var sentinels = popover.querySelector('.sideview-filter-sentinels');
-    var errorLine = popover.querySelector('.sideview-filter-error');
+    var more = missingFields(popover);
+    var sentinels = more.sentinels;
     if (vt && vt.currentFilter && vt.currentFilter.colName === colName) {
       var saved = vt.currentFilter;
       select.value = saved.operator;
       input.value = saved.value;
-      if (blank) blank.checked = !!saved.blank;
-      if (inf) inf.checked = !!saved.inf;
-      if (sentinels) sentinels.value = saved.sentinels || '';
-    }
-
-    function showError(text) {
-      if (errorLine) errorLine.textContent = text;
-      if (!sentinels) return;
-      if (text) {
-        sentinels.setAttribute('aria-invalid', 'true');
-        sentinels.setAttribute('aria-describedby', errorId);
-      } else {
-        sentinels.removeAttribute('aria-invalid');
-        sentinels.removeAttribute('aria-describedby');
-      }
+      more.fill(saved);
     }
 
     // "is missing" / "is not missing" take no value, but options of their own
     function showFields() {
       var unary = isUnaryOp(select.value);
       input.hidden = unary;
-      [blank, inf, sentinels].forEach(function (field) {
-        if (field) field.parentNode.hidden = !unary;
-      });
-      showError('');
+      more.show(unary ? kind : null);
       reposition();
     }
     showFields();
     select.addEventListener('change', showFields);
-    if (sentinels) sentinels.addEventListener('input', function () { showError(''); });
+    if (sentinels) sentinels.addEventListener('input', function () { more.showError(''); });
     (isUnaryOp(select.value) ? select : input).focus();
 
     popover.querySelector('.sideview-filter-close').addEventListener('click', function () {
@@ -10667,17 +10752,10 @@ function sendToShiny(name, value) {
       var spec = { col: colName, op: select.value, val: input.value.trim() };
       if (isUnaryOp(spec.op)) {
         spec.val = '';
-        if (blank) spec.blank = blank.checked;
-        if (inf) spec.inf = inf.checked;
-        if (sentinels) {
-          var error = global.SideviewPipeline.filterSentinels(sentinels.value, kind === 'number').error;
-          if (error) {
-            showError(error);
-            reposition();
-            sentinels.focus();
-            return;
-          }
-          spec.sentinels = sentinels.value.trim();
+        if (!more.read(spec, kind)) {
+          reposition();
+          sentinels.focus();
+          return;
         }
       } else if (!spec.val) {
         closePopover();

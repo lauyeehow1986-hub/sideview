@@ -1193,3 +1193,163 @@ test_that("replacing a card drops the filter of a column with another type, and 
   expect_identical(said(), character())
   expect_identical(attr(b, "sv_errors")(), character())
 })
+
+# ---- the drawer filter builder: what "is missing" can count as missing too ----
+
+sv_fb <- function(row = 1L) {
+  sprintf(".sideview-listview [data-builder=\"filter\"] .sideview-builder-row:nth-child(%d)", row)
+}
+
+# The row's fields that the user sees.
+sv_fb_seen <- function(b, row = 1L) {
+  sv_js(b, sprintf("(() => { const r = document.querySelector('%s');
+    const seen = s => { const e = r.querySelector(s); return !!e && e.getClientRects().length > 0; };
+    const box = r.querySelector('.sideview-filter-sentinels');
+    return { value: seen('[data-field=\"val\"]'), blank: seen('.sideview-filter-blank'), inf: seen('.sideview-filter-inf'),
+      box: seen('.sideview-filter-sentinels'), placeholder: seen('.sideview-filter-sentinels') ? box.placeholder : '',
+      labels: [...r.querySelectorAll('label')].filter(l => l.getClientRects().length).map(l => l.textContent.trim()).join('|') };
+  })()", sv_fb(row)))
+}
+
+# Choose an option of a select with the keyboard: its first letters are not unique, so by arrow keys.
+sv_fb_choose <- function(b, sel, value) {
+  sv_js(b, sprintf("document.querySelector('%s').focus(); true", sel))
+  at <- sv_js(b, sprintf("[...document.querySelector('%s').options].findIndex(o => o.value === '%s')", sel, value))
+  sv_key(b, "Home")
+  for (i in seq_len(at)) sv_key(b, "ArrowDown")
+  testthat::expect_identical(sv_js(b, sprintf("document.querySelector('%s').value", sel)), value)
+}
+sv_fb_field <- function(row, field) paste0(sv_fb(row), sprintf(" [data-field=\"%s\"]", field))
+sv_fb_submit <- ".sideview-listview [data-builder=\"filter\"] [data-builder-action=\"submit\"]"
+
+sv_fb_open <- function(b, col) {
+  sv_js(b, paste0(sv_miss_engine, ".setView('list'); true"))
+  # the Filter button of the column in the list view
+  sv_js(b, "document.querySelectorAll('.sideview-listview details').forEach(d => { d.open = true; }); true")
+  sv_stk_click(b, sprintf(".sideview-listview [data-sv-table=\"mem\"] [data-sv-lv-action=\"filter\"][aria-label=\"Filter %s\"]", col))
+  testthat::expect_true(sv_wait_js(b, sprintf("(document.querySelector('%s') || {}).value === '%s'", sv_fb_field(1, "col"), col)))
+}
+
+test_that("the list view's filter builder offers what the header popover offers, for each condition", {
+  b <- sv_miss_gadget()
+  df <- sv_miss_df()
+  kinds <- list(n = "number", s = "text", f = "text", d = "other", l = "other")
+  for (col in names(kinds)) {
+    sv_fb_open(b, col)
+    for (op in c("is_na", "not_na")) {
+      sv_fb_choose(b, sv_fb_field(1, "op"), op)
+      expect_identical(sv_fb_seen(b), list(
+        value = FALSE, blank = kinds[[col]] == "text", inf = kinds[[col]] == "number", box = kinds[[col]] != "other",
+        placeholder = switch(kinds[[col]], number = "-99, 999", text = "NA, NULL, Unknown", ""),
+        labels = switch(kinds[[col]], number = "Also Inf / -Inf|Also these values",
+                        text = "Also blank|Also these values", "")), info = paste(col, op))
+    }
+    sv_fb_choose(b, sv_fb_field(1, "op"), "equals")
+    got <- sv_fb_seen(b)
+    expect_true(got$value, info = col)
+    expect_false(got$blank || got$inf || got$box, info = col)
+  }
+
+  # values that cannot be read: said next to the box, focus there, nothing added
+  sv_fb_open(b, "n")
+  sv_fb_choose(b, sv_fb_field(1, "op"), "is_na")
+  sv_stk_click(b, sv_fb_field(1, "inf"))
+  sv_miss_type(b, sv_fb_field(1, "sentinels"), "-99, abc")
+  sv_stk_click(b, sv_fb_submit)
+  err <- sv_js(b, sprintf("(() => { const r = document.querySelector('%s'), i = r.querySelector('.sideview-filter-sentinels'),
+    a = r.querySelector('[role=alert]');
+    return { text: a.textContent, tied: !!a.id && i.getAttribute('aria-describedby') === a.id &&
+      document.querySelectorAll('#' + a.id).length === 1, invalid: i.getAttribute('aria-invalid'),
+      focused: document.activeElement === i, steps: %s.pipeline.steps.length }; })()", sv_fb(1), sv_miss_engine))
+  expect_equal(err, list(text = "\"abc\" is not a number.", tied = TRUE, invalid = "true", focused = TRUE, steps = 0))
+  sv_miss_type(b, sv_fb_field(1, "sentinels"), "-99")
+  expect_identical(sv_js(b, sprintf("document.querySelector('%s [role=alert]').textContent", sv_fb(1))), "")
+
+  # a second condition has its own options; AND, then OR; the code and rows are the header filter's
+  sv_stk_click(b, ".sideview-listview [data-builder=\"filter\"] [data-builder-action=\"add-row\"]")
+  sv_fb_choose(b, sv_fb_field(2, "col"), "s")
+  sv_fb_choose(b, sv_fb_field(2, "op"), "not_na")
+  sv_stk_click(b, sv_fb_field(2, "blank"))
+  sv_miss_type(b, sv_fb_field(2, "sentinels"), "NA, Unknown")
+  expect_identical(sv_fb_seen(b, 2)[c("blank", "inf", "box")], list(blank = TRUE, inf = FALSE, box = TRUE))
+  one <- "is.na(n) | is.infinite(n) | n %in% c(-99)"
+  two <- "!(is.na(s) | trimws(s) == \"\" | s %in% c(\"NA\", \"Unknown\"))"
+  r1 <- sv_rows_order(df, filter = list(col = "n", op = "is_na", inf = TRUE, sentinels = "-99"))
+  r2 <- sv_rows_order(df, filter = list(col = "s", op = "not_na", blank = TRUE, sentinels = "NA, Unknown"))
+  run <- function() eval(parse(text = sv_miss_generated(b)), list2env(list(mem = df), parent = globalenv()))
+  steps <- function() sv_js(b, paste0(sv_miss_engine, ".pipeline.steps.length"))
+  sv_stk_click(b, sv_fb_submit)
+  expect_true(sv_wait_js(b, paste0(sv_miss_engine, ".pipeline.steps.length === 1")))
+  expect_match(sv_miss_generated(b), paste0("dplyr::filter(", one, ", ", two, ")"), fixed = TRUE)
+  expect_identical(as.data.frame(run())$n, df$n[intersect(r1, r2)])
+
+  # undo and redo, and the saved state, keep the options
+  code <- sv_miss_generated(b)
+  sv_js(b, paste0(sv_miss_engine, ".undoPipeline(); true"))
+  expect_equal(steps(), 0)
+  sv_js(b, paste0(sv_miss_engine, ".redoPipeline(); true"))
+  expect_identical(sv_miss_generated(b), code)
+  sv_js(b, sprintf("(() => { const e = %s, s = JSON.parse(JSON.stringify(e.getState())); e.pipeline.clear();
+    e.applyState(s); return true; })()", sv_miss_engine))
+  expect_identical(sv_miss_generated(b), code)
+  expect_equal(steps(), 1)
+  sv_js(b, paste0(sv_miss_engine, ".pipeline.clear(); true"))
+
+  sv_fb_open(b, "n")
+  if (sv_js(b, sprintf("document.querySelectorAll('%s').length", sub(":nth-child\\(1\\)", "", sv_fb(1)))) < 2) {
+    sv_stk_click(b, ".sideview-listview [data-builder=\"filter\"] [data-builder-action=\"add-row\"]")
+  }
+  sv_fb_choose(b, ".sideview-listview [data-builder=\"filter\"] [data-field=\"combine\"]", "or")
+  sv_fb_choose(b, sv_fb_field(1, "op"), "is_na")
+  sv_fb_choose(b, sv_fb_field(2, "col"), "s")
+  sv_fb_choose(b, sv_fb_field(2, "op"), "is_na")
+  if (!sv_js(b, sprintf("document.querySelector('%s').checked", sv_fb_field(2, "blank")))) sv_stk_click(b, sv_fb_field(2, "blank"))
+  for (at in 1:2) sv_js(b, sprintf("(() => { const i = document.querySelector('%s'); i.value = ''; return true; })()", sv_fb_field(at, "sentinels")))
+  if (sv_js(b, sprintf("document.querySelector('%s').checked", sv_fb_field(1, "inf")))) sv_stk_click(b, sv_fb_field(1, "inf"))
+  sv_stk_click(b, sv_fb_submit)
+  expect_true(sv_wait_js(b, paste0(sv_miss_engine, ".pipeline.steps.length === 1")))
+  expect_match(sv_miss_generated(b), "dplyr::filter(is.na(n) | (is.na(s) | trimws(s) == \"\"))", fixed = TRUE)
+  either <- sort(union(which(is.na(df$n)), sv_rows_order(df, filter = list(col = "s", op = "is_na", blank = TRUE))))
+  expect_identical(as.data.frame(run())$n, df$n[either])
+  expect_identical(attr(b, "sv_errors")(), character())
+})
+
+test_that("a filter builder condition works by keyboard, keeps its options on a refresh, and fits 375 px", {
+  for (size in list(c(1400, 900), c(375, 700))) {
+    b <- sv_miss_widget(size[1], size[2])
+    sv_fb_open(b, "s")
+    sv_fb_choose(b, sv_fb_field(1, "op"), "is_na")
+    focus <- function() sv_js(b, "(document.activeElement.dataset || {}).field || document.activeElement.className")
+    # Tab: from the operator past the hidden value box to the remove button, the check box and the values
+    order <- vapply(1:3, function(i) { sv_tab(b); focus() }, "")
+    expect_identical(order[2:3], c("blank", "sentinels"), info = paste(size[1]))
+    sv_tab(b, shift = TRUE)
+    sv_key(b, " ", code = "Space", text = " ")
+    sv_tab(b)
+    b$Input$insertText(text = "Unknown")
+    names <- sv_js(b, sprintf("[...document.querySelectorAll('%s input')].filter(i => i.getClientRects().length)
+      .map(i => i.labels[0].textContent.trim()).join('|')", sv_fb(1)))
+    expect_identical(names, "Also blank|Also these values")
+    # a change of the card list draws the builder again
+    sv_js(b, paste0(sv_miss_engine, ".renderBuilder('filter', undefined, true); true"))
+    now <- sv_js(b, sprintf("(() => { const r = document.querySelector('%s');
+      return { op: r.querySelector('[data-field=\"op\"]').value, blank: r.querySelector('.sideview-filter-blank').checked,
+        box: r.querySelector('.sideview-filter-sentinels').value, field: (document.activeElement.dataset || {}).field }; })()", sv_fb(1)))
+    expect_identical(now, list(op = "is_na", blank = TRUE, box = "Unknown", field = "sentinels"), info = paste(size[1]))
+    expect_identical(sv_fb_seen(b)[c("value", "blank", "inf", "box")],
+                     list(value = FALSE, blank = TRUE, inf = FALSE, box = TRUE), info = paste(size[1]))
+    fit <- sv_js(b, sprintf("(() => { const r = document.querySelector('%s');
+      const box = [...r.querySelectorAll('select, input, button, label')].filter(e => e.getClientRects().length);
+      return { inside: box.every(e => { const q = e.getBoundingClientRect(); return q.left >= 0 && q.right <= innerWidth; }),
+        panel: (l => l.scrollWidth <= l.clientWidth)(document.querySelector('.sideview-listview')),
+        narrowest: Math.min(...[...r.querySelectorAll('select, input[type=text]')].filter(e => e.getClientRects().length)
+          .map(e => e.getBoundingClientRect().width)) >= 60 }; })()", sv_fb(1)))
+    expect_identical(fit, list(inside = TRUE, panel = TRUE, narrowest = TRUE), info = paste(size[1]))
+    # Ctrl+Enter in the box adds the step
+    sv_js(b, sprintf("document.querySelector('%s').focus(); true", sv_fb_field(1, "sentinels")))
+    sv_key(b, "Enter", text = "\r", modifiers = 2L)
+    expect_true(sv_wait_js(b, paste0(sv_miss_engine, ".pipeline.steps.length === 1")), info = paste(size[1]))
+    expect_match(sv_miss_generated(b), 'dplyr::filter(is.na(s) | trimws(s) == "" | s %in% c("Unknown"))', fixed = TRUE)
+    expect_identical(attr(b, "sv_errors")(), character())
+  }
+})
