@@ -50,6 +50,10 @@ screen:
 - fixes such as trimming spaces or ignoring case, and how many more rows
   they would match.
 
+When a key is missing on both sides, dplyr matches those rows to each
+other. The check says so, and its **Missing keys never match** button
+turns that off for the join (`na_matches = "never"`).
+
 The **Discrepancy** tab also lists near-matching values and can add an
 automatic clean-up step.
 
@@ -83,6 +87,22 @@ Filter popover on the age column set to greater than 50
 Use the arrows in a header to sort and the funnel to filter. In the
 gadget both run in R on the whole table, so the result is right for
 every row, not only the rows the card has loaded.
+
+### Missing values
+
+The filter also has **is missing** and **is not missing**. A missing
+value is what R’s [`is.na()`](https://rdrr.io/r/base/NA.html) says it
+is, `NaN` included. You can widen it for one filter: tick “Also blank”
+on a text column or “Also Inf / -Inf” on a number column, or type values
+that stand for missing, such as `-99, 999`.
+
+Under a column name, a percentage such as “12% NA” shows how much of the
+column is missing. It is a button: it filters to those rows, and in the
+gadget it can also open them as a table of their own. Each table’s **Row
+filters** button keeps the rows with any missing value, or only the
+complete cases. The code uses
+[`is.na()`](https://rdrr.io/r/base/NA.html), with `isnan()` added where
+duckdb needs it.
 
 ## A pipeline you can edit
 

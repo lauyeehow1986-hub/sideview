@@ -17,7 +17,7 @@ them by default, so NA matches NA."><meta property="og:image" content="https://l
 
     <a class="navbar-brand me-2" href="../index.html">sideview</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.17.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.18.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -65,7 +65,8 @@ them by default, so <code>NA</code> matches <code>NA</code>.</p>
 <span>  sample_n <span class="op">=</span> <span class="fl">5L</span>,</span>
 <span>  x_name <span class="op">=</span> <span class="st">"x"</span>,</span>
 <span>  y_name <span class="op">=</span> <span class="st">"y"</span>,</span>
-<span>  rule <span class="op">=</span> <span class="cn">NULL</span></span>
+<span>  rule <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  na_matches <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"na"</span>, <span class="st">"never"</span><span class="op">)</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -102,6 +103,13 @@ window's whole-number <code>from</code> and <code>to</code> (days, -3650 to 3650
 keeps, with <code>na_matches = "never"</code>: under a rule a missing key matches
 nothing. A rule that does not hold (see the message) is an error.</p></dd>
 
+
+<dt id="arg-na-matches">na_matches<a class="anchor" aria-label="anchor" href="#arg-na-matches"></a></dt>
+<dd><p>As in dplyr's joins: <code>"na"</code> (default) matches <code>NA</code> to <code>NA</code> and
+<code>NaN</code> to <code>NaN</code>; <code>"never"</code> matches neither. Rows with a missing key stay in the
+totals and in <code>na_x</code> / <code>na_y</code>. On a duckdb or Arrow table <code>NaN</code> still matches
+<code>NaN</code>, as their joins do, and the check says so. Ignored with a <code>rule</code>.</p></dd>
+
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
@@ -113,7 +121,9 @@ nothing. A rule that does not hold (see the message) is an error.</p></dd>
 <code>relationship</code>, <code>rows</code> (named list of row counts per join type),
 <code>unmatched_x</code>, <code>unmatched_y</code> (sample keys), <code>type_issues</code>, <code>hints</code> (list
 of <code>fix</code>, <code>label</code>, <code>extra_x</code>, <code>extra_y</code>), <code>strict_args</code>, <code>warnings</code> and
-<code>status</code> (<code>"ok"</code>, <code>"warn"</code> or <code>"error"</code>).</p>
+<code>status</code> (<code>"ok"</code>, <code>"warn"</code> or <code>"error"</code>). With <code>na_matches = "never"</code> and
+<code>NaN</code> keys in a duckdb or Arrow table also <code>na_matched_x</code>, <code>na_matched_y</code>:
+the matched rows whose key is missing.</p>
 <p><code>strict_args</code> is a named list with an entry per join type (<code>left_join</code>,
 <code>inner_join</code>, <code>right_join</code>, <code>full_join</code>) holding the arguments a Strict
 join writes (<code>relationship</code>, and <code>unmatched = "error"</code> when every row of

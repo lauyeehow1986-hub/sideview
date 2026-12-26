@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">sideview</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.17.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.18.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -36,6 +36,39 @@
       <small>Source: <a href="https://github.com/lauyeehow1986-hub/sideview/blob/HEAD/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.18.0" id="sideview-0180">sideview 0.18.0<a class="anchor" aria-label="anchor" href="#sideview-0180"></a></h2>
+<p>Filters can now ask for missing values.</p>
+<ul><li>The column filter has <strong>is missing</strong> and <strong>is not missing</strong>. For a text column you can tick “Also blank”, for a number column “Also Inf / -Inf”, and you can type values that also count as missing (such as <code>-99</code>). The same two filters work on duckdb and Arrow tables, in saved widgets and in the code. The filter builder in the drawer and the list view has the same options for each condition.</li>
+<li>The missing-value percentage on a column is now a button, on saved widgets and module canvases too. It filters to the missing rows, and in the gadget and module it can also open them as a new table card.</li>
+<li>For a lazy (duckdb or Arrow) table the percentage is of the whole table. Where only a preview could be counted or filtered, the card says so (“preview rows only”, “first N rows only”).</li>
+<li>Each table has a <strong>Row filters</strong> button: rows with any missing value, or complete cases only.</li>
+<li>A join’s key check has a <strong>Missing keys never match</strong> button. It shows when the check finds missing keys in either table, or while the setting is on. Date-window joins do not have it.</li>
+<li>
+<code><a href="../reference/sv_join_diagnostics.html">sv_join_diagnostics()</a></code> has a new argument <code>na_matches</code>, as in dplyr’s joins: <code>"na"</code> (the default) matches missing keys to each other, <code>"never"</code> matches them to nothing.</li>
+</ul><div class="section level3">
+<h3 id="behaviour-change-0-18-0">Behaviour change<a class="anchor" aria-label="anchor" href="#behaviour-change-0-18-0"></a></h3>
+<ul><li>Code for joins of duckdb and Arrow tables now says <code>na_matches = "na"</code> for every join type, so missing keys match as they do for data frames. On duckdb a saved join can therefore give a different result: inner, left, right and semi joins can return more rows than before, anti joins fewer, and full joins either. Date-window joins are not changed. Use “Missing keys never match” to keep missing keys apart.</li>
+<li>A <code>NaN</code> cell now reads <code>NaN</code> instead of <code>NA</code>, in gadget cards too. In saved widgets and module canvases, <code>Inf</code> and <code>-Inf</code> also show as themselves instead of <code>NA</code>, and the widget’s column inspector no longer counts <code>Inf</code> as missing.</li>
+<li>The key check of a plain join no longer matches a <code>NaN</code> key to an <code>NA</code> key.</li>
+<li>The key check’s warning about missing keys has a new text. For a join without a date rule it now ends “dplyr matches NA to NA by default; SQL does not.” instead of “dplyr matches NA to NA by default (na_matches =”na”).”, in the <code>warnings</code> of <code><a href="../reference/sv_join_diagnostics.html">sv_join_diagnostics()</a></code> too.</li>
+<li>When a module card is replaced and the filtered column now has another type, its column filter is taken off, with a notice. It was kept before.</li>
+<li>The column filter compares by the column’s type. In a text column <code>007</code> no longer equals <code>7</code>, in a logical column only <code>TRUE</code> and <code>FALSE</code> match, and ordered factors and times of day are no longer compared by their leading number.</li>
+<li>Sorting a card compares whole values (dates were compared by their year alone) and puts missing values last in both directions.</li>
+<li>A filter naming a column the table does not have is now refused.</li>
+<li>SPSS declared-missing values (<code>haven_labelled_spss</code>) show their value in a card (they showed <code>NA</code>). They are still counted as missing.</li>
+</ul></div>
+<div class="section level3">
+<h3 id="fixes-0-18-0">Fixes<a class="anchor" aria-label="anchor" href="#fixes-0-18-0"></a></h3>
+<ul><li>
+<code><a href="../reference/sideview_widget.html">sideview_widget()</a></code> failed on <code>haven_labelled</code> columns.</li>
+<li>The join key check of labelled keys gave wrong messages: numbers were padded to one width, and the widget said dplyr would refuse a join that it accepts.</li>
+<li>A duckdb or Arrow card dropped the <code>NaN</code> rows when a number column was filtered with “not equals” and a text.</li>
+<li>On duckdb, “is missing” in the filter builder did not find <code>NaN</code>. A filter you add now does, also for a column that an earlier step made; steps in a saved workspace keep their code.</li>
+<li>In a saved widget the column inspector counted the <code>NULL</code> cells of a list column as missing. <code><a href="https://rdrr.io/r/base/NA.html" class="external-link">is.na()</a></code> does not, so the widget no longer does either.</li>
+<li>pointblank code: <code>Inf</code> or <code>-Inf</code> among a number column’s allowed values was written as text, which made the whole set text. <code>NaN</code> is no longer written into the set, because a missing value fails that rule.</li>
+</ul></div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.17.0" id="sideview-0170">sideview 0.17.0<a class="anchor" aria-label="anchor" href="#sideview-0170"></a></h2>
 <p>New <strong>Export report</strong> button, and <code><a href="../reference/sv_report.html">sv_report()</a></code> in R. It writes a Quarto file (<code>.qmd</code>) that says in plain words what each step of the pipeline does, shows the code once, and lists each table’s rows, columns, types, missing values and distinct values. When Quarto is found (the <code>sideview.quarto</code> option, your path, or RStudio’s own copy) the gadget also renders an HTML file next to it; if not, you still get the <code>.qmd</code> and a note. A saved widget or a module canvas downloads the <code>.qmd</code> only.</p>
