@@ -2508,6 +2508,8 @@
    * partner. With several key columns and missing key parts on both sides, the counts do not say how
    * many child rows with a missing part have a partner: then every one is taken to have none, so that
    * a true result is always right, but an orphan can go unseen.
+   * `never`: the join has na_matches = "never", so no missing key has a partner; but duckdb and Arrow
+   * still match NaN to NaN, and na_matched_* (sent when there are such keys) counts those rows.
    */
   function dmOrphanCount(chk, toRight, width, never) {
     var side = toRight ? 'x' : 'y';
@@ -2515,8 +2517,8 @@
     var missing = chk['na_' + side];
     var dropped = chk['rule_dropped_' + side];
     if (dropped !== undefined) return { n: Math.max(0, alone - dropped - missing), exact: true };
-    // under na_matches = "never" no missing key has a partner: all of them are among `alone`
-    if (never) return { n: Math.max(0, alone - missing), exact: true };
+    // under na_matches = "never" every missing key without a partner is among `alone`
+    if (never) return { n: Math.max(0, alone - missing + (chk['na_matched_' + side] || 0)), exact: true };
     // one key column: a missing key in the parent is the partner of every missing key in the child
     if (width === 1 && chk[toRight ? 'na_y' : 'na_x'] > 0) missing = 0;
     // several key columns with missing parts on both sides: the counts cannot say how many are orphans

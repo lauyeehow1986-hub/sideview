@@ -1484,6 +1484,12 @@ sv_lazy_join_diagnostics <- function(x, y, by, sample_n = 5L, x_name = "x", y_na
 
   out$warnings <- sv_join_warnings(out, x_name, y_name, never)
   if (nan_keys) {
+    # rows whose missing (NaN) key has a partner all the same: without them "no partner" and "missing
+    # key" do not add up (dmOrphanCount() in sv-pipeline.js)
+    real <- sv_lazy_join_scalars(dplyr::filter(side_x(keep_nan = FALSE), !(!!sv_lazy_any_na_expr(nk))),
+                                 dplyr::filter(side_y(keep_nan = FALSE), !(!!sv_lazy_any_na_expr(nk))), nk)
+    out$na_matched_x <- core$matched_x - real$matched_x
+    out$na_matched_y <- core$matched_y - real$matched_y
     out$warnings <- c(out$warnings,
                       "Some key values are NaN. duckdb and Arrow match NaN to NaN even with na_matches = \"never\".")
   }

@@ -3608,3 +3608,35 @@ test_that("a missing-rows card over duckdb and Arrow equals the in-memory rows a
   sv_lazy_release(sv_lazy_tbl(m$source, e, m$id), e)
   expect_identical(nrow(dplyr::collect(unmatched)), 0L)
 })
+
+test_that("orphans under \"never\" with NaN keys: the count is the rows without a partner that have a key", {
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("dbplyr")
+  skip_if_not_installed("arrow")
+  fx <- lazy_fixture()
+  child <- data.frame(k = c(1, 99, NaN, NaN, NA, 98), g = c("a", "a", "a", "b", "a", NA), i = 1:6)
+  parent <- data.frame(k = c(1, NaN, NA, 98), g = c("a", "a", "a", NA), p = 1:4)
+  orphans <- function(chk, width) {
+    run_pipeline_js(sprintf("out = P.dmOrphanCount(%s, true, %d, true);",
+                            jsonlite::toJSON(unclass(chk), auto_unbox = TRUE, null = "null", na = "null"), width))$n
+  }
+  for (by in list("k", c("k", "g"))) {
+    # what an orphan is: a child row with a whole key that no parent row has
+    whole <- child[!rowSums(is.na(child[by])), ]
+    want <- nrow(dplyr::anti_join(whole, parent, by = by, na_matches = "never"))
+    expect_equal(want, if (length(by) == 1) 1 else 1)
+    mem <- sv_join_diagnostics(child, parent, by, na_matches = "never")
+    expect_equal(orphans(mem, length(by)), want)
+    expect_null(mem$na_matched_x)
+    for (kind in c("duckdb", "arrow")) {
+      got <- sv_join_diagnostics(join_side(child, kind, fx$con, "ox"), join_side(parent, kind, fx$con, "oy"),
+                                 by, na_matches = "never")
+      expect_equal(orphans(got, length(by)), want, info = paste(kind, length(by)))
+    }
+  }
+  # sent only when there are such keys
+  plain <- sv_join_diagnostics(join_side(child[c(1, 2, 5), ], "duckdb", fx$con, "px"),
+                               join_side(parent[c(1, 3), ], "duckdb", fx$con, "py"), "k", na_matches = "never")
+  expect_false(any(c("na_matched_x", "na_matched_y") %in% names(plain)))
+  expect_equal(orphans(plain, 1), 1)
+})
