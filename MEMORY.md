@@ -79,6 +79,12 @@ Other pending tasks:
   (`_snaps/stack.md`). Restore it, do not commit the deletion.
 - **Checked:** each finding with a test that failed first; row results against real dplyr, duckdb and arrow; the builder
   and the header filter with real mouse and keys in headless Chrome.
+- **Release checks on 4470311:** all 58 test files with `NOT_CRAN=true`, one at a time: 0 failed, 0 skipped.
+  `devtools::check(--no-manual)` with `NOT_CRAN=false`: 0 errors, 0 warnings, 1 note (the local `''NULL''` folder); its
+  test step took 233 s. `check_pkgdown()` clean, `docs/` rebuilt for 0.18.0 from a copy without the dev notes.
+- **Decisions and known small faults:** `plans/2026-12-26-0.18-decisions-and-open-items.md`. Biggest open ones: a grouped
+  duckdb or Arrow card does not load its rows (0.17.0 too), and nine Node.js test files and most browser tests run in no
+  CI job.
 - **NOT done:** the user's RStudio check (dialog, Viewer pane, external browser); `--as-cran` on the final code.
 
 ### 2026-12-25 - 0.18.0: missing values in filters and the shared filter contract (branch f/missing-values, not pushed)
