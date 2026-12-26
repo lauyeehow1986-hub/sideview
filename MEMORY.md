@@ -57,6 +57,30 @@ Other pending tasks:
 - [ ] Unscheduled backlog (see "Backlog" below): validation rules (pointblank) built in E4 (0.14.0, `e/pointblank`); PHI/PII column tagging (the AI side is covered by `ai_values`, 0.16.0); Quarto/R-script pipeline export; column virtualisation for very wide tables (measured 2026-12-09, see the log).
 
 
+### 2026-12-26 - 0.18.0: fixes after the whole-branch review (branch f/missing-values, not pushed)
+- **Row presets on a grouped table (F1):** `everything()` does not see grouping columns in a data frame or on duckdb, so
+  "any missing" / "complete" kept wrong rows. R sends `group_cols`; the code has one term per grouping column. After a
+  custom code step duckdb cannot know them: a loud dplyr error, not wrong rows.
+- **List view (F2):** its Filter button opens the drawer builder, which had "is missing" without blank, Inf and codes.
+  Both places now use `missingFieldsHtml()` / `missingFields()` / `headerCondition()`.
+- **duckdb columns an earlier step made (F3, F4):** the condition reads `typeof()` in the database
+  (`duckdbMissingByType()`). Never name such a column inside `dbplyr::sql()`: dbplyr folds `mutate(s = x) |> filter()`
+  into one SELECT and the text then reads the old column.
+- **Also fixed:** a replaced card drops the header filter and step of a column whose type changed, and says so (F5);
+  `NULL` in a list column is `[]` on the wire, so it is not counted as missing (F6); `Inf` in a rule's allowed values is
+  a number (F7); orphans under "never" with NaN keys on lazy tables, 0 instead of 1 (F9); the check's NOTE on `.sv_no`
+  (F11). The code of a duckdb card's opened missing rows was run from a real browser: no fault (F10).
+- **CRAN test time (F12):** all test files with `NOT_CRAN=false`, one process each: 865 s before, 291 s after (0.17.0:
+  287 s). test-lazy.R was 350 s and test-filter-contract.R 140 s, because the new duckdb / arrow cases did not call
+  `skip_on_cran()`. pipeline, derive-code and join-rules are skipped whole (nearly all of them needs Node.js). In CRAN
+  mode the filter contract runs in memory only. The "slow tests" CI job lists the 13 further files, installs Node.js and
+  fails on a Node.js skip; it has not run yet, because nothing is pushed.
+- **Side effect to know:** a test run with `NOT_CRAN=false` deletes the snapshot of a file that is skipped whole
+  (`_snaps/stack.md`). Restore it, do not commit the deletion.
+- **Checked:** each finding with a test that failed first; row results against real dplyr, duckdb and arrow; the builder
+  and the header filter with real mouse and keys in headless Chrome.
+- **NOT done:** the user's RStudio check (dialog, Viewer pane, external browser); `--as-cran` on the final code.
+
 ### 2026-12-25 - 0.18.0: missing values in filters and the shared filter contract (branch f/missing-values, not pushed)
 - **Change:** header filter "is missing" / "is not missing" (also blank, also Inf, codes) in all four implementations;
   `inst/extdata/filter-contract.json` with shared cases; "Missing keys never match" per join; lazy joins write
