@@ -600,3 +600,212 @@ test_that("rules survive a JSON round trip: one-element set, null left", {
   expect_identical(sv_state_json(sv_load_state(tf)), js)
   expect_null(sv_state_from_json('{"version":"0.3.0"}')$rules)
 })
+
+test_that("the na_never flag of a join round-trips through the state JSON and the pipeline", {
+  json <- paste0('{"version":"0.3.0","pipeline":{"active_tab":"pipeline","pipe":"|>",',
+                 '"steps":[{"kind":"join","table":"a","right":"b","type":"left_join",',
+                 '"by":[{"left":"id","right":"id"}],"na_never":true,"id":"s1","enabled":true}]}}')
+  state <- sv_state_from_json(json)
+  back <- sv_state_json(state)
+  expect_match(back, "\"na_never\": ?true")
+  code <- run_pipeline_js(sprintf(
+    "const p = new P.Pipeline(); p.load(%s.pipeline); out = [p.steps[0].na_never, p.compose()];", back))
+  expect_true(code[[1]])
+  expect_match(code[[2]], "na_matches = \"never\"", fixed = TRUE)
+})
+
+# A widget over `df` restored from a state file, ready in a browser.
+sv_state_widget <- function(df, state, env = parent.frame()) {
+  file <- file.path(withr::local_tempdir(.local_envir = env), "w.html")
+  suppressMessages(save_sideview(sideview_widget(t = df, state = state), file, selfcontained = FALSE))
+  b <- sv_open_page(paste0("file:///", normalizePath(file, winslash = "/")),
+                    wait_for = "!!(document.querySelector('.sideview-card') || {})._virtualTable")
+  withr::defer(try(b$close(), silent = TRUE), envir = env)
+  b
+}
+
+sv_state_engine <- "document.querySelector('.sideview-container')._sideviewInstance"
+sv_state_rows <- "[...document.querySelectorAll('.sideview-card tbody tr:not(.sideview-virtual-spacer)')].map(r => +r.dataset.rowIndex + 1).join(',')"
+
+test_that("a saved is missing filter keeps its operator and options through a state file", {
+  skip_if_no_browser()
+  df <- data.frame(s = c("a", "", "NA", NA, "Unknown", "b"), stringsAsFactors = FALSE)
+  b <- sv_state_widget(df, NULL)
+  expect_true(sv_js(b, paste0(sv_state_engine,
+    ".applyHeaderFilter('t', {col: 's', op: 'is_na', blank: true, sentinels: 'Unknown'})")))
+  rows <- sv_js(b, sv_state_rows)
+  code <- sv_js(b, paste0(sv_state_engine, ".generatedCode"))
+  wire <- sv_js(b, paste0("JSON.stringify(", sv_state_engine, ".getState())"))
+
+  path <- withr::local_tempfile(fileext = ".json")
+  sv_save_state(sv_state_from_json(wire), path)
+  loaded <- sv_load_state(path, launch = FALSE)
+  expect_identical(loaded$cards[[1]]$filters[[1]][c("col", "op", "val", "blank", "sentinels")],
+                   list(col = "s", op = "is_na", val = "", blank = TRUE, sentinels = "Unknown"))
+
+  again <- sv_state_widget(df, loaded)
+  expect_true(sv_wait_js(again, paste0("!!document.querySelector('.sideview-card')._virtualTable.currentFilter")))
+  expect_identical(sv_js(again, sv_state_rows), rows)
+  expect_identical(rows, paste(sv_rows_order(df, filter = loaded$cards[[1]]$filters[[1]]), collapse = ","))
+  expect_identical(sv_js(again, paste0(sv_state_engine, ".generatedCode")), code)
+  # the popover of the restored card shows the saved choices
+  sv_stk_click(again, ".sideview-filter-btn[data-col-name=\"s\"]")
+  expect_identical(sv_js(again, "(() => { const p = document.querySelector('.sideview-filter-popover');
+    return [p.querySelector('.sideview-filter-select').value, String(p.querySelector('.sideview-filter-blank').checked),
+            p.querySelector('.sideview-filter-sentinels').value].join(); })()"), "is_na,true,Unknown")
+  expect_identical(attr(again, "sv_errors")(), character())
+})
+
+test_that("a 0.17 workspace with a contains filter loads with the same rows and code", {
+  skip_if_no_browser()
+  df <- data.frame(s = c("apple", "Apple", NA, "grape", "kiwi"), stringsAsFactors = FALSE)
+  json <- paste0(
+    '{"schema_version":"0.3.0","cards":[{"id":"card_1","name":"t","x":40,"y":40,"width":420,"height":320,',
+    '"minimized":false,"sorts":[],"filters":[{"col":"s","op":"contains","val":"ap"}]}],"connections":[],',
+    '"pipeline":{"code":"","active_tab":"pipeline","pipe":"native","style":"dplyr","steps":[{"id":"s1",',
+    '"kind":"filter","key":"[\\"header-filter\\",\\"t\\"]","table":"t","enabled":true,"source":"header",',
+    '"conds":["grepl(\\"ap\\", s, fixed = TRUE)"],"specs":[{"col":"s","op":"contains","val":"ap",',
+    '"numeric":false,"type":"character","header":true}],"condCols":["s"]}]}}')
+  path <- withr::local_tempfile(fileext = ".json")
+  writeLines(json, path)
+  b <- sv_state_widget(df, sv_load_state(path, launch = FALSE))
+  expect_true(sv_wait_js(b, paste0("!!document.querySelector('.sideview-card')._virtualTable.currentFilter")))
+  expect_identical(sv_js(b, sv_state_rows), "1,4")
+  expect_match(sv_js(b, paste0(sv_state_engine, ".generatedCode")),
+               'dplyr::filter(grepl("ap", s, fixed = TRUE))', fixed = TRUE)
+  expect_identical(attr(b, "sv_errors")(), character())
+})
+
+test_that("a missing-rows card survives a state round trip", {
+  cards <- list(new_sideview_card(name = "t", data = data.frame(n = c(1, NA, NaN), v = 1:3)))
+  st <- list(pipeline = list(steps = list(
+    list(kind = "derive", table = "t_missing_n", op = "missing", inputs = list("t"), args = list(col = "n")))))
+  back <- sv_state_from_json(sv_state_json(new_sideview_state(
+    pipeline = list(code = "", active_tab = "pipeline", steps = st$pipeline$steps, pipe = "|>"))))
+  out <- sv_derive_from_state(cards, back)
+  expect_identical(vapply(out, function(cd) cd$name, ""), c("t", "t_missing_n"))
+  expect_identical(out[[2L]]$data$v, 2:3)
+  expect_identical(out[[2L]]$derived, list(op = "missing", inputs = "t", args = list(col = "n")))
+})
+
+# The two files in fixtures/ were saved by sideview 0.17.0 (commit 1e47fcb) through the gadget's own
+# state_save, over these synthetic tables: a header filter, a drawer "is missing" step, a plain join,
+# a date-window join and a stacked card. One was saved over data frames, one over duckdb tables.
+sv_ws017_tables <- '
+patients <- data.frame(
+  patient_id = c("P1", "P2", "P3", "P4", "P5", NA),
+  sex = c("Male", "Female", NA, "", "female", "Male"),
+  age = c(34, NA, NaN, 51, Inf, 62),
+  enrolled = as.Date("2024-01-01") + 0:5,
+  discharged = as.Date("2024-03-01") + 0:5,
+  stringsAsFactors = FALSE)
+visits <- data.frame(
+  patient_id = c("P1", "P1", "P2", "P5", NA, "P9"),
+  visit_date = as.Date("2024-01-01") + c(10, 90, 20, 30, 40, 50),
+  sbp = c(120, NA, 135, NaN, NA, 150),
+  stringsAsFactors = FALSE)
+labs <- data.frame(patient_id = c("P1", "P2", NA, "P4"), value = c(1.5, NA, 3, 4), stringsAsFactors = FALSE)
+extra <- data.frame(patient_id = c("P5", NA), value = c(5, 6), stringsAsFactors = FALSE)
+'
+
+sv_ws017_duck <- '
+con <- DBI::dbConnect(duckdb::duckdb())
+for (nm in c("patients", "visits", "labs", "extra")) {
+  DBI::dbWriteTable(con, nm, get(nm))
+  assign(nm, dplyr::tbl(con, nm))
+}
+'
+
+# The result of composed pipeline code, run over the fixture tables, rows in one order.
+sv_ws017_run <- function(code, duck) {
+  env <- new.env(parent = globalenv())
+  env[["%>%"]] <- dplyr::`%>%`
+  eval(parse(text = sv_ws017_tables), env)
+  if (duck) {
+    eval(parse(text = sv_ws017_duck), env)
+    on.exit(DBI::dbDisconnect(env$con, shutdown = TRUE))
+  }
+  out <- eval(parse(text = code), env)
+  stacked <- as.data.frame(dplyr::collect(env$labs_stacked))
+  order_rows <- function(d) {
+    d <- d[do.call(order, unname(as.list(d))), , drop = FALSE]
+    rownames(d) <- NULL
+    d
+  }
+  list(result = order_rows(as.data.frame(out)), stacked = order_rows(stacked))
+}
+
+for (sv_ws017_kind in c("data frame", "duckdb")) local({
+  duck <- sv_ws017_kind == "duckdb"
+  test_that(paste("a 0.17 workspace opens with the same filters, joins and rows:", sv_ws017_kind), {
+    skip_if_no_browser()
+    skip_if_not_installed("dplyr")
+    if (duck) skip_if_not_installed("duckdb")
+    path <- normalizePath(test_path("fixtures", paste0("workspace-0.17", if (duck) "-duckdb", ".json")),
+                          winslash = "/", mustWork = TRUE)
+    expect_no_warning(saved <- sv_load_state(path, launch = FALSE))
+    expect_identical(saved$version, "0.3.0")
+
+    app <- sv_start_app(paste0("local({", sv_ws017_tables, if (duck) sv_ws017_duck,
+                               "sideview(patients, visits, labs, extra, state = ",
+                               deparse(path), ", run = FALSE) })"))
+    withr::defer(app$proc$kill())
+    b <- sv_open_page(app$url)
+    withr::defer(try(b$close(), silent = TRUE))
+    # the stacked card is built by R from its saved step, after the page is up
+    cards <- "[...document.querySelectorAll('.sideview-card')]"
+    rows_js <- paste0("JSON.stringify(", cards, ".map(c => [c.getAttribute('data-card-name'), ",
+      "[...c.querySelectorAll('tbody tr:not(.sideview-virtual-spacer)')]",
+      ".map(r => +r.dataset.rowIndex + 1).join(',')]))")
+    want_rows <- paste0('[["patients","1,2,5,6"],["visits","1,2,3,4,5,6"],["labs","1,2,3,4"],',
+                        '["extra","1,2"],["labs_stacked","1,2,3,4,5,6"]]')
+    expect_true(sv_wait_js(b, paste0(rows_js, " === '", want_rows, "'"), timeout = 60))
+    expect_identical(sv_js(b, rows_js), want_rows)
+
+    now <- sv_state_from_json(sv_js(b, paste0("JSON.stringify(", sv_state_engine, ".getState())")))
+    filters <- function(state) stats::setNames(lapply(state$cards, function(c) c$filters),
+                                                vapply(state$cards, function(c) c$name, ""))
+    expect_identical(filters(now), filters(saved))
+    expect_identical(now$connections, saved$connections)
+    # steps: kind, tables, conditions, keys and date rule, not the ids
+    steps <- function(state) lapply(state$pipeline$steps, function(s)
+      s[intersect(c("kind", "table", "right", "type", "by", "rule", "conds", "specs", "combine",
+                    "op", "inputs", "enabled"), names(s))])
+    expect_identical(steps(now), steps(saved))
+
+    # Code: 0.17's, except that 0.18 names na_matches on a plain join of lazy tables.
+    was <- saved$pipeline$code
+    code <- sv_js(b, paste0(sv_state_engine, ".generatedCode"))
+    want <- was
+    if (duck) {
+      plain <- 'dplyr::left_join(labs, by = "patient_id")'
+      expect_true(grepl(plain, was, fixed = TRUE))
+      want <- sub(plain, 'dplyr::left_join(labs, by = "patient_id", na_matches = "na")', was, fixed = TRUE)
+    }
+    # the gadget's lazy code ends with collect(); whitespace at the end is not compared
+    expect_identical(trimws(code), trimws(want))
+    expect_identical(attr(b, "sv_errors")(), character())
+
+    old <- sv_ws017_run(was, duck)
+    new <- sv_ws017_run(code, duck)
+    expect_identical(new$stacked, old$stacked)
+    expect_identical(nrow(old$stacked), 6L)
+    if (!duck) {
+      expect_identical(new$result, old$result)
+    } else {
+      # na_matches: 0.17 left the missing patient_id without its lab on duckdb; 0.18 joins it, as
+      # dplyr does in memory. Nothing else differs.
+      no_id <- function(d) d[is.na(d$patient_id), "value"]
+      expect_identical(no_id(old$result), NA_real_)
+      expect_identical(no_id(new$result), 3)
+      expect_identical(new$result[!is.na(new$result$patient_id), ],
+                       old$result[!is.na(old$result$patient_id), ])
+      # NaN: a 0.17 drawer step keeps no parts to rewrite, so its is.na(sbp) stays as it was and on
+      # duckdb does not count NaN. In memory it does.
+      p5_date <- function(d) d[d$patient_id %in% "P5", "visit_date"]
+      expect_true(is.na(p5_date(new$result)))
+      expect_false(is.na(p5_date(sv_ws017_run(sv_load_state(sub("-duckdb", "", path),
+        launch = FALSE)$pipeline$code, FALSE)$result)))
+    }
+  })
+})

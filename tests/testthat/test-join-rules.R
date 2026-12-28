@@ -1,3 +1,7 @@
+# Slow file: skipped for CRAN (NOT_CRAN not true). The "slow tests" CI job runs it
+# (.github/scripts/run-lazy-tests.R), so it is still tested on every push.
+skip_on_cran()
+
 # Tests for the date rule and Strict flag on join steps (inst/www/sv-pipeline.js).
 # The step model is pure JS: it runs under Node via run_pipeline_js().
 

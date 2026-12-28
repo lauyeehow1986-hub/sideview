@@ -59,9 +59,77 @@ rstudio bridge: R/rstudio.R
   `sideview_code_style` (`{style, ns}`: `dplyr`/`pharmaverse`, display and codegen only; sent before `sideview_state_set`, whose pipeline `style` wins),
   `sideview_llm` (module without `llm_fn`: hide the AI bar and Copilot tab),
   `sideview_toast` (`{text, type, id?, card?}`: a notice from R, e.g. the lazy-to-preview fallback; a toast with the same `id` is updated in place, as for codebook progress; `card` is the id of the card the notice is about: the browser then sets that card's `data-rows-basis` to `preview`, as for a lost link).
+- Header filter spec (`sideview_rows_request$filter`, and `filters` in saved state): `{col, op, val}`; `is_na` /
+  `not_na` have `val = ""` and optional `blank` (character and factor columns), `inf` (numeric columns) and
+  `sentinels` (the comma-separated text as typed). R in memory, lazy, JS and the generated code read them alike
+  (`inst/extdata/filter-contract.json`). A spec R refuses raises `sv_filter_refused`: an `error` reply in
+  `sideview_rows`, never the lazy-to-preview fallback. A filter naming a column the table does not have is refused
+  too. **Contract rule:** a new operator is a row in that JSON file (name, arity, column kinds, what counts as
+  missing) plus four implementations: R in memory (`R/rows.R`, `sv_filter_condition()`), lazy
+  (`sv_lazy_filter_expr()` in `R/lazy.R`), the browser (`SideviewPipeline.filterRows()`) and the generated code
+  (`headerCondition()` and the other code builders in `sv-pipeline.js`). Add cases to the file;
+  `test-filter-contract.R` holds R memory, duckdb, Arrow, `filterRows()` and the generated `dplyr::filter()` to
+  the same rows. A card payload lists in `numeric_cols` the columns R filters as numbers under another class name (a
+  haven-labelled double, integer64); `VirtualTable.filterType()` reads it, `col_types` keeps the class name, and
+  haven-labelled values go out as plain vectors (jsonlite cannot write the class).
+  An SPSS declared-missing value (`na_values` / `na_range`) **keeps its value** in the payload; the optional card
+  field `declared_na` (`{<source column>: [0-based rows]}`, absent when there are none) lists the cells R's `is.na()`
+  counts as missing. Gadget cards rendered by R carry `data-declared-na` on those cells instead. Value filters, sort,
+  joins and merges read the value; only `is_na` / `not_na` (and any later `any_na` / `complete`), the column
+  inspector, codebook, report and rule checks read them as missing (`VirtualTable.asMissing()`;
+  `cardColumns(name, cols, true)`). Rows R serves (lazy and module cards) are filtered in R and need no field.
+- `column_filtered` is `{table, column, operator, value, blank?, inf?, sentinels?, condition, code}`. The popover,
+  and any other control that sets a header filter, goes through `engine.applyHeaderFilter(cardName, spec)`: it sets
+  the rows, replaces the card's header step and sends `column_filtered`, and returns false (nothing changed) for a
+  missing card or column or a spec it cannot apply.
+- **Row-filter presets** (table operators, `arity: "table"` in the contract): `{op: "any_na"}` and `{op: "complete"}`,
+  with no `col` and no options, in `sideview_rows_request$filter`, saved `filters` and `applyHeaderFilter()`. They
+  take the table's one header-filter slot. R refuses one that carries anything but an empty value, and a column
+  operator with no `col` (also refused). Their `column_filtered` is `{table, operator, value: "", condition, code}`
+  with no `column`. The card header button (`.sideview-row-filter-btn`, `ROW_FILTERS` menu) and the list view's
+  three buttons both go through `engine.pickRowFilter()`; "Clear row filter" clears whatever the slot holds.
+  The R code is `if_any(everything(), is.na)` / `if_all(everything(), ~ !is.na(.x))`, plus `isnan()` terms for the
+  numeric columns on duckdb. After a join, supp merge, added column, summarise or reshape the columns are named
+  (`c(...)`, the card's own under their names at that step; `chainColumns()` in `compose()`).
+  **Grouped tables:** the code runs on the user's table, and `if_any()` / `if_all()` cannot see the columns it is grouped
+  by (data frames and duckdb: `everything()` skips them, naming one is an error). R sends those names with the card,
+  only when there are any: `group_cols` in the payload (module, widget), `data-group-cols` on a gadget card; `groupCols`
+  in `setTables()`. `rowFilterCondition()` writes a term for each (`!is.na(g) & if_all(c(...), ...)`), never
+  `ungroup()`; `Pipeline.groupsOf()` and `chainColumns().groups()` follow them through derived cards, renames and
+  summarise. After a custom step that names the table the grouping is not known: a data frame is asked as the code runs
+  (`anyNA(dplyr::cur_group())`), duckdb names the columns, so a grouping column is an error and not a wrong row. Arrow's
+  `if_any()` sees grouping columns, so its code has no such terms.
+- **"Is missing" on duckdb, column type not known:** for a column a step made or overwrote (`chainColumns().typeUnknown()`)
+  `headerCondition(..., unknown)` writes a condition that reads `typeof()` in the database (`duckdbMissingByType()`):
+  `isnan()` and a text-to-number comparison are errors on the wrong type. Do not put the column's name in a
+  `dbplyr::sql()` text there: dbplyr folds `mutate(s = x) |> filter()` into one SELECT where that name is the old column.
+- **"What else counts as missing" fields** (Also blank, Also Inf / -Inf, the values box) have one implementation for the
+  header popover and each condition of the drawer's filter builder, which the list view opens: `missingFieldsHtml()` /
+  `missingFields()`; `refreshFilterRow()` shows the ones a condition's operator and column take. Change them there.
+- **Replacing a card** (`replaceCard()`) keeps the header filter only while its column has the same kind of values
+  (`filterKind()`); else the filter and its step go, undo is cleared and the one notice says so. Row filters stay.
+  `sv_lazy_table_expr()` builds the row window as a balanced `is.na`/`isnan` tree, not `if_any()`.
+- **Missing-value badge:** a button on every card (`render_col_profiling()` in R/app_ui.R for the gadget,
+  `naBadgeHtml()` in `addCard` for module and widget cards; change both). The card payload carries `naCounts`
+  (`{<col>: {na, blank?, pct?}}`, `blank` for character and factor columns; `pct`, where `na > 0`, is the badge's
+  percentage to one decimal, worked out in R only and printed by JS), `naRows` (the rows the counts are of) and,
+  when only a lazy card's preview could be counted, `naBasis: "preview"`. A card that holds fewer rows than
+  `naRows` with no R to page them (capped or lazy widget card, lost link) says so in the badge's title and
+  `aria-label` (`data-na-first`); both come from `sv_card_na()`: `sv_na_counts()` on the data frame before any
+  encoding, or `sv_lazy_na_counts()` (one aggregate query) on the whole lazy table. The badge counts true `NA`
+  only; blanks are only named in its title. No input or message: `engine.openNaMenu(card, col, btn)` goes through
+  `applyHeaderFilter()` and `openCardMenu()` (shared with the row-filter menu); the list view has a "Missing" button.
 - `sideview_code_update` carries `source`: `event` (echo of a client step; ignored), `auto_clean`
   (appended as a custom step), `copilot` (offered in the chat bubble only), `ai`/absent (replaces the pipeline).
 - Keep this list in sync when adding inputs/messages.
+- **NaN and Inf on the wire:** JSON writes NA, NaN, Inf and -Inf all as null. `sv_card_payload()` (and
+  `sideview_widget()`, after `sv_inexact_cols()`) ends with `sv_encode_card()`: a double column holding NaN or Inf
+  goes out as numbers, null (NA) and the strings `"NaN"`, `"Inf"`, `"-Inf"`, and the card's `encoded` names those
+  columns. The browser decodes them once, in `addCard` (`SideviewPipeline.decodeDoubles()`); `null` still means NA.
+  A server-rendered missing cell carries `data-na="1"` (text `NA`, or `NaN`), read by `cellValue()`, so the text
+  "NA" stays a value. Turn a number into R's text with `numText()` (`Inf`, not `Infinity`).
+  In a list column only a cell for which `is.na()` is TRUE goes out as null: `sv_encode_list_cells()` sends `NULL` as
+  `[]` and a single `Inf` as an array of one; `sv_rows_html()` marks the missing ones.
 - **Module routing (`ns`):** every input a module canvas sends is prefixed with the container's `data-sv-ns`
   (`review-column_mapped`; the gadget's prefix is `""`). Shiny allows one handler per custom message type, so
   `onMessage()` registers each type once and routes by the `ns` field of the message to the engine registry
@@ -133,7 +201,14 @@ rstudio bridge: R/rstudio.R
   `sv_join_diagnostics(rule =)` (R/join_rules.R), `sv_lazy_join_diagnostics(rule =)` (R/lazy.R) and
   `joinDiagnostics(..., { rule })` (sv-pipeline.js) agree with dplyr's `join_by()`; a rule that does not hold
   gives `{error}` with none of the usual fields, and the engine shows that as the key-check error state.
-  `join_diagnostics_request` is `{id, left, right, by, rule?}` (`id` = `pipeline.joinSig()`; a rule column missing
+  A join step's `na_never` ("Missing keys never match"; absent when off, ignored with a rule; `pipeline.setNaNever()`)
+  writes `na_matches = "never"` and is read by the three twins (`na_matches =` in R, `naNever` in JS) and by the
+  "Open unmatched rows" twins. With no rule NaN is its own key, as in dplyr; duckdb and Arrow match NaN to NaN even
+  under `"never"`, and the lazy check says so. It then also returns `na_matched_x` / `na_matched_y`, the matched rows whose
+  key is missing (only there; absent otherwise), which `dmOrphanCount()` needs so that they are not taken off twice.
+  `joinSig()` gains a fifth element only with the flag.
+  `join_diagnostics_request` is `{id, left, right, by, rule?, na_never?}` (only a single `true` counts; the reply
+  echoes it) (`id` = `pipeline.joinSig()`; a rule column missing
   from a table answers `Not in <table>: <col>` like a key); the reply adds `rule`, `rule_kind`, `rule_dropped_x/y`
   and `strict_args`, which the engine hands to `pipeline.setJoinCheck(id, strict_args)` for Strict.
 - **Strict applicability:** the join check runs on the two original cards, so `relationship =` / `unmatched =` are written only where that check still holds. `Pipeline.strictApplies(step)` (sv-pipeline.js) returns `{ok, reason}`: not ok when a card is lazy, when an earlier enabled filter, join, summarise, pivot or custom step is on the left table's chain, or when the right table has steps of its own. `compose()`, the Strict checkbox (`joinOptionsHtml`: disabled, title = reason) and `strictLine()` all ask it; the step keeps its `strict` flag. Do not duplicate the test.
@@ -183,7 +258,9 @@ rstudio bridge: R/rstudio.R
   test; `sv_stack_clean()` has no unit test for 9 tables or the cast-target whitelist (the handler pre-checks).
 - **Derived cards (D1):** the rows behind a check count as a card of their own. Ops (`sv_derive_ops`): `unmatched`
   and `outside_window` (join check; `args` = `{by, rule?, side}`), `supp_orphans` and `supp_bad_idvarval` (SUPP check;
-  `args` = `{rdomain?}`, the plan is R's). `sv_unmatched()` and `sv_supp_orphans()` are the console forms; all of them
+  `args` = `{rdomain?}`, the plan is R's) and `missing` (a column badge's "Open missing rows as a card": **one**
+  input, `args` = `{col}`, the column's source name; the rows R's `is.na()` counts, NaN included, named
+  `<table>_missing_<col>`; offered only where `hasR()`). `sv_unmatched()` and `sv_supp_orphans()` are the console forms; all of them
   and the canvas builder call `sv_derive_rows()`, so the rows agree. The client sends `derive_request`
   (`{id, op, inputs, args, name?}`); `sv_derive_validate()` / `sv_derive_clean()` check it against the R store (inputs
   must be store names, args off the allowlist are dropped), and a refusal is `sideview_derive_result {id, error}` with
@@ -196,7 +273,7 @@ rstudio bridge: R/rstudio.R
     composed by `deriveExpr()` in sv-pipeline.js. The R builder and the composed code are twins:
     `test-derive-code.R` evaluates the generated code on the inputs and compares it with `sv_derive_rows()` for every
     op, side, rule shape and backend. Change both together.
-  - **Liveness is computed, not stored:** `deriveLive(step)` is true when the step is enabled and both inputs are on
+  - **Liveness is computed, not stored:** `deriveLive(step)` is true when the step is enabled and its inputs are on
     the canvas or written by another live derive step; a derived card without a live step is dropped. `deriveFor(name)`
     finds the live step. `compose()` writes producers first.
   - **Reconcile loop** (`reconcileDerived()`, run on every card or step change): drops derived cards whose step is gone,
@@ -390,6 +467,9 @@ rstudio bridge: R/rstudio.R
 - R: `& "C:\Program Files\R\R-4.5.2\bin\Rscript.exe"`
 - Tests: `Rscript -e "devtools::test()"`; full check: `Rscript -e "devtools::check()"`.
   Real-browser tests are skipped "on CRAN": set `NOT_CRAN=true` to run them.
+- **Slow tests:** a test of more than about a second calls `skip_on_cran()`, and its file goes in the `slow` list of
+  `.github/scripts/run-lazy-tests.R` (the "slow tests" CI job runs those files with `NOT_CRAN=true` and fails on a CRAN
+  skip). With `NOT_CRAN=false` all test files together should stay under about 5 minutes.
 - Accessibility tests: `test-a11y-browser.R` (AX tree, keys, axe-core). Install `npm install --no-save axe-core@4.10.3`
   or set `SV_AXE_PATH`. An accepted axe rule goes in `SV_AXE_ACCEPTED` with its reason.
 - Prefer real input (`b$Input$dispatchMouseEvent` via chromote) over `dispatchEvent` in browser tests —

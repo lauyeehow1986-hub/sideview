@@ -221,7 +221,8 @@ sv_report_model <- function(tables, steps, code, joins, rows, hide, title, date,
       }
       d <- sv_join_diagnostics(tables[[xi]], tables[[yi]], by = stats::setNames(rc, lc),
                                x_name = j$left, y_name = j$right,
-                               rule = sv_rule_from_shiny(j$rule))
+                               rule = sv_rule_from_shiny(j$rule),
+                               na_matches = if (isTRUE(j$na_never)) "never" else "na")
       sv_join_summary(d, type, j$left)
     }, error = function(e) conditionMessage(e))
     list(label = paste0(j$left, " to ", j$right), summary = summary)

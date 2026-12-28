@@ -148,13 +148,42 @@ sv_derived_wire <- function(d) {
 #'
 #' Drops the R `source` (never serialised), adds labels, `lazy`, `codeRef`, `dmKeys`,
 #' `dataSource` and the true row count. With `preview_rows` the data is cut to that many rows and
-#' `remote = TRUE` is added.
+#' `remote = TRUE` is added. The last step is `sv_encode_card()`; `encode = FALSE` leaves it to a
+#' caller that still has to read the data. `naCounts` (and `naBasis`) come from `sv_card_na()`,
+#' on `con_env` when the caller has a session's.
 #' @noRd
-sv_card_payload <- function(card, preview_rows = NULL) {
+sv_card_payload <- function(card, preview_rows = NULL, encode = TRUE, con_env = NULL) {
+  # before the counts: arrow's to_duckdb() takes the grouping off the Table it is given
+  groups <- sv_card_groups(card)
+  if (length(groups)) card$group_cols <- as.list(groups)
+  # first: from the table as R holds it, before haven classes go and doubles are encoded
+  na <- sv_card_na(card, con_env)
+  if (!is.null(na)) {
+    card$naCounts <- na$counts
+    card$naBasis <- na$basis
+    # the rows the counts are of: a widget that holds fewer says so
+    card$naRows <- na$total
+  }
   if (is.data.frame(card$data)) {
     labels <- lapply(card$data, function(col) attr(col, "label", exact = TRUE))
     labels <- Filter(function(l) is.character(l) && length(l) == 1L, labels)
     if (length(labels)) card$col_labels <- labels
+    # col_types keeps the class name, so say which of the other classes R filters as numbers
+    num <- vapply(card$data, function(x) {
+      is.numeric(x) && !class(x)[1] %in% c("numeric", "integer")
+    }, logical(1))
+    if (any(num)) card$numeric_cols <- as.list(names(card$data)[num])
+    # jsonlite cannot write haven's classes: the values go out plain. A declared missing value (SPSS
+    # na_values / na_range) keeps its value; declared_na says which rows (0-based) is.na() counts
+    declared <- list()
+    for (j in which(vapply(card$data, inherits, logical(1), "haven_labelled"))) {
+      plain <- unclass(card$data[[j]])
+      attributes(plain) <- NULL
+      rows <- which(is.na(card$data[[j]]) & !is.na(plain))
+      if (length(rows)) declared[[names(card$data)[j]]] <- as.list(rows - 1L)
+      card$data[[j]] <- plain
+    }
+    if (length(declared)) card$declared_na <- declared
   }
   if (!is.null(card$cdisc)) card$cdisc <- sv_cdisc_wire_tag(card$cdisc)
   if (!is.null(card$col_types) && is.character(card$col_types)) {
@@ -181,6 +210,121 @@ sv_card_payload <- function(card, preview_rows = NULL) {
   if (is.numeric(preview_rows) && length(preview_rows) == 1L && is.data.frame(card$data)) {
     card$data <- utils::head(card$data, preview_rows)
     card$remote <- TRUE
+  }
+  if (encode) card <- sv_encode_card(card)
+  card
+}
+
+# The columns the user's table is grouped by, character(0) for none. Generated code runs on that table,
+# and if_any() / if_all() cannot see its grouping columns: the browser writes a term for each.
+# A lazy card keeps its grouping in `source` (its preview is a plain data frame).
+sv_card_groups <- function(card) {
+  tbl <- if (isTRUE(card$is_lazy)) card$source else if (is.data.frame(card$data)) card$data
+  # a derived lazy card holds a recipe, not a table: the browser knows it from the cards it came from
+  if (is.null(tbl)) return(character())
+  tryCatch(as.character(dplyr::group_vars(tbl)), error = function(e) character())
+}
+
+# Missing values per column, as is.na() counts them (NaN and SPSS declared-missing too, not Inf and
+# not the text "NA"). Text and factor columns also count `blank`: empty, or only space, tab, CR, LF,
+# as the "is missing" filter's blank option does.
+sv_na_counts <- function(df) {
+  lapply(df, function(x) {
+    miss <- is.na(x)
+    # a matrix or data frame column: a row is missing when any of it is
+    if (!is.null(dim(miss))) miss <- rowSums(miss) > 0
+    out <- list(na = sum(miss))
+    if (is.character(x) || is.factor(x)) {
+      text <- if (is.factor(x)) as.character(x) else as.vector(unclass(x))
+      # by bytes: every card is counted, also one holding text that is not valid UTF-8
+      out$blank <- sum(grepl("^[ \t\r\n]*$", text[!miss], perl = TRUE, useBytes = TRUE))
+    }
+    out
+  })
+}
+
+# The counts behind a card's missing-value badges: `list(counts, total, basis)`, NULL for a card with
+# no table. A lazy card is counted whole (one query); where R cannot reach the table, its preview rows
+# are counted and `basis` is "preview".
+sv_card_na <- function(card, con_env = NULL) {
+  if (!is.data.frame(card$data)) return(NULL)
+  preview <- isTRUE(card$is_lazy)
+  if (preview && sv_card_is_lazy(card)) {
+    env <- con_env
+    if (is.null(env)) {
+      env <- sv_lazy_env()
+      on.exit(sv_lazy_close(env), add = TRUE)
+    }
+    # the session caches the converted table for later use, so it needs its factor levels; our own does not
+    counts <- tryCatch(sv_lazy_na_counts(sv_lazy_tbl(card$source, env, card$id, levels = !is.null(con_env)),
+                                         rows = TRUE),
+                       error = function(e) NULL)
+    if (!is.null(counts)) {
+      total <- attr(counts, "rows")
+      attr(counts, "rows") <- NULL
+      return(list(counts = sv_na_pct(counts, total), total = total, basis = NULL))
+    }
+  }
+  total <- nrow(card$data)
+  list(counts = sv_na_pct(sv_na_counts(card$data), total), total = total, basis = if (preview) "preview")
+}
+
+# the percentage each badge shows, worked out in R only so that every card reads the same
+sv_na_pct <- function(counts, total) {
+  lapply(counts, function(x) {
+    if (x$na > 0) x$pct <- round(x$na / total * 100, 1)
+    x
+  })
+}
+
+# A double column holding NaN, Inf or -Inf.
+sv_has_special <- function(x) {
+  is.double(x) && is.numeric(x) && is.null(dim(x)) && !inherits(x, "integer64") &&
+    any(is.nan(x) | is.infinite(x))
+}
+
+#' Keep NaN and Inf apart from NA on the wire
+#'
+#' JSON writes NA, NaN, Inf and -Inf all as null. A double column holding one of the last three
+#' becomes a list column of numbers, NULL (for NA) and the strings "NaN", "Inf" and "-Inf", which
+#' `SideviewPipeline.decodeDoubles()` turns back. Every other column is returned untouched.
+#' @noRd
+sv_encode_doubles <- function(df) {
+  for (j in which(vapply(df, sv_has_special, logical(1)))) {
+    x <- as.numeric(df[[j]])
+    out <- as.list(x)
+    out[is.na(x)] <- list(NULL)
+    out[is.nan(x)] <- "NaN"
+    out[x %in% Inf] <- "Inf"
+    out[x %in% -Inf] <- "-Inf"
+    df[[j]] <- out
+  }
+  df
+}
+
+# The cells of a list column that JSON would write as null although is.na() does not call them missing
+# (NULL, a single Inf): NULL goes out as an empty array, another value as an array of one. The browser
+# takes null, and only null, as missing.
+sv_encode_list_cells <- function(x) {
+  alone <- function(v) is.null(v) || (is.atomic(v) && length(v) == 1L && (is.na(v) || is.infinite(v)))
+  at <- which(vapply(x, alone, NA) & !is.na(x))
+  if (length(at)) {
+    x <- as.list(unclass(x))
+    x[at] <- lapply(x[at], function(v) if (is.null(v)) list() else list(v))
+  }
+  x
+}
+
+# A card payload with its data encoded; `encoded` names the changed columns (absent when none).
+sv_encode_card <- function(card) {
+  if (!is.data.frame(card$data)) return(card)
+  for (col in which(vapply(card$data, function(x) is.list(x) && !is.data.frame(x) && !inherits(x, "POSIXlt"), NA))) {
+    card$data[[col]] <- sv_encode_list_cells(card$data[[col]])
+  }
+  changed <- names(card$data)[vapply(card$data, sv_has_special, logical(1))]
+  if (length(changed)) {
+    card$data <- sv_encode_doubles(card$data)
+    card$encoded <- as.list(changed)
   }
   card
 }

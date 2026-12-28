@@ -276,6 +276,7 @@ test_that("the JS codebook row takes a table size like n_total", {
 })
 
 test_that("the server profiles columns on the full data and exports the codebook", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   patients <- data.frame(patient_id = 1:800, age = c(rep(40:79, 20)), sex = rep(c("M", "F", " m", NA), 200))
   visits <- data.frame(pid = c(1, 1, 2), visit = c("v1", "v2", "v1"))
   cards <- list(sv_normalize(patients, name = "patients"), sv_normalize(visits, name = "visits"))
@@ -434,4 +435,40 @@ test_that("a column profile carries a class and prints as sentences", {
   expect_identical(js(sv_column_profile(c(" Male", "male", "Female", NA))), snap_prof_txt)
   expect_false(grepl("\"name\"", js(p)))
   expect_false(is.null(sv_column_profile_json(p)$kind))
+})
+
+test_that("the JS twin profiles NaN and Inf that came over the wire like R", {
+  df <- data.frame(x = c(1, 2, 2, NA, NaN, Inf, -Inf), y = c(Inf, Inf, NaN, NaN, -Inf, NA, Inf),
+                   z = c(seq(1, 40), Inf)[c(1:6, 41)])
+  for (col in names(df)) {
+    r <- sv_column_profile(df[[col]])
+    js <- run_pipeline_js(paste(wire_js(df, "d"),
+      sprintf("out = P.columnProfile(d.%s, 'numeric');", col)))
+    for (f in c("n", "n_missing", "n_distinct", "unique_key", "n_other")) {
+      expect_equal(js[[f]], r[[f]], info = paste(col, f))
+    }
+    expect_identical(vapply(js$top, `[[`, character(1), "value"), r$top$value, info = col)
+    expect_identical(unlist(js$issues) %||% character(0), r$issues, info = col)
+  }
+  cb <- sv_codebook(t = df)
+  f <- tempfile(fileext = ".csv")
+  on.exit(unlink(f))
+  utils::write.csv(cb, f, row.names = FALSE, na = "")
+  rows <- paste(sprintf("P.codebookRow('t', '%1$s', %2$d, d.%1$s, 'numeric')", names(df), seq_along(df)),
+                collapse = ", ")
+  js <- run_pipeline_js(paste(wire_js(df, "d"), sprintf("out = P.codebookCsv([%s]);", rows)))
+  sv_codebook(t = df, file = f)
+  expect_identical(gsub("\r", "", js), paste0(paste(readLines(f), collapse = "\n"), "\n"))
+})
+
+test_that("ruleCheck reads NaN and Inf from the wire like sv_rule_check()", {
+  df <- data.frame(x = c(1, NA, NA, NaN, NaN, Inf, -Inf, Inf))
+  rules <- list(list(kind = "distinct"), list(kind = "not_null"), list(kind = "range", left = 0),
+                list(kind = "in_set", set = list(1, "Inf")))
+  for (rule in rules) {
+    r <- sv_rule_check(df, "x", rule)
+    js <- run_pipeline_js(paste(wire_js(df, "d"), sprintf(
+      "out = P.ruleCheck([d.x], %s, {type: 'numeric'});", jsonlite::toJSON(rule, auto_unbox = TRUE))))
+    expect_equal(js$n_fail, r$n_fail, info = rule$kind)
+  }
 })

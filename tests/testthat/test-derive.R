@@ -18,6 +18,7 @@ test_that("unmatched with no rule equals n_x - matched_x, NA matching NA", {
 })
 
 test_that("with a rule, unmatched + outside_window partition what the rule drops", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   for (kind in c("Date", "date-time", "numeric")) {
     t <- rule_tables(kind, 7)
     for (rule in rule_cases()) {
@@ -225,6 +226,7 @@ test_that("SUPP offers: orphans and bad IDVARVAL, no plan", {
 })
 
 test_that("the join and SUPP replies carry derive_offers, [] when empty, none on an error", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   f <- derive_fx()
   sf <- derive_supp_fx()
   cards <- sv_normalize_cards(list(ae = f$ae, dm = f$dm, sae = sf$ae, suppae = sf$supp))
@@ -265,6 +267,7 @@ test_that("the join and SUPP replies carry derive_offers, [] when empty, none on
 })
 
 test_that("the module path carries derive_offers on both replies", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   f <- derive_fx()
   sf <- derive_supp_fx()
   shiny::testServer(sideviewServer, args = list(id = "cv",
@@ -293,6 +296,7 @@ stack_store <- function(tags = NULL) {
 }
 
 test_that("stack derive card: name, rows, tag, args", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   req <- list(op = "stack", inputs = list("wave1", "wave2"), args = list(fixes = list()))
   card <- sv_derive_card(req, stack_store(c("AE", "AE")), NULL)
   expect_equal(card$name, "wave1_stacked")
@@ -396,6 +400,7 @@ test_that("stack_check_request replies with the columns, counts, text and code; 
 })
 
 test_that("compare_request replies with the key, counts, text and code; Open adds the card", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   cards <- sv_normalize_cards(list(
     cut1 = data.frame(USUBJID = paste0("S", 1:4), AESEV = c("MILD", "MILD", "SEVERE", "MILD"), stringsAsFactors = FALSE),
     cut2 = data.frame(USUBJID = paste0("S", 2:5), AESEV = c("MILD", "MODERATE", "SEVERE", "MILD"), stringsAsFactors = FALSE)))
@@ -455,6 +460,7 @@ test_that("compare_request replies with the key, counts, text and code; Open add
 })
 
 test_that("compare_request with no compared column sends per_column as {} and compared as []", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   cards <- sv_normalize_cards(list(k1 = data.frame(id = 1:3), k2 = data.frame(id = 2:4)))
   shiny::testServer(sideview_server(cards), {
     session$setInputs(compare_request = list(id = "n1", old = "k1", new = "k2", by = list("id")))
@@ -595,4 +601,137 @@ test_that("a saved state rebuilds the compare cards", {
   expect_identical(lapply(built, function(cd) cd$dims), lapply(before, function(cd) cd$dims))
   expect_identical(lapply(built, function(cd) cd$derived$op), lapply(before, function(cd) cd$derived$op))
   for (i in 1:3) expect_equal(built[[i]]$data, before[[i]]$data, ignore_attr = TRUE)
+})
+
+test_that("unmatched rows of a \"never\" join list the NA-key rows; R and the code agree", {
+  x <- data.frame(k = c(1, NA, NaN, 5), a = 1:4)
+  y <- data.frame(k = c(1, NA, NaN), b = 1:3)
+  d <- sv_join_diagnostics(x, y, "k", na_matches = "never")
+  for (side in c("x", "y")) {
+    args <- list(by = list(list(x = "k", y = "k")), side = side, na_never = TRUE)
+    got <- sv_derive_rows("unmatched", list(x = x, y = y), args)
+    expect_equal(nrow(got), if (side == "x") d$n_x - d$matched_x else d$n_y - d$matched_y, info = side)
+    code <- run_pipeline_js(sprintf(
+      "const p = new P.Pipeline(); p.setPipe('|>'); p.setTables({x: {columns: ['k','a']}, y: {columns: ['k','b']}});
+       p.add({kind: 'derive', op: 'unmatched', table: 'u', inputs: ['x', 'y'], args: %s}); out = p.compose();",
+      jsonlite::toJSON(args, auto_unbox = TRUE)))
+    expect_match(code, "na_matches = \"never\"", fixed = TRUE)
+    env <- list2env(list(x = x, y = y), parent = globalenv())
+    eval(parse(text = code), env)
+    expect_equal(as.data.frame(get("u", env)), as.data.frame(got), info = side)
+  }
+  expect_identical(sv_derive_rows("unmatched", list(x = x, y = y),
+                                  list(by = list(list(x = "k", y = "k")), side = "x", na_never = TRUE))$a,
+                   2:4)
+  # without the flag the NA and NaN keys match their own kind
+  expect_identical(sv_unmatched(x, y, "k")$a, 4L)
+})
+
+test_that("a derive request keeps na_never only as a single TRUE on a join with no rule", {
+  store <- sv_card_store()
+  sv_store_add <- store$add
+  sv_store_add(sv_normalize(data.frame(k = c(1, NA)), name = "x"))
+  sv_store_add(sv_normalize(data.frame(k = c(1, NA)), name = "y"))
+  clean <- function(na_never) {
+    sv_derive_clean(list(op = "unmatched", inputs = list("x", "y"),
+                         args = list(by = list(list(x = "k", y = "k")), side = "x", na_never = na_never)),
+                    store)$args
+  }
+  expect_true(clean(TRUE)$na_never)
+  for (bad in list(FALSE, "TRUE", 1, NULL)) expect_null(clean(bad)$na_never)
+})
+
+test_that("a derived card reaches the browser with its NaN and Inf", {
+  x <- data.frame(k = c(1, NaN, Inf, -Inf, NA), v = c(NaN, Inf, -Inf, 1, NA))
+  y <- data.frame(k = 99)
+  got <- sv_derive_rows("unmatched", list(x = x, y = y), list(by = list(list(x = "k", y = "k")), side = "x"))
+  card <- sv_card_payload(sv_normalize(got, name = "u"))
+  expect_identical(card$encoded, list("k", "v"))
+  js <- run_pipeline_js(paste(wire_js(got, "d"), "out = [d.k.map(String), d.v.map(String)];"))
+  expect_identical(unlist(js[[1]]), c("1", "NaN", "Infinity", "-Infinity", "null"))
+  expect_identical(unlist(js[[2]]), c("NaN", "Infinity", "-Infinity", "1", "null"))
+})
+
+missing_table <- function() {
+  df <- data.frame(n = c(1, NA, 3, NaN, Inf, 6), s = c("a", "", "NA", NA, "  ", "b"), ok = 1:6,
+                   stringsAsFactors = FALSE)
+  attr(df$n, "label") <- "Number"
+  df[["a b"]] <- c(NA, 2, 3, 4, 5, 6)
+  df
+}
+
+missing_store <- function() {
+  card <- sv_normalize(missing_table(), name = "t")
+  card$col_labels <- list(n = "Number")
+  card$cdisc <- list(domain = "AE")
+  sv_card_store(list(card, sv_normalize(data.frame(n = 1), name = "u")))
+}
+
+missing_req <- function(col, inputs = list("t"), ...) list(op = "missing", inputs = inputs, args = list(col = col, ...))
+
+test_that("missing: the rows is.na() counts, NaN included, Inf, blank and \"NA\" text not", {
+  df <- missing_table()
+  rows <- sv_derive_rows("missing", list(t = df), list(col = "n"))
+  expect_identical(rows$ok, c(2L, 4L))
+  expect_identical(attr(rows$n, "label"), "Number")
+  expect_identical(sv_derive_rows("missing", list(t = df), list(col = "s"))$ok, 4L)
+  expect_identical(sv_derive_rows("missing", list(t = df), list(col = "a b"))$ok, 1L)
+  expect_identical(nrow(sv_derive_rows("missing", list(t = df), list(col = "ok"))), 0L)
+  expect_error(sv_derive_rows("missing", list(t = df, u = df), list(col = "n")), "one input table")
+  expect_error(sv_derive_rows("missing", list(t = df), list(col = "zz")), "Not in t: zz", fixed = TRUE)
+})
+
+test_that("a missing derive card: name, rows, labels, tag, args", {
+  card <- sv_derive_card(missing_req("n"), missing_store(), NULL)
+  expect_identical(card$name, "t_missing_n")
+  expect_identical(card$dims[1], 2L)
+  expect_identical(card$derived, list(op = "missing", inputs = "t", args = list(col = "n")))
+  expect_identical(card$col_labels, list(n = "Number"))
+  expect_identical(card$cdisc$domain, "AE")
+  expect_identical(sv_derive_card(missing_req("a b"), missing_store(), NULL)$name, "t_missing_a.b")
+  wire <- sv_derived_wire(card$derived)
+  expect_identical(wire$inputs, list("t"))
+  # a card of missing rows is an input like any other, of this op too
+  store <- missing_store()
+  store$add(card)
+  again <- sv_derive_card(missing_req("n", list("t_missing_n")), store, NULL)
+  expect_identical(again$name, "t_missing_n_missing_n")
+  expect_identical(again$dims[1], 2L)
+})
+
+test_that("a missing request is cleaned", {
+  store <- missing_store()
+  clean <- function(req) sv_derive_clean(req, store)
+  for (bad in list(list(), list("t", "u"), NULL, list(1), list(NA_character_))) {
+    expect_error(clean(missing_req("n", bad)), "needs one input table")
+  }
+  expect_error(clean(missing_req("n", list("gone"))), "Not in the canvas: gone", fixed = TRUE)
+  for (bad in list(NULL, "", 1, c("n", "s"), list("n", "s"), NA_character_, TRUE)) {
+    expect_error(clean(missing_req(bad)), "one column name")
+  }
+  long <- paste(rep("z", 300), collapse = "")
+  expect_error(clean(missing_req(long)), paste0("^Not in t: ", substr(long, 1L, 100L), "$"))
+  got <- clean(missing_req("n", path = "x", side = "y", plan = list()))
+  expect_identical(got$args, list(col = "n"))
+  expect_identical(got$inputs, "t")
+})
+
+test_that("the module opens a missing-rows card and refuses a forged request", {
+  shiny::testServer(sideviewServer, args = list(id = "cv", cards = list(t = missing_table(), u = data.frame(n = 1))), {
+    session$setInputs(sideview_ready = list(nonce = 1))
+    last <- function(type) {
+      m <- Filter(function(z) identical(z$type, type), session$userData$custom_messages)
+      m[[length(m)]]$message
+    }
+    session$setInputs(derive_request = list(id = "d1", op = "missing", inputs = list("t", "u"), args = list(col = "n")))
+    expect_identical(last("sideview_derive_result")$id, "d1")
+    expect_match(last("sideview_derive_result")$error, "one input table")
+    session$setInputs(derive_request = list(id = "d2", op = "missing", inputs = list("t"), args = list(col = "zz")))
+    expect_identical(last("sideview_derive_result")$error, "Not in t: zz")
+    session$setInputs(derive_request = list(id = "d3", op = "missing", inputs = list("t"), args = list(col = "n")))
+    m <- last("sideview_card_add")
+    expect_identical(m$request_id, "d3")
+    expect_identical(m$card$name, "t_missing_n")
+    expect_identical(m$card$derived, list(op = "missing", inputs = list("t"), args = list(col = "n")))
+  })
 })

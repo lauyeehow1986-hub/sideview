@@ -1075,10 +1075,28 @@ html.sv-standalone body {
   pointer-events: none;
 }
 
-/* Missingness Badges */
-.sideview-na-badge {
+/* Missingness Badges: a button (a 24px target) around the visible pill */
+.sideview-container .sideview-na-badge {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  margin: 0 0 0 auto;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.sideview-container .sideview-na-badge:focus-visible {
+  outline: 2px solid var(--sv-focus-ring);
+  outline-offset: 1px;
+}
+
+.sideview-container .sideview-na-pill {
   font-size: 9px;
   font-weight: 600;
   line-height: 1;
@@ -1088,11 +1106,13 @@ html.sv-standalone body {
   color: var(--sv-na-text);
   border: 1px solid var(--sv-na-border);
   white-space: nowrap;
-  flex-shrink: 0;
-  margin-left: auto;
 }
 
-.sideview-na-badge.is-high {
+.sideview-container .sideview-na-badge:hover .sideview-na-pill {
+  text-decoration: underline;
+}
+
+.sideview-container .sideview-na-badge.is-high .sideview-na-pill {
   background: var(--sv-na-high-bg);
   color: var(--sv-na-high-text);
   border-color: var(--sv-na-high-border);
@@ -2416,6 +2436,7 @@ html.sv-standalone body {
 
 .sideview-container .sideview-builder-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
 }
@@ -2423,6 +2444,25 @@ html.sv-standalone body {
 .sideview-container .sideview-builder-row > select,
 .sideview-container .sideview-builder-row > input {
   flex: 1 1 0;
+}
+
+.sideview-container .sideview-builder-row > [hidden] {
+  display: none;
+}
+
+/* what else counts as missing: a line of its own under the condition */
+.sideview-container .sideview-builder-missing {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 100%;
+  gap: 8px;
+  font-size: 12px;
+  padding: 2px 0 6px 8px;
+  border-left: 2px solid var(--sv-border);
+}
+
+.sideview-container .sideview-builder-missing [hidden] {
+  display: none;
 }
 
 .sideview-container .sideview-builder-actions {
@@ -2713,6 +2753,91 @@ html.sv-standalone body {
   opacity: 1;
 }
 
+/* Row-filter presets: a preset that is on shows a dot as well as the colour */
+.sideview-container .sideview-row-filter-btn {
+  position: relative;
+}
+
+.sideview-container .sideview-row-filter-btn.active {
+  background: var(--sv-primary-tint);
+  color: var(--sv-primary-text);
+}
+
+.sideview-container .sideview-row-filter-btn.active::after {
+  content: "";
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--sv-primary-text);
+}
+
+.sideview-container .sideview-row-filter-menu {
+  position: absolute;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  min-width: 210px;
+  padding: 4px;
+  border: 1px solid var(--sv-border);
+  border-radius: var(--sv-radius-md);
+  background: var(--sv-surface);
+  box-shadow: var(--sv-shadow-popover);
+  font-family: var(--sv-font);
+}
+
+.sideview-container .sideview-row-filter-item {
+  padding: 6px 8px 6px 22px;
+  border: 0;
+  border-radius: var(--sv-radius-sm);
+  background: transparent;
+  color: var(--sv-text);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  position: relative;
+}
+
+.sideview-container .sideview-row-filter-item:hover,
+.sideview-container .sideview-row-filter-item:focus-visible {
+  background: var(--sv-hover-overlay);
+}
+
+.sideview-container .sideview-row-filter-item[aria-checked="true"]::before {
+  content: "";
+  position: absolute;
+  left: 9px;
+  top: 50%;
+  width: 4px;
+  height: 8px;
+  margin-top: -6px;
+  border: solid var(--sv-primary-text);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.sideview-container .sideview-row-filter-item[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.sideview-container .sideview-lv-row-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0;
+}
+
+.sideview-container .sideview-lv-row-filters [aria-pressed="true"] {
+  border-color: var(--sv-primary-text);
+  color: var(--sv-primary-text);
+  font-weight: bold;
+}
+
 /* Floating Filter Popover */
 .sideview-filter-popover {
   position: absolute;
@@ -2752,7 +2877,40 @@ html.sv-standalone body {
   align-items: center;
 }
 
-.sideview-filter-select, .sideview-filter-input {
+.sideview-filter-popover {
+  overflow-y: auto;
+}
+
+.sideview-filter-popover > * {
+  flex-shrink: 0;
+}
+
+.sideview-filter-popover [hidden] {
+  display: none !important;
+}
+
+.sideview-filter-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.sideview-filter-more {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sideview-filter-error {
+  color: var(--sv-danger-text);
+}
+
+.sideview-filter-error:empty {
+  margin-top: -8px;
+}
+
+.sideview-filter-select, .sideview-filter-input, .sideview-filter-sentinels {
   width: 100%;
   padding: 6px 8px;
   border: 1px solid var(--sv-border);
@@ -2764,7 +2922,7 @@ html.sv-standalone body {
   box-sizing: border-box;
 }
 
-.sideview-filter-select:focus, .sideview-filter-input:focus {
+.sideview-filter-select:focus, .sideview-filter-input:focus, .sideview-filter-sentinels:focus {
   border-color: var(--sv-primary);
 }
 
@@ -4191,7 +4349,7 @@ html.sv-standalone body {
   line-height: 1.2;
 }
 
-.sideview-container.sv-access .sideview-na-badge {
+.sideview-container.sv-access .sideview-na-pill {
   line-height: 1.2;
 }
 
@@ -4811,3 +4969,6 @@ html.sv-standalone body {
   color: var(--sv-text);
   background: var(--sv-surface-secondary);
 }
+
+/* "Missing keys never match", at the end of the missing-keys warning */
+.sideview-container .sideview-nanever-btn { margin: 2px 0; }

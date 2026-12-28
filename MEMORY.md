@@ -3,7 +3,7 @@
 Running log of what changed, why, and how it was verified. Newest entries first.
 Each entry: **date — change — why — verification**. Keep the "Open issues" table current.
 
-## Roadmap and task list (keep current; updated 2026-12-08)
+## Roadmap and task list (keep current; updated 2026-12-12)
 
 Agreed 2026-11-13: five sub-projects, each with its own spec, plan and PR. D and E must also work in the
 list view and the console, not only on the canvas.
@@ -15,6 +15,8 @@ list view and the console, not only on the canvas.
 | B | Keyboard and low vision (access switch) | done, 0.9.0 (PR #20, version bump #22) |
 | D | Unmatched / dropped rows as cards; stack two tables and compare columns; compare data cuts by key | **D1 done, on `main` (42256d2; docs PR #23, a11y test fix PR #24)**; **D2 (stack) done, on `main` (PR #31; all RStudio checks confirmed by the user: gadget, duckdb, Arrow, widget, list view)**; build notes `plans/2026-11-17-d2-stack-design.md`, plan `plans/2026-11-17-d2-stack-implementation.md`; **D3 (compare data cuts) done, on `main` (PR #34; docs PR #35; all RStudio checks confirmed by the user; version 0.10.0 in DESCRIPTION)**; spec `plans/2026-11-16-derived-cards-design.md`, D1 plan `plans/2026-11-16-derived-cards-d1-implementation.md`; version bumped to 0.10.0 with D3 |
 | E | Order agreed 2026-11-22: **E1** `metatools::combine_supp()` code style for SUPP merges; **E2** ADSL merges written with `admiral::derive_vars_merged()`; then `dm` import and export; `pointblank` export; `metacore` spec check (labelled "spec check") | **E1 design approved 2026-11-22**: `plans/2026-11-22-e1-combine-supp-design.md`; plan `plans/2026-11-22-e1-combine-supp-implementation.md` (7 tasks); **E1 done (0.11.0): PR #37 merged 2026-11-29 (b805d63, head 1667433, CI green); RStudio check steps 1-7 passed (user, 2026-11-29)**; **E2 done (0.12.0): PR #39 merged 2026-11-29 (c56e4db); RStudio check steps 1-8 passed (user, 2026-11-29; dialog, and step 8 also pane and browser)**; Copy button fix: PR #40 merged 2026-11-29 (d0eb152), all RStudio checks passed (user). **E3 (`dm` import and export, 0.13.0) done: PR #43 merged 2026-12-06 (e810f6a); RStudio checks passed in all three viewers (user, 2026-12-06)**; spec `plans/2026-11-30-e3-dm-design.md`, plan `plans/2026-11-30-e3-dm-implementation.md`. **E4 (`pointblank` export, 0.14.0) done: PR #44 merged 2026-12-06 (8ecf3bd); RStudio checks passed in the dialog, the Viewer pane and the external browser (user, 2026-12-07)**; spec `plans/2026-12-06-e4-pointblank-design.md`. **E5 (`metacore` spec check, 0.15.0) done: PR #46 merged 2026-12-08 (9ac421c, CI green); RStudio checks passed in the dialog, the Viewer pane and the external browser (user, 2026-12-08)**; spec `plans/2026-12-07-e5-spec-check-design.md`, plan `plans/2026-12-07-e5-spec-check-implementation.md` (11 tasks). |
+
+**0.18.0 (branch `f/missing-values`, built, RStudio checks passed (user, 2026-12-28), not merged; the January 2027 CRAN submission is 0.18.0 or 0.19.0, decided by the user 2026-12-24, and 0.17.0 is skipped on CRAN):** missing values in filters and a shared filter contract, from the user's post-0.17 roadmap. Design approved 2026-12-12: `plans/2026-12-12-0.18-missing-values-design.md`. Decisions: tagged NA moves to 0.24; blank/sentinel options are per filter (badge and codebook keep counting true NA); contract = JSON file plus shared cases (approach A); fix the duckdb plain-join NA mismatch (`na_matches = "na"` on lazy plain joins, behaviour change in NEWS).
 
 Other pending tasks:
 - 2026-12-08 (0.16.0 `ai_values`), reported by the user in RStudio: all steps passed (default sends no values;
@@ -47,12 +49,114 @@ Other pending tasks:
 - [x] E3: RStudio checks by the user (dialog, Viewer pane and external browser passed 2026-12-06)
 - [x] E3: pushed and merged (PR #43).
 - [ ] CRAN: 0.13.0 to 0.16.0 are not released. CRAN has 0.12.0 (accepted; confirmed by the user, 2026-12-08). Submit
-      0.16.0 in January 2027: update `cran-comments.md`, run `--as-cran` and win-builder, then tag and release.
+      0.18.0 (or 0.19.0) in January 2027 (decided by the user 2026-12-24; 0.17.0 is skipped on CRAN): update
+      `cran-comments.md` (now drafted for 0.17.0), run `--as-cran` and win-builder, then tag and release.
 - [x] Cleanup (asked by the user, 2026-12-08): 19 local branches already merged into `main` deleted. Kept:
       `docs/readme-cran` (checked out in the user's folder), and `d/d3-compare`, `docs/memory-d1-done`,
       `e/combine-supp`, which hold commits that are not in `main`.
 - [ ] Unscheduled backlog (see "Backlog" below): validation rules (pointblank) built in E4 (0.14.0, `e/pointblank`); PHI/PII column tagging (the AI side is covered by `ai_values`, 0.16.0); Quarto/R-script pipeline export; column virtualisation for very wide tables (measured 2026-12-09, see the log).
 
+
+### 2026-12-28 - 0.18.0: macOS slow tests (PR #58, branch f/missing-values)
+- **State:** PR #58 is open against `main`. CI job `slow tests (macos-latest)` failed with 5 failures, all in test-supp.R;
+  every other check passed. `supp` joined that job on this branch, so these Node.js tests ran on a Mac for the first time.
+  The code is older than 0.18.
+- **Cause:** on arm64 `long double` is a 53-bit double, so R's `scientific()` (src/main/format.c) works out the 15 digits
+  in double and rounds some 16-17 digit numbers the other way.
+- **Fault in the product (small):** `rAsCharacterSure()` called such numbers sure, so `suppCheck()` could offer
+  `combine_supp()` where R on a Mac disagrees. Fix: `dblDigitsSure()` in sv-pipeline.js; sure now needs both builds to
+  give the same digits. Up to a scale of 10^22 it repeats R's double steps; past that it uses an error bound, so many
+  full-precision numbers below about 1e-8 or above 1e36 are not sure and keep the `dplyr` code.
+- **Tests:** a JS copy of `scientific()` without long double, over about 68000 numbers (542 wrong before the fix, 0
+  after). Three older tests held only with 80-bit long double and now check `.Machine$longdouble.digits`. The sweep's
+  "over 95% sure" now covers 1e-7 to 1e36; over the whole range it is over 85% (90.7% seen).
+- **Verified on Windows:** test-supp, pipeline, lazy, app, assets, codebook, computer-use-gui, features-verification,
+  join-rules, report, say: 0 failed, 0 skipped. **NOT verified on a Mac**: only the CI job can show that.
+
+### 2026-12-26 - 0.18.0: fixes after the whole-branch review (branch f/missing-values, not pushed)
+- **Row presets on a grouped table (F1):** `everything()` does not see grouping columns in a data frame or on duckdb, so
+  "any missing" / "complete" kept wrong rows. R sends `group_cols`; the code has one term per grouping column. After a
+  custom code step duckdb cannot know them: a loud dplyr error, not wrong rows.
+- **List view (F2):** its Filter button opens the drawer builder, which had "is missing" without blank, Inf and codes.
+  Both places now use `missingFieldsHtml()` / `missingFields()` / `headerCondition()`.
+- **duckdb columns an earlier step made (F3, F4):** the condition reads `typeof()` in the database
+  (`duckdbMissingByType()`). Never name such a column inside `dbplyr::sql()`: dbplyr folds `mutate(s = x) |> filter()`
+  into one SELECT and the text then reads the old column.
+- **Also fixed:** a replaced card drops the header filter and step of a column whose type changed, and says so (F5);
+  `NULL` in a list column is `[]` on the wire, so it is not counted as missing (F6); `Inf` in a rule's allowed values is
+  a number (F7); orphans under "never" with NaN keys on lazy tables, 0 instead of 1 (F9); the check's NOTE on `.sv_no`
+  (F11). The code of a duckdb card's opened missing rows was run from a real browser: no fault (F10).
+- **CRAN test time (F12):** all test files with `NOT_CRAN=false`, one process each: 865 s before, 291 s after (0.17.0:
+  287 s). test-lazy.R was 350 s and test-filter-contract.R 140 s, because the new duckdb / arrow cases did not call
+  `skip_on_cran()`. pipeline, derive-code and join-rules are skipped whole (nearly all of them needs Node.js). In CRAN
+  mode the filter contract runs in memory only. The "slow tests" CI job lists the 13 further files, installs Node.js and
+  fails on a Node.js skip; it has not run yet, because nothing is pushed.
+- **Side effect to know:** a test run with `NOT_CRAN=false` deletes the snapshot of a file that is skipped whole
+  (`_snaps/stack.md`). Restore it, do not commit the deletion.
+- **Checked:** each finding with a test that failed first; row results against real dplyr, duckdb and arrow; the builder
+  and the header filter with real mouse and keys in headless Chrome.
+- **Release checks on 4470311:** all 58 test files with `NOT_CRAN=true`, one at a time: 0 failed, 0 skipped.
+  `devtools::check(--no-manual)` with `NOT_CRAN=false`: 0 errors, 0 warnings, 1 note (the local `''NULL''` folder); its
+  test step took 233 s. `check_pkgdown()` clean, `docs/` rebuilt for 0.18.0 from a copy without the dev notes.
+- **Decisions and known small faults:** `plans/2026-12-26-0.18-decisions-and-open-items.md`. Biggest open ones: a grouped
+  duckdb or Arrow card does not load its rows (0.17.0 too), and nine Node.js test files and most browser tests run in no
+  CI job.
+- **RStudio check, reported by the user on 2026-12-28: "all passed".** The checklist was: badge filter, missing rows as a
+  card, "is missing" with blank / Inf / codes, Row filters menu, "Missing keys never match", a 400-column card, a duckdb
+  card, dark mode, list view and Done in the dialog; a shorter set in the Viewer pane and the external browser.
+- **NOT done:** `--as-cran` and win-builder on the final code.
+
+### 2026-12-25 - 0.18.0: missing values in filters and the shared filter contract (branch f/missing-values, not pushed)
+- **Change:** header filter "is missing" / "is not missing" (also blank, also Inf, codes) in all four implementations;
+  `inst/extdata/filter-contract.json` with shared cases; "Missing keys never match" per join; lazy joins write
+  `na_matches = "na"`; NaN and Inf kept apart from NA on the wire; missing-value badge as a button on every card;
+  Row filters menu (`any_na`, `complete`); "Open missing rows as a card" (derive op `missing`). Design and plan:
+  `plans/2026-12-12-0.18-missing-values-design.md`, `...-implementation.md`.
+- **Fixtures:** `tests/testthat/fixtures/workspace-0.17.json` and `workspace-0.17-duckdb.json` were saved by 0.17.0
+  (1e47fcb) through the gadget; `test-state.R` holds their filters, joins, steps, rows and code. The one code
+  difference is `na_matches = "na"` on the plain duckdb join (that join now keeps the lab of the missing key). The
+  0.17 drawer "is missing" step has no `specs`, so its code is unchanged and on duckdb still does not count NaN.
+- **Real-browser checks (headless Chrome via chromote, by the implementing agents, no person):** drawer filter
+  builder (real clicks on tab and submit, memory and duckdb cards); header popover (screenshots with the error
+  line, light and dark, 800x560; the light one before a position clamp); row-filter menu (browser tests only, no
+  screenshot review); badge (real mouse and key input, 24px target; screenshots of the dark menu and light badge);
+  missing-rows card (`test-missing-browser.R`).
+- **Done later:** the user's RStudio check, including the Row filters menu and the badge in light and dark (2026-12-28,
+  see the entry above).
+- **Seen once, not explained:** a lazy card kept 120 rows after a rename in a browser test. Not reproduced; the test
+  now records what the canvas held.
+- **Also seen, not changed:** `sv_navigate()` in the tests missed the load event (fixed). One "sideview test app
+  failed to start" with no error text; cause unknown, the message now says more. The gadget's 5 s session grace can
+  stop the app when a page is reloaded many times in a few seconds (seen in a scratch loop).
+- **Wide tables (this branch against 1e47fcb, one Windows machine that other sessions were also using; 400 columns by
+  5,000 rows, headless Chrome, medians of alternating runs with the range):**
+  - Widget, 16 cards, 3 runs each: first render 9.59 s (9.44-9.63) then, 9.71 s (9.68-10.10) now; header filter
+    948 ms (947-996) then, 949 ms (948-1015) now.
+  - Gadget, 1 card, 8 runs each: first render 8.59 s (8.43-8.69) then, 8.73 s (8.48-8.93) now; header filter
+    172 ms (159-553) then, **584 ms (191-608) now**. Filter times have two levels, about 150 and 580 ms, on both
+    commits; the slow level came in 4 of 32 applies then and 24 of 32 now (first apply of each run left out).
+    These runs applied within two frames of opening the popover.
+  - **The header filter is not slower as a person uses it.** Second measurement (the controller's): gadget, one
+    400-column card, 0.5 s between opening the popover and Apply, first apply of each run left out, 3 finished runs
+    (12 applies) per version, alternating, no other agent running. Click to two frames 581 ms (546-669) then,
+    566 ms (546-585) now; click to the last changed row painted 759 ms (698-852) then, 754 ms (699-794) now. Two
+    more runs per version did not finish in 170 s. The 172 / 584 ms gap is only in the script above.
+  - Traces of slow frames on this branch: about 430 ms of one is Chrome's accessibility serialisation
+    (`Blink.Accessibility.UpdateTime`), one trace only. With `--disable-renderer-accessibility`, 5 runs each:
+    226 ms (141-593) then, 250 ms (153-613) now; slow applies 3 of 20 then, 7 of 20 now. Main-thread time per run
+    differed by 6% (4.45 s, 4.70 s). Hiding the badges did not remove the slow level. Why the slow frame comes
+    more often in that script on this branch is still not established; no package code was changed for it.
+  - The gadget at 16 cards did not finish in 590 s on 1e47fcb (3.2 million cells; not run on this branch). At 2
+    cards only one run each finished (render 20.1 s then, 18.5 s now); the second run of each did not.
+  - New in 0.18.0, so no earlier number (5,000 rows). Badge count while a lazy card opens, at first through
+    `dplyr::summarise()`, then as SQL written in `sv_lazy_na_counts()` (medians of 3): duckdb 100 columns 2.55 s,
+    now 0.05 s; duckdb 400 columns 10.52 s, now 0.18 s; arrow 100 columns 2.79 s, now 0.30 s; arrow 400 columns
+    11.50 s, now 1.12 s.
+  - "Rows with a missing value" / "complete rows" code at 400 columns: 1.4 / 1.9 s on duckdb and 14.5 / 28.6 s on
+    arrow. On arrow dplyr warns "Expression not supported in Arrow" and pulls the data into R (rows are right); at
+    350 columns the any-missing condition did not. **Accepted for 0.18:** the rows are right, dplyr warns, and the
+    card's own rows go through duckdb and do not use that code. The code uses `if_any()`, known to fail on lazy
+    tables near 1,000 columns (comment in `R/lazy.R`; not re-run here).
 
 ### 2026-12-08 - 0.16.0: the AI sees no table values unless ai_values allows them
 - **Change:** the AI schema text drops values (ranges, factor levels, example values) by default; `ai_values`
@@ -107,6 +211,7 @@ Other pending tasks:
   results and the macOS rerun). win-builder release and devel submitted (release twice by mistake). Draft GitHub release "sideview 0.17.0"
   (tag v0.17.0 on main, made only when published) holds NEWS 0.13.0 to 0.17.0. win-builder OK on R 4.6.2 and R-devel 2026-12-09 r91045; macOS CI rerun OK; TODOs filled. In January: rerun `--as-cran` if main
   moved, submit (the user), then publish the draft release after CRAN accepts.
+  (Superseded 2026-12-24: 0.17.0 is not submitted to CRAN; see the roadmap.)
 
 ### 2026-12-10 - feature screenshots on the site (docs only; branch docs/screenshots)
 - **Change:** 13 new screenshots of features from 0.6 to 0.17, made with headless Chrome from synthetic data by
@@ -610,6 +715,19 @@ Each sub-project gets its own spec, plan and build, in this order:
 
 
 ## Log
+
+### 2026-12-26 - 0.18.0 task 10, fix round 2: browser-test helpers (branch `f/missing-values`, not pushed)
+- **Change (tests only):** `sv_start_app()` no longer draws a port with `httpuv::randomPort()`. Shiny picks it in the
+  child, which writes the url to a temp file (write, then rename); `sv_read_app_url()` treats a missing, unreadable or
+  partial file as not there yet. The "shortcuts off" a11y test now turns shortcuts on for its control and removes the
+  stored choice.
+- **Why:** the fixture's `set.seed(42)` made separate test processes draw the same ports (11152, 22503), and the a11y
+  control passed only when an earlier test's stored choice was left over for the same address.
+- **Verification:** `test-helper-app.R` (new) 16/0; `a11y-browser` alone 1213/0 twice; `missing-browser` 552/0,
+  `lazy-browser` 127/0, `state` 219/0; the other app and page files passed before the url-read change.
+- **Seen once, not explained:** a child R process with a duckdb table died with an access violation (-1073741819)
+  before giving a url (20 of 20 repeats started; not shown to be old or new). With three files running at once,
+  `a11y-browser` had animation-frame waits and Chrome calls time out; alone it did not.
 
 ### 2026-12-07 - E5 final-review fix wave (branch `e/spec-check`, not pushed)
 - **Change:** `sideview_server()` loses the write-only `spec =` (new on this branch; `spec_rv` gone; `sideviewServer(spec =)`

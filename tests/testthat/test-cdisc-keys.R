@@ -120,6 +120,7 @@ test_that("column spelling follows each table", {
 })
 
 test_that("lazy card gives the same keys and its source is not collected", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   fx <- sv_cdisc_fixtures()
@@ -222,6 +223,7 @@ test_that(".empty_mappings_result has group and kind", {
 })
 
 test_that("request_suggested_mappings carries group and kind; cdisc = FALSE drops rules", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   fx <- sv_cdisc_fixtures()
   tabs <- list(sv_normalize(fx$dm, name = "dm"), sv_normalize(fx$ae, name = "ae"))
   last_cands <- function(session) {
@@ -305,6 +307,7 @@ test_that("no notes: clean join, untagged, cleared, error, FALSE", {
 })
 
 test_that("join_diagnostics_request carries cdisc_notes as an array", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   fx <- sv_cdisc_fixtures()
   tabs <- list(sv_normalize(fx$dm, name = "dm"), sv_normalize(fx$ae, name = "ae"))
   req <- list(id = "j", left = "dm", right = "ae", by = list(list(left = "USUBJID", right = "USUBJID")))

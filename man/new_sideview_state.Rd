@@ -19,7 +19,9 @@ new_sideview_state(
 
 \item{cards}{List of card state objects (each specifying \code{id}, \code{name}, \code{x}, \code{y},
 \code{width}, \code{height}, \code{minimized}, \code{sorts} and \code{filters}; a sort is
-\code{list(col, dir)} with \code{dir} \code{"asc"} or \code{"desc"}, a filter is \code{list(col, op, val)}).
+\code{list(col, dir)} with \code{dir} \code{"asc"} or \code{"desc"}, a filter is \code{list(col, op, val)}; an
+\code{"is_na"} / \code{"not_na"} filter has \code{val = ""} and may carry \code{blank}, \code{inf} and \code{sentinels};
+a row-filter preset is \code{list(op = "any_na")} or \code{list(op = "complete")}, with no column).
 A card may also carry \code{user_sized = TRUE} (optional, since 0.9.0): the user
 resized it, so it keeps its size with the Accessible canvas on. With the
 switch on, a card the user did not resize is saved at its default (switch

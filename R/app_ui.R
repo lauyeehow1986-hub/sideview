@@ -61,26 +61,37 @@ sideview_html_dependency <- function(www_dir = find_sideview_www()) {
 #' Computes sparkline histograms for numeric columns, top category frequency
 #' for categorical/factor columns, and missingness badges.
 #'
-#' @param col_vals A vector of column values.
+#' @param col_vals A vector of column values (of a lazy card, its preview).
+#' @param col The column name, for the badge's label.
+#' @param na_counts `list(na, blank, pct)` of the column, as `sv_card_na()` gives it.
+#' @param preview The counts are of preview rows only.
 #' @return A `shiny.tag` or `NULL` representing the header profiling summary.
 #' @noRd
-render_col_profiling <- function(col_vals) {
+render_col_profiling <- function(col_vals, col = "",
+                                 na_counts = sv_na_pct(sv_na_counts(list(col_vals)), length(col_vals))[[1L]],
+                                 preview = FALSE) {
   if (is.null(col_vals) || length(col_vals) == 0L) return(NULL)
   
-  n_total <- length(col_vals)
-  na_cnt <- sum(is.na(col_vals))
-  
-  # 1. Missingness indicator (.sideview-na-badge)
+  # 1. Missingness indicator (.sideview-na-badge), a button. Twin of naBadgeHtml() in sideview.js
   na_badge <- NULL
-  if (na_cnt > 0L && n_total > 0L) {
-    pct <- round(na_cnt / n_total * 100, 1)
-    badge_cls <- if (pct > 50) "sideview-na-badge is-high" else "sideview-na-badge"
-    badge_text <- if (pct == 0) "<0.1% NA" else paste0(pct, "% NA")
-    title_pct <- if (pct == 0) "<0.1%" else sprintf("%.1f%%", pct)
-    na_badge <- htmltools::tags$span(
+  na_cnt <- na_counts$na
+  if (isTRUE(na_cnt > 0)) {
+    pct <- na_counts$pct
+    badge_cls <- if (isTRUE(pct > 50)) "sideview-na-badge is-high" else "sideview-na-badge"
+    badge_text <- if (isTRUE(pct == 0)) "<0.1% NA" else paste0(pct, "% NA")
+    title_pct <- if (isTRUE(pct == 0)) "<0.1%" else sprintf("%.1f%%", pct)
+    title <- sprintf("%s missing values (%s)", plain_count(na_cnt), title_pct)
+    if (isTRUE(na_counts$blank > 0)) title <- paste0(title, " + ", plain_count(na_counts$blank), " blank")
+    if (preview) title <- paste0(title, ", preview rows only")
+    na_badge <- htmltools::tags$button(
+      type = "button",
       class = badge_cls,
-      title = sprintf("%d missing values (%s)", na_cnt, title_pct),
-      badge_text
+      `data-action` = "na-filter",
+      title = title,
+      `aria-label` = sprintf("%s missing values in %s. Show these rows", plain_count(na_cnt), col),
+      `aria-haspopup` = "menu",
+      `aria-expanded` = "false",
+      htmltools::tags$span(class = "sideview-na-pill", badge_text)
     )
   }
   
@@ -202,20 +213,36 @@ sv_rows_html <- function(df, col_names, n) {
   rows <- seq_len(n)
   cells <- lapply(col_names, function(col) {
     values <- df[[col]]
+    # the browser reads a missing cell from data-na, not from its text ("NA" may be a value)
+    missing <- logical(length(rows))
+    # a declared missing value (SPSS) shows its value and is marked apart: filters go by the value
+    haven <- inherits(values, "haven_labelled")
+    # in a list column is.na() is TRUE for a cell that is one NA
+    list_na <- is.list(values) && is.null(dim(values))
+    if (list_na) list_na <- is.na(values)
+    declared <- logical(length(rows))
     text <- vapply(rows, function(r) {
       val <- values[r]
-      if (is.null(val) || length(val) == 0L) {
+      if (isTRUE(list_na[r])) {
+        missing[r] <<- TRUE
+        "NA"
+      } else if (is.null(val) || length(val) == 0L) {
         ""
       } else if (is.list(val) || length(val) > 1L) {
         "[list]"
+      } else if (haven && is.na(val) && !is.na(unclass(val))) {
+        declared[r] <<- TRUE
+        as.character(unclass(val))
       } else if (is.na(val)) {
-        "NA"
+        missing[r] <<- TRUE
+        if (is.double(val) && is.nan(val)) "NaN" else "NA"
       } else {
         as.character(val)
       }
     }, character(1))
-    open <- if (is.numeric(values)) "<td class=\"is-number\">" else "<td>"
-    paste0(open, htmltools::htmlEscape(text), "</td>", recycle0 = TRUE)
+    open <- if (is.numeric(values)) "<td class=\"is-number\"" else "<td"
+    na_attr <- ifelse(missing, " data-na=\"1\">", ifelse(declared, " data-declared-na=\"1\">", ">"))
+    paste0(open, na_attr, htmltools::htmlEscape(text), "</td>", recycle0 = TRUE)
   })
   if (!n || !length(cells)) return(htmltools::HTML(strrep("<tr></tr>", n)))
   htmltools::HTML(paste0("<tr>", do.call(paste0, cells), "</tr>", collapse = "\n"))
@@ -272,6 +299,17 @@ render_card_tag <- function(card, index = 1L) {
     ),
     htmltools::tags$div(
       class = "sideview-card-actions",
+      # only a data frame card has rows to filter
+      if (card_type == "grid" && is.data.frame(card$data)) htmltools::tags$button(
+        type = "button",
+        class = "sideview-icon-btn sideview-row-filter-btn",
+        `data-action` = "row-filters",
+        title = paste("Row filters for", card_name),
+        `aria-label` = paste("Row filters for", card_name),
+        `aria-haspopup` = "menu",
+        `aria-expanded` = "false",
+        `data-sv-icon` = "filter"
+      ),
       htmltools::tags$button(
         class = "sideview-icon-btn",
         `data-action` = "maximize-card",
@@ -302,12 +340,14 @@ render_card_tag <- function(card, index = 1L) {
     df <- card$data
     col_names <- colnames(df)
     col_types <- card$col_types %||% character(0)
+    na <- sv_card_na(card)
     
     # Table header
     th_tags <- lapply(col_names, function(col) {
       c_type <- col_types[col] %||% ""
       col_vals <- df[[col]]
-      profile_summary <- render_col_profiling(col_vals)
+      profile_summary <- render_col_profiling(col_vals, col, na$counts[[col]],
+                                              identical(na$basis, "preview"))
       
       htmltools::tags$th(
         `data-col-name` = col,
@@ -354,6 +394,7 @@ render_card_tag <- function(card, index = 1L) {
   }
   
   body_tag <- htmltools::tags$div(class = "sideview-card-body", body_content)
+  groups <- sv_card_groups(card)
   
   htmltools::tags$div(
     class = "sideview-card panzoom-exclude",
@@ -369,6 +410,8 @@ render_card_tag <- function(card, index = 1L) {
     # a dm table's expression and keys, and where the table's rows are; JSON text
     `data-dm` = if (!is.null(card[["dm"]])) sv_attr_json(card[["dm"]]),
     `data-dm-keys` = if (!is.null(card$dm_keys)) sv_attr_json(sv_dm_keys_wire(card$dm_keys)),
+    # the columns the table is grouped by, if any (generated row filters name them apart)
+    `data-group-cols` = if (length(groups)) sv_attr_json(as.list(groups)),
     `data-source` = if (!is.null(card$data_source)) sv_attr_json(card$data_source),
     # a derived card (the rows behind a check count): the engine keeps it with the step that writes it
     `data-derived` = if (!is.null(card$derived)) "true" else NULL,

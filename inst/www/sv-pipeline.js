@@ -74,8 +74,9 @@
    * The value is written as an escaped regular expression, not stringr::fixed(): dbplyr turns
    * fixed() into a plain regex on duckdb, so fixed(".") matched every row there. An escaped
    * pattern means the same on arrow and on duckdb (both use RE2), wherever the step ends up.
+   * `lazy` is 'duckdb' or 'arrow'. `opts` ({blank, inf, sentinels}) is for is_na / not_na.
    */
-  function condition(col, op, val, numeric, lazy) {
+  function condition(col, op, val, numeric, lazy, opts) {
     var c = ident(col);
     var lit = literal(val, numeric);
     switch (op) {
@@ -91,8 +92,8 @@
       case 'gte': return c + ' >= ' + lit;
       case 'lt': return c + ' < ' + lit;
       case 'lte': return c + ' <= ' + lit;
-      case 'is_na': return 'is.na(' + c + ')';
-      case 'not_na': return '!is.na(' + c + ')';
+      case 'is_na':
+      case 'not_na': return missingCode(c, c, op, numeric, lazy, opts || {});
       case 'in': {
         var vals = String(val).split(',').map(function (x) { return x.trim(); })
           .filter(function (x) { return x !== ''; });
@@ -100,6 +101,431 @@
       }
     }
     return 'TRUE';
+  }
+
+  /**
+   * The values typed into a sentinel box, as {values, error}; the twin of sv_filter_sentinels().
+   * Split on commas, [ \t\r\n] trimmed, empty items dropped, first occurrences kept.
+   */
+  function filterSentinels(text, numeric) {
+    var s = String(text === null || text === undefined ? '' : text);
+    var values = [];
+    s.split(',').forEach(function (item) {
+      var v = item.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '');
+      if (v !== '' && values.indexOf(v) < 0) values.push(v);
+    });
+    var error = !values.length && s.indexOf(',') >= 0 ? 'Type at least one value.' : null;
+    if (numeric) {
+      var bad = values.filter(function (v) { return !SUPP_DBL_RE.test(v); });
+      if (bad.length) error = '"' + bad[0] + '" is not a number.';
+    }
+    return { values: error ? [] : values, error: error };
+  }
+
+  // The number the R code writes for a typed one: format(x, digits = 15), Inf stays Inf.
+  function typedNumber(n) {
+    return isFinite(n) ? Number(n.toPrecision(15)) : n;
+  }
+
+  function numberCode(n) {
+    return isFinite(n) ? String(typedNumber(n)) : (n > 0 ? 'Inf' : '-Inf');
+  }
+
+  // Blank: the empty string, or only space, tab, CR and LF, on every runtime.
+  var BLANK_PATTERN = '^[ \\t\\r\\n]*$';
+  var BLANK_RE = new RegExp(BLANK_PATTERN);
+
+  // is_na / not_na as R code; the twin of sv_missing_condition() (in memory) and
+  // sv_lazy_missing_expr(). `text` is the column as the text R sees, for a lazy table. `byType`:
+  // on duckdb, a column a step made or overwrote, so its type is not known here.
+  function missingCode(c, text, op, numeric, lazy, opts, byType) {
+    var sentinels = filterSentinels(opts.sentinels, numeric);
+    // a box that cannot be read applies nothing
+    if (sentinels.error) return 'TRUE';
+    var parts = ['is.na(' + c + ')'];
+    if (lazy === 'duckdb' && byType) {
+      parts = parts.concat(duckdbMissingByType(c, numeric, opts, sentinels.values));
+      return op === 'is_na' ? parts.join(' | ') : '!(' + parts.join(' | ') + ')';
+    }
+    // is.na() of a duckdb double misses NaN
+    if (lazy === 'duckdb' && numeric) parts.push('isnan(' + c + ')');
+    if (opts.blank) {
+      // duckdb's trimws() takes spaces only, and arrow has none
+      parts.push(lazy ? 'stringr::str_detect(' + text + ', ' + str(BLANK_PATTERN) + ')' : 'trimws(' + c + ') == ""');
+    }
+    // is.infinite() fails on a duckdb integer
+    if (opts.inf) parts.push((lazy === 'duckdb' ? 'isinf(' : 'is.infinite(') + c + ')');
+    if (sentinels.values.length) {
+      var lits = sentinels.values.map(function (v) { return numeric ? numberCode(Number(v)) : str(v); });
+      parts.push((lazy && !numeric ? text : c) + ' %in% c(' + lits.join(', ') + ')');
+    }
+    var cond = parts.join(' | ');
+    if (op === 'is_na') return cond;
+    return parts.length === 1 ? '!' + cond : '!(' + cond + ')';
+  }
+
+  // A column type (class(col)[1], an Arrow type name, data-col-type) as the filters tell them apart.
+  // null: unknown to them (an ordered factor, a difftime, no type).
+  function colClass(type) {
+    var t = String(type || '');
+    if (NUMERIC_TYPES[t] || /^(u?int\d+|integer64|(half)?float\d*|decimal)/.test(t)) return 'number';
+    if (/^(character|chr|(large_)?(utf8|string))$/.test(t)) return 'text';
+    if (/^(factor|fct|dictionary)/.test(t)) return 'factor';
+    if (/^(logical|lgl|bool)/.test(t)) return 'logical';
+    if (/^date/i.test(t) && !/^datetime/i.test(t)) return 'date';
+    if (/^(POSIXct|POSIXlt|timestamp|datetime)/i.test(t)) return 'datetime';
+    return null;
+  }
+
+  /**
+   * Which options "is missing" takes for a column of this type: 'number' (also Inf, sentinels),
+   * 'text' for text and factor columns (also blank, sentinels), else null. A haven-labelled
+   * column that R does not call numeric is text.
+   */
+  function missingKind(type) {
+    var cls = colClass(type);
+    if (cls === 'number') return 'number';
+    return cls === 'text' || cls === 'factor' || /^(ordered|haven_labelled)/.test(String(type || '')) ? 'text' : null;
+  }
+
+  // TRUE for a NaN in a duckdb column whose type is not known here (isnan() takes numbers only);
+  // duckdb writes a NaN with the sign bit set (-a, a - a) as "-nan"
+  function duckdbNanByType(x) {
+    return 'typeof(' + x + ') %in% c("DOUBLE", "FLOAT") & as.character(' + x + ') %in% c("nan", "-nan")';
+  }
+
+  // What else than NULL counts as missing in such a column, as R code that runs on every type and keeps
+  // R's rows: isnan(), isinf() and a comparison of text with a number are errors in duckdb. R compares by
+  // value where the column is a number now, else by the text; only text is blank.
+  // The column stays outside the SQL text: dbplyr writes `mutate(s = x) |> filter()` as one SELECT, where
+  // "s" in the text would be the old s.
+  function duckdbMissingByType(c, numeric, opts, values) {
+    var text = 'as.character(' + c + ')';
+    var parts = [duckdbNanByType(c)];
+    if (opts.inf) parts.push('typeof(' + c + ') %in% c("DOUBLE", "FLOAT") & ' + text + ' %in% c("inf", "-inf")');
+    if (opts.blank) parts.push('stringr::str_detect(' + text + ', ' + str(BLANK_PATTERN) + ')');
+    if (values.length) {
+      parts.push(text + ' %in% c(' + values.map(function (v) { return str(numeric ? numberCode(Number(v)) : v); }).join(', ') + ')');
+      // a sentinel for text is a number only as R writes that number
+      var numbers = values.filter(function (v) {
+        return SUPP_DBL_RE.test(v) && (numeric || numberCode(Number(v)) === v);
+      }).map(function (v) { return numberCode(Number(v)); });
+      if (numbers.length) {
+        // R takes TRUE for 1 where it compares with a number
+        parts.push('stringr::str_detect(typeof(' + c + '), "^(' + (numeric ? 'BOOLEAN|' : '') +
+          'DOUBLE|FLOAT|DECIMAL.*|[A-Z]*INT(EGER)?)$") & ' +
+          'TRY_CAST(' + c + ' %AS% ' + stackSql('DOUBLE') + ') %in% c(' + numbers.join(', ') + ')');
+      }
+    }
+    return parts;
+  }
+
+  // Table filters (row-filter presets): no column, every column of the table is tested.
+  var TABLE_WORDS = { any_na: 'rows with any missing value', complete: 'complete cases only' };
+  function isTableOp(op) { return Object.prototype.hasOwnProperty.call(TABLE_WORDS, op); }
+
+  /**
+   * The R condition of a table filter, the twin of sv_table_keep(). `cols` names the columns to
+   * test (null or empty: every column of the chain), `numeric` the number columns among them, which
+   * on duckdb also need isnan() (is.na() there is only NULL). `unknown` names the columns a mutate
+   * overwrote: their type is not known here and isnan() takes numbers only, so the type is asked for.
+   * `groups` names the columns the table is (or may be) grouped by. In a data frame and in duckdb
+   * if_any() and if_all() cannot see those: everything() leaves them out without a word and naming one
+   * is an error, so each gets a term of its own, which is right whether the table is grouped or not.
+   * Arrow's if_any() sees them. `anyGroup`: a data frame whose grouping custom code may have changed.
+   */
+  function rowFilterCondition(op, cols, numeric, lazy, unknown, groups, anyGroup) {
+    if (!isTableOp(op)) return '';
+    function list(names) { return 'c(' + names.map(ident).join(', ') + ')'; }
+    var any = op === 'any_na';
+    var duck = lazy === 'duckdb';
+    var own = (lazy !== 'arrow' && groups) || [];
+    function rest(names) { return (names || []).filter(function (n) { return own.indexOf(n) < 0; }); }
+    function has(names, n) { return !!names && names.indexOf(n) >= 0; }
+    var terms = own.map(function (n) {
+      var c = ident(n);
+      if (duck && has(unknown, n)) {
+        return any ? 'is.na(' + c + ') | ' + duckdbNanByType(c) : '!is.na(' + c + ') & !(' + duckdbNanByType(c) + ')';
+      }
+      if (duck && has(numeric, n)) return any ? 'is.na(' + c + ') | isnan(' + c + ')' : '!is.na(' + c + ') & !isnan(' + c + ')';
+      return (any ? '' : '!') + 'is.na(' + c + ')';
+    });
+    if (anyGroup && !lazy) terms.push((any ? '' : '!') + 'anyNA(dplyr::cur_group())');
+    var named = rest(cols);
+    // with every column a grouping column nothing is left (and duckdb keeps every row for an empty if_any())
+    if (named.length || !own.length || !(cols && cols.length)) {
+      var sel = named.length ? list(named) : 'dplyr::everything()';
+      terms.push(any ? 'dplyr::if_any(' + sel + ', is.na)' : 'dplyr::if_all(' + sel + ', ~ !is.na(.x))');
+    }
+    var num = duck ? rest(numeric) : [];
+    if (num.length) {
+      terms.push(any ? 'dplyr::if_any(' + list(num) + ', ~ isnan(.x))' : 'dplyr::if_all(' + list(num) + ', ~ !isnan(.x))');
+    }
+    var unk = duck ? rest(unknown) : [];
+    if (unk.length) {
+      var nan = duckdbNanByType('.x');
+      terms.push(any ? 'dplyr::if_any(' + list(unk) + ', ~ ' + nan + ')' : 'dplyr::if_all(' + list(unk) + ', ~ !(' + nan + '))');
+    }
+    return terms.join(any ? ' | ' : ' & ');
+  }
+
+  var FILTER_WORDS = { contains: 'contains', equals: 'equals', not_equals: 'does not equal',
+    gt: 'is greater than', gte: 'is at least', lt: 'is less than', lte: 'is at most' };
+
+  /**
+   * A header filter in words, for the list view: {col, op, val} and, for is_na / not_na, blank,
+   * inf and sentinels. `numeric`: the sentinels are numbers.
+   */
+  function sayFilter(spec, numeric) {
+    var op = spec.op;
+    if (isTableOp(op)) return TABLE_WORDS[op];
+    if (op !== 'is_na' && op !== 'not_na') {
+      return spec.col + ' ' + (FILTER_WORDS[op] || op) + ' ' + spec.val;
+    }
+    var parts = ['missing'];
+    if (spec.blank) parts.push('blank');
+    if (spec.inf) parts.push('Inf or -Inf');
+    var values = filterSentinels(spec.sentinels, numeric).values;
+    if (values.length) parts.push('one of ' + values.join(', '));
+    var last = parts.pop();
+    // "Inf or -Inf" holds an "or" of its own, so a comma sets the last one apart
+    var text = parts.length ? parts.join(', ') + (spec.inf && parts.length > 1 ? ',' : '') + ' or ' + last : last;
+    return spec.col + (op === 'is_na' ? ' is ' : ' is not ') + text;
+  }
+
+  // The number as.numeric() reads in a cell or a typed value; null when it reads none.
+  function rNumber(v) {
+    if (typeof v === 'number') return v;
+    var m = /^\s*([+-]?)(.*?)\s*$/.exec(String(v));
+    var body = m[2];
+    var sign = m[1] === '-' ? -1 : 1;
+    if (/^inf(inity)?$/i.test(body)) return sign * Infinity;
+    if (/^nan$/i.test(body)) return NaN;
+    if (/^((\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?|0[xX][0-9a-fA-F]+)$/.test(body)) return sign * Number(body);
+    return null;
+  }
+
+  // [year, month, day, hour, minute, second] of a cell or a typed value; null when it is no date.
+  function dateParts(v) {
+    var m = /^\s*(\d{1,4})([-\/])(\d{1,2})\2(\d{1,2})(?:[T ](\d{1,2}):(\d{1,2})(?::(\d{1,2}(?:\.\d+)?))?)?/
+      .exec(String(v));
+    if (!m) return null;
+    var parts = [m[1], m[3], m[4], m[5] || 0, m[6] || 0, m[7] || 0].map(Number);
+    var d = new Date(Date.UTC(2000, parts[1] - 1, parts[2]));
+    return d.getUTCMonth() === parts[1] - 1 && d.getUTCDate() === parts[2] ? parts : null;
+  }
+
+  function compare(a, op, b) {
+    switch (op) {
+      case 'equals': return a === b;
+      case 'not_equals': return a !== b;
+      case 'gt': return a > b;
+      case 'gte': return a >= b;
+      case 'lt': return a < b;
+      case 'lte': return a <= b;
+    }
+    return true;
+  }
+
+  // The test one cell has to pass, as the generated dplyr::filter() reads it: case-sensitive,
+  // fixed-string `contains`, and missing values never match.
+  function cellTest(type, op, val, opts) {
+    var cls = colClass(type);
+    if (op === 'is_na' || op === 'not_na') return missingTest(cls, op, opts || {});
+    var asked = cls === 'number' ? rNumber(val) : null;
+    // format(x, digits = 15), as the R code writes the number
+    if (asked !== null && isFinite(asked)) asked = Number(asked.toPrecision(15));
+    var day = cls === 'date' ? dateParts(val) : null;
+    var equality = op === 'equals' || op === 'not_equals';
+    return function (raw) {
+      if (raw === null || raw === undefined) return false;
+      // the text as.character() gives the value
+      var text = typeof raw === 'boolean' ? (raw ? 'TRUE' : 'FALSE') : numText(raw);
+      if (op === 'contains') return text.indexOf(val) !== -1;
+
+      if (cls === 'number') {
+        // a value R reads no number in is compared as text; "greater than" has no answer then
+        if (asked === null || isNaN(asked)) return equality && compare(text, op, val);
+        var n = rNumber(raw);
+        return n !== null && !isNaN(n) && compare(n, op, asked);
+      }
+      if (cls === 'date') {
+        var cell = dateParts(text);
+        if (!day || !cell) return false;
+        return compare(cell.slice(0, 3).join() === day.slice(0, 3).join() ? 0 : order(cell, day, 3), op, 0);
+      }
+      if (cls === 'text') {
+        return compare(equality ? text : text.localeCompare(val), op, equality ? val : 0);
+      }
+      if (cls === 'factor' || cls === 'logical') return equality && compare(text, op, val);
+      // a date-time, or a column of unknown type: by instant or by number when both read as one
+      var at = dateParts(text), when = dateParts(val);
+      if (at && when) return compare(order(at, when, 6), op, 0);
+      var x = rNumber(text), y = rNumber(val);
+      if (x !== null && y !== null && !isNaN(x) && !isNaN(y)) return compare(x, op, y);
+      return equality && compare(text, op, val);
+    };
+  }
+
+  // The cell test of is_na / not_na.
+  function missingTest(cls, op, opts) {
+    var sentinels = filterSentinels(opts.sentinels, cls === 'number');
+    // a box that cannot be read applies nothing
+    if (sentinels.error) return function () { return true; };
+    var numbers = cls === 'number' ? sentinels.values.map(function (v) { return typedNumber(Number(v)); }) : [];
+    function missing(raw) {
+      if (raw === null || raw === undefined || (typeof raw === 'number' && isNaN(raw))) return true;
+      if (cls === 'number') {
+        var n = rNumber(raw);
+        if (n === null) return false;
+        return isNaN(n) || (!!opts.inf && !isFinite(n)) || numbers.indexOf(n) >= 0;
+      }
+      var text = typeof raw === 'boolean' ? (raw ? 'TRUE' : 'FALSE') : numText(raw);
+      // R's %in% matches no date-time against text
+      return (!!opts.blank && BLANK_RE.test(text)) || (cls !== 'datetime' && sentinels.values.indexOf(text) >= 0);
+    }
+    return function (raw) { return missing(raw) === (op === 'is_na'); };
+  }
+
+  // A value as text the way R writes it: Inf and -Inf, not JavaScript's Infinity.
+  function numText(v) {
+    return v === Infinity ? 'Inf' : v === -Infinity ? '-Inf' : String(v);
+  }
+
+  var SPECIAL_DOUBLES = { NaN: NaN, Inf: Infinity, '-Inf': -Infinity };
+
+  // A double column named in a card's `encoded` (R's sv_encode_doubles()): the strings "NaN", "Inf"
+  // and "-Inf" become numbers; null stays NA. Values already decoded pass through.
+  function decodeDoubles(values) {
+    return values.map(function (v) { return typeof v === 'string' ? SPECIAL_DOUBLES[v] : v; });
+  }
+
+  // The value of a server-rendered cell: null when it is marked missing (NaN when a number cell
+  // says so), an infinite number for "Inf" / "-Inf" in a number cell, else its text.
+  function cellValue(text, isNumber, isNa) {
+    if (isNumber && (text === 'NaN' || text === 'Inf' || text === '-Inf')) return SPECIAL_DOUBLES[text];
+    return isNa ? null : text;
+  }
+
+  /**
+   * The 0-based row numbers of `values` sorted 'asc' or 'desc', missing values (null, NaN) last
+   * both ways, as sv_rows_order(). Numbers, and text that reads as numbers, compare by value;
+   * everything else by `compareText`.
+   */
+  function sortRows(values, dir, compareText) {
+    var number = function (v) {
+      if (typeof v === 'number') return v;
+      // the whole text: parseFloat() would compare two dates by their year alone
+      var n = String(v).trim() === '' ? NaN : Number(v);
+      return isNaN(n) ? null : n;
+    };
+    var order = [];
+    for (var i = 0; i < values.length; i++) order.push(i);
+    return order.sort(function (a, b) {
+      var x = values[a], y = values[b];
+      var mx = isMissing(x), my = isMissing(y);
+      if (mx || my) return mx && my ? 0 : (mx ? 1 : -1);
+      var nx = number(x), ny = number(y);
+      var cmp = nx !== null && ny !== null ? (nx < ny ? -1 : nx > ny ? 1 : 0) : compareText(numText(x), numText(y));
+      return dir === 'desc' ? -cmp : cmp;
+    });
+  }
+
+  // -1, 0 or 1 for the first n places of two number arrays.
+  function order(a, b, n) {
+    for (var i = 0; i < n; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
+    return 0;
+  }
+
+  /**
+   * The 0-based numbers of the rows a header filter keeps; the twin of sv_rows_order()'s filter.
+   * `columns` is {name: array of cells}, `types` {name: column type}, `spec` {col, op, val} and,
+   * for is_na / not_na, optionally blank, inf and sentinels.
+   * Cells are JSON values or the text of a server-rendered cell. No sorting, no DOM.
+   */
+  function filterRows(columns, types, spec) {
+    if (isTableOp(spec.op)) return tableRows(columns, types, spec.op);
+    var cells = columns[spec.col] || [];
+    var val = String(spec.val === null || spec.val === undefined ? '' : spec.val);
+    var test = cellTest(types && types[spec.col], spec.op, val, spec);
+    var kept = [];
+    for (var i = 0; i < cells.length; i++) if (test(cells[i])) kept.push(i);
+    return kept;
+  }
+
+  // The rows any_na / complete keep: a row has a missing value when any column's cell is one.
+  function tableRows(columns, types, op) {
+    var names = Object.keys(columns);
+    var tests = names.map(function (n) { return cellTest(types && types[n], 'is_na', '', {}); });
+    var total = names.length ? columns[names[0]].length : 0;
+    var kept = [];
+    for (var i = 0; i < total; i++) {
+      var missing = names.some(function (n, c) { return tests[c](columns[n][i]); });
+      if (missing === (op === 'any_na')) kept.push(i);
+    }
+    return kept;
+  }
+
+  /**
+   * The header filter's condition as R code: what condition() writes, except that the value is
+   * always what was typed ("NA" is that text), and that on an arrow or duckdb table (`lazy`) the
+   * code keeps the rows the card shows. `type` is the column's type, `opts` {blank, inf, sentinels}.
+   * `unknown`: a step before the filter made or overwrote the column, so its type may be another one;
+   * for is_na / not_na on duckdb the code then asks for it.
+   */
+  function headerCondition(col, op, val, numeric, lazy, type, opts, unknown) {
+    var c = ident(col);
+    var cls = colClass(type);
+    // R's text of a logical is "TRUE" / "FALSE"; duckdb's is "true", and it reads "t" or "yes" as TRUE
+    var asText = 'dplyr::if_else(' + c + ', "TRUE", "FALSE")';
+    if (op === 'is_na' || op === 'not_na') {
+      var o = opts || {};
+      var text = c;
+      if (lazy) {
+        if (cls === 'logical') text = asText;
+        else if (cls === 'factor' || cls === 'date' || type === 'ordered') text = 'as.character(' + c + ')';
+        // R's %in% matches no date-time against text; the database would read the text as a time
+        if (cls === 'datetime') o = { blank: o.blank, inf: o.inf };
+      }
+      return missingCode(c, text, op, cls ? cls === 'number' : !!numeric, lazy, o, unknown);
+    }
+    if (op === 'contains') {
+      if (lazy && !numeric && cls === 'logical') {
+        return 'stringr::str_detect(' + asText + ', ' + str(regexEscape(val)) + ')';
+      }
+      // str_detect() takes text only
+      var cast = numeric || cls === 'factor' || cls === 'date' || cls === 'datetime' || type === 'ordered';
+      return condition(col, op, val, cast, lazy);
+    }
+    var signs = { equals: '==', not_equals: '!=', gt: '>', gte: '>=', lt: '<', lte: '<=' };
+    if (!signs[op]) return 'TRUE';
+    var equality = op === 'equals' || op === 'not_equals';
+    var asked = rNumber(val);
+    var number = asked !== null && !isNaN(asked);
+    // as sv_filter_condition() writes it: the number as.numeric() reads, to 15 digits (Inf stays Inf)
+    var lit = numeric && number ? numberCode(asked) : str(val);
+    var lhs = c;
+    var guard = '';
+    if (lazy && !numeric && cls === 'logical' && equality && val !== 'TRUE' && val !== 'FALSE') lhs = asText;
+    if (lazy && numeric && !number) {
+      // duckdb would cast the text to a number and fail
+      if (equality) {
+        lhs = 'as.character(' + c + ')';
+        // R writes a NaN of either sign as "NaN", duckdb and arrow as "nan" or "-nan";
+        // that only matters when the value is one of those spellings
+        if (/^(NaN|-?nan)$/.test(val)) {
+          lhs = 'dplyr::if_else(' + lhs + ' %in% c("nan", "-nan"), "NaN", ' + lhs + ')';
+        }
+      }
+    } else if (lazy && numeric) {
+      // NaN is the largest number to duckdb and unequal to all to arrow; R's comparison drops it
+      if (lazy === 'arrow') {
+        if (op === 'not_equals') guard = ' & !is.na(' + c + ')';
+      } else if (op === 'gt' || op === 'gte' || op === 'not_equals') {
+        guard = ' & !isnan(' + c + ')';
+      }
+    }
+    return lhs + ' ' + signs[op] + ' ' + lit + guard;
   }
 
   var JOIN_TYPES = ['left_join', 'inner_join', 'full_join', 'right_join', 'semi_join', 'anti_join'];
@@ -256,6 +682,14 @@
     return cleanCols(step.cols, skip);
   }
 
+  // dplyr and arrow match NA keys to NA by default, dbplyr does not: a plain join on a lazy chain
+  // says so. With na_never ("Missing keys never match") a join with no rule writes "never" on every
+  // backend; a rule writes its own. Returns the argument text that follows `by = ...`.
+  function naMatchesArg(step, kind) {
+    if (step.na_never && !step.rule) return ', na_matches = "never"';
+    return kind === 'duckdb' || kind === 'arrow' ? ', na_matches = "na"' : '';
+  }
+
   /**
    * The dplyr verb calls a step contributes to its table's chain.
    * `ctx` (optional) describes the chain at this point: `copy` adds copy = TRUE to a join
@@ -320,7 +754,7 @@
           }
         }
         return ['dplyr::' + type + '(' + rightOf() + ', by = ' + joinBy(step.by) +
-          strictTail + (ctx.copy ? ', copy = TRUE' : '') + ')'];
+          naMatchesArg(step, ctx.kind) + strictTail + (ctx.copy ? ', copy = TRUE' : '') + ')'];
       }
       case 'reshape': {
         if (step.type === 'pivot_wider') {
@@ -334,11 +768,22 @@
           str(step.namesTo || 'name') + ', values_to = ' + str(step.valuesTo || 'value') + ')'];
       }
       case 'filter': {
-        // "contains" is written for the engine the chain is in when this step runs (a data frame
+        // A condition is written for the engine the chain is in when this step runs (a data frame
         // moved into duckdb by an earlier join cannot use grepl()): step.specs[i] holds its parts.
+        // `header` marks the header filter's own; other steps keep parts for "contains", "is_na" and
+        // "not_na" only.
         var specs = step.specs || [];
         var conds = (step.conds || []).map(function (c, i) {
           var sp = specs[i];
+          // compose() gives the columns a table filter tests at this point of the chain
+          if (sp && isTableOp(sp.op)) {
+            return rowFilterCondition(sp.op, ctx.rowCols, ctx.rowNumeric, ctx.kind, ctx.rowUnknown, ctx.rowGroups,
+              ctx.rowAnyGroup);
+          }
+          if (sp && (sp.header || sp.op === 'is_na' || sp.op === 'not_na')) {
+            return headerCondition(sp.col, sp.op, sp.val, sp.numeric, ctx.kind, sp.type, sp,
+              !!ctx.typeUnknown && ctx.typeUnknown(sp.col));
+          }
           return sp && sp.op === 'contains'
             ? condition(sp.col, sp.op, sp.val, sp.numeric, ctx.kind)
             : c;
@@ -446,6 +891,7 @@
         var dins = [].concat(step.inputs || []);
         if (step.op === 'stack') return 'stack of ' + dins.join(' + ');
         // a compare's inputs are [old, new]
+        if (step.op === 'missing') return 'rows of ' + dins[0] + ' with a missing ' + (step.args || {}).col;
         if (step.op === 'compare_added') return 'added rows of ' + dins[1] + ' vs ' + dins[0];
         if (step.op === 'compare_removed') return 'removed rows of ' + dins[0] + ' vs ' + dins[1];
         if (step.op === 'compare_changed') return 'changed values of ' + dins[1] + ' vs ' + dins[0];
@@ -506,8 +952,9 @@
    * are optional too. So are the fields of the dm export: `dm` (`{ expr }`, the user's dm the card was
    * pulled from; `expr` null when R has no expression for it) or null, `dmKeys` (the dm's keys for the
    * table) or null, `source` (`{ id, label }`, where the data lives; memory when not given), `derived`
-   * (a card the canvas made), `tabular` (false for a gt / flextable / htmlwidget card) and `colNames`
-   * (every column of the card as imported, unaffected by renames).
+   * (a card the canvas made), `tabular` (false for a gt / flextable / htmlwidget card), `colNames`
+   * (every column of the card as imported, unaffected by renames) and `groupCols` (those among them the
+   * table is grouped by; none when not given).
    * It is not pipeline state (undo, saved workspaces): the cards carry it.
    */
   Pipeline.prototype.setTables = function (meta) {
@@ -531,11 +978,41 @@
       next[name].tabular = m.tabular !== false;
       next[name].colNames = Array.isArray(m.colNames)
         ? m.colNames.filter(function (c) { return typeof c === 'string'; }) : [];
+      next[name].numericCols = (Array.isArray(m.numericCols) ? m.numericCols : []).filter(function (c) { return typeof c === 'string'; });
+      next[name].groupCols = (Array.isArray(m.groupCols) ? m.groupCols : []).filter(function (c) { return typeof c === 'string'; });
     });
     if (JSON.stringify(next) === JSON.stringify(this.tables)) return false;
     this.tables = next;
     this.emit('tables');
     return true;
+  };
+
+  /**
+   * The columns a table is grouped by, by their names on its card: what R sent with the card, and for a
+   * lazy derived card (R keeps its recipe, not the table) also those its inputs bring. A column too many
+   * is harmless to a table filter's code, a missing one is not.
+   */
+  Pipeline.prototype.groupsOf = function (name) {
+    var m = this.tables[name];
+    var out = m ? m.groupCols.slice() : [];
+    var d = this.deriveFor(name);
+    if (!d || !this.lazyKind(name)) return out;
+    var add = function (c) { if (out.indexOf(c) < 0 && (!m || m.colNames.indexOf(c) >= 0)) out.push(c); };
+    this._groupBusy = this._groupBusy || {};
+    if (this._groupBusy[name]) return out;
+    this._groupBusy[name] = true;
+    try {
+      var stacked = d.op === 'stack' && d.args && d.args.plan ? [].concat(d.args.plan.columns || []) : [];
+      [].concat(d.inputs || []).forEach(function (input, i) {
+        this.groupsOf(String(input)).forEach(function (g) {
+          add(g);
+          stacked.forEach(function (c) { if (c.rename_from && c.rename_from[i] === g) add(c.name); });
+        });
+      }, this);
+    } finally {
+      this._groupBusy[name] = false;
+    }
+    return out;
   };
 
   /** 'arrow' | 'duckdb' for a lazy table, else null. */
@@ -1102,8 +1579,10 @@
     var self = this;
     if (!step || step.kind !== 'derive' || step.enabled === false) return false;
     var ins = [].concat(step.inputs || []);
-    // a stack has 2 to 8 inputs, every other op exactly 2
-    if (step.op === 'stack' ? (ins.length < 2 || ins.length > 8) : ins.length !== 2) return false;
+    // a stack has 2 to 8 inputs, the missing rows of a column 1, every other op exactly 2
+    if (step.op === 'stack' ? (ins.length < 2 || ins.length > 8) : ins.length !== (step.op === 'missing' ? 1 : 2)) {
+      return false;
+    }
     // a step that is already being asked about is a cycle: not live
     this._liveBusy = this._liveBusy || [];
     if (this._liveBusy.indexOf(step) >= 0) return false;
@@ -1165,7 +1644,8 @@
    * The right-hand side of a derived table's assignment and the backend it ends in:
    * `{code, kind}`, kind `'arrow'`, `'duckdb'` or null (in memory). The step is
    * `{kind: 'derive', table, op, inputs: [x, y], args}`; `args` is what R's builder kept
-   * (`by`, `side`, `rule`; for a SUPP op `rdomain` and `plan`). Nothing is collected.
+   * (`by`, `side`, `rule`; for a SUPP op `rdomain` and `plan`; `missing` has one input and `col`). Nothing
+   * is collected.
    */
   Pipeline.prototype.deriveExpr = function (step) {
     var pipe = this.pipe;
@@ -1179,6 +1659,17 @@
       }
       var sres = stackCode(sp, ins.map(this.refFor, this), ins.map(this.lazyKind, this));
       return sres.code ? sres : { code: '', kind: null };
+    }
+    if (op === 'missing') {
+      var col = args.col;
+      if (ins.length !== 1 || typeof col !== 'string' || !col) return { code: '', kind: null };
+      var kind = this.lazyKind(ins[0]);
+      var meta = this.tables[ins[0]];
+      // the card's columns, by the names R has them: numbers on duckdb also need isnan()
+      var known = !!meta && (meta.colNames || []).indexOf(col) >= 0;
+      var cond = missingCode(ident(col), ident(col), 'is_na', known && meta.numericCols.indexOf(col) >= 0, kind, {});
+      if (!known && kind === 'duckdb') cond += ' | ' + duckdbNanByType(ident(col));
+      return { code: 'dplyr::filter(' + this.refFor(ins[0]) + ', ' + cond + ')', kind: kind };
     }
     if (ins.length !== 2) return { code: '', kind: null };
     if (COMPARE_OPS[op]) {
@@ -1214,7 +1705,7 @@
     var code;
     if (!hasRule) {
       code = 'dplyr::anti_join(' + head + ', ' + right + ', by = ' + joinBy(kp) +
-        ', na_matches = "na"' + copy + ')';
+        ', na_matches = "' + (args.na_never ? 'never' : 'na') + '"' + copy + ')';
     } else if (op === 'unmatched') {
       code = 'dplyr::anti_join(' + head + ', ' + right + ', by = ' + joinBy(kp) +
         ', na_matches = "never"' + copy + ')';
@@ -1676,7 +2167,7 @@
     var chains = {};
     steps.forEach(function (s) {
       if (s.kind === 'custom') {
-        if (s.code && String(s.code).trim()) blocks.push({ custom: String(s.code).trim() });
+        if (s.code && String(s.code).trim()) blocks.push({ custom: String(s.code).trim(), ours: s.label === 'auto-clean' });
         return;
       }
       if (!s.table || s.kind === 'derive') return;
@@ -1743,6 +2234,92 @@
       return { ref: self.refFor(r), kind: self.lazyKind(r) };
     }
 
+    /**
+     * The column names of t's chain as its steps run, for a table filter: the card's own columns
+     * under their names at that point, and every column of the chain (null once unknown). A join,
+     * supp merge, added column, summarise or reshape `narrowed`s the filter to the card's own.
+     * `groups()` is the grouping columns among the card's own. A mutate leaves a table grouped, a rename
+     * renames the group, and a join that gives the column a suffix drops it: still listed, which is right too.
+     */
+    function chainColumns(t) {
+      var meta = self.tables[t] || {};
+      var grouped = self.groupsOf(t);
+      var own = (meta.colNames || []).map(function (n) {
+        return { name: n, numeric: (meta.numericCols || []).indexOf(n) >= 0, group: grouped.indexOf(n) >= 0 };
+      });
+      var all = meta.colNames && meta.colNames.length ? meta.colNames.slice() : null;
+      var out = {
+        narrowed: false,
+        own: function () { return own.map(function (c) { return c.name; }); },
+        numeric: function () { return own.filter(function (c) { return c.numeric; }).map(function (c) { return c.name; }); },
+        unknown: function () { return own.filter(function (c) { return c.unknown; }).map(function (c) { return c.name; }); },
+        // may the column have another type here than on the card? Not answered for a card without column names.
+        typeUnknown: function (name) {
+          if (!(meta.colNames || []).length) return false;
+          return !own.some(function (c) { return c.name === name && !c.unknown; });
+        },
+        groups: function () { return own.filter(function (c) { return c.group; }).map(function (c) { return c.name; }); },
+        all: function () { return all && all.slice(); },
+        step: function (s) {
+          if (s.kind === 'rename') {
+            own.forEach(function (c) { if (c.name === s.from) c.name = s.to; });
+            if (all) stepColumns(s, all);
+            return;
+          }
+          if (s.kind === 'mutate') {
+            own.forEach(function (c) { if (c.name === s.name) { c.numeric = false; c.unknown = true; } });
+          }
+          if (s.kind === 'mutate' || s.kind === 'supp') {
+            var before = all ? all.length : 0;
+            if (all) stepColumns(s, all);
+            if (!all || all.length > before) out.narrowed = true;
+            return;
+          }
+          if (s.kind === 'summarise') {
+            // its own group_by() replaces the table's groups and is dropped at the end; without one the
+            // table's own grouping columns stay
+            var by = (s.groups || []).filter(Boolean);
+            own = own.filter(function (c) { return by.length ? by.indexOf(c.name) >= 0 : c.group; });
+            if (by.length) own.forEach(function (c) { c.group = false; });
+          } else if (s.kind === 'reshape') {
+            var gone = s.type === 'pivot_wider' ? [s.namesFrom, s.valuesFrom] : (s.cols || []);
+            own = own.filter(function (c) { return gone.indexOf(c.name) < 0; });
+          } else {
+            return;
+          }
+          all = null;
+          out.narrowed = true;
+        },
+        // dplyr's names: an equi key keeps one column under the left name; a name both sides have
+        // among the rest becomes .x (the card's) and .y
+        join: function (s, rightNames) {
+          if (!s.by || !s.by.length) return;
+          out.narrowed = true;
+          if (s.type === 'semi_join' || s.type === 'anti_join') return;
+          var leftKeys = s.by.map(function (p) { return p.left; });
+          var chosen = effectiveColsOf(s);
+          var added = chosen ? ruleYCols(s.rule).concat(chosen)
+            : rightNames && rightNames.filter(function (n) { return rightKeys(s).indexOf(n) < 0; });
+          if (!added) { all = null; return; }
+          var clash = function (n) { return leftKeys.indexOf(n) < 0 && added.indexOf(n) >= 0; };
+          var had = all || out.own();
+          own.forEach(function (c) { if (clash(c.name)) c.name += '.x'; });
+          if (all) {
+            all = all.map(function (n) { return clash(n) ? n + '.x' : n; }).concat(added.map(function (n) {
+              return had.indexOf(n) >= 0 ? n + '.y' : n;
+            }));
+          }
+        }
+      };
+      return out;
+    }
+
+    // Does custom code written so far name this table? The auto-clean code is R's own and groups nothing.
+    var customs = [];
+    function touched(t) {
+      return customs.some(function (code) { return code.indexOf(t) >= 0; });
+    }
+
     function render(t) {
       var kind = self.lazyKind(t);
       var con = kind ? self.refFor(t) : null;  // something dbplyr::remote_con() can read
@@ -1754,10 +2331,12 @@
         lines = [open.replace(/ $/, '') + '\n  ' + lines.join(' ' + pipe + '\n    ') + rest.replace(/^, /, ',\n  ')];
       }
       var supps = [];  // supp steps: their prep statements go before the chain
+      var cols = chainColumns(t);
 
       chains[t].forEach(function (s) {
         if (s.kind === 'supp') {
           if (!s.idvars || !s.idvars.length) return;
+          cols.step(s);
           var si = rightInfo(s.supp);
           // the pharmaverse style writes combine_supp() where the check found it gives this result
           if (self.combineSuppFor(s).ok) {
@@ -1773,6 +2352,8 @@
         }
         if (s.kind === 'join') {
           var r = rightInfo(s.right);
+          cols.join(s, asPrep[s.right] && finished[s.right] ? finished[s.right].cols
+            : (self.tables[s.right] || {}).colNames);
           var rightRef = r.ref;
           var ctx = {};
           var hasRule = !!s.rule && !self.joinRuleProblem(s);
@@ -1783,11 +2364,11 @@
           ctx.cols = effectiveColsOf(s);
           kind = cbk.kind;
           con = cbk.con;
-          // The rule forms: `kind` is the chain's backend now that any cross-backend move above has
-          // happened, so with a rule it is null (in memory) or 'duckdb'.
+          // The chain's backend now that any cross-backend move above has happened.
+          ctx.kind = kind;
+          // The rule forms: with a rule it is null (in memory) or 'duckdb'.
           if (hasRule) {
             ctx.rule = true;
-            ctx.kind = kind;
             ctx.kindOf = function (col) {
               var tx = self.tables[s.table];
               return tx && tx.kinds ? tx.kinds[col] : null;
@@ -1811,7 +2392,16 @@
           lines = lines.concat(verbs(s, function () { return rightRef; }, ctx));
           return;
         }
-        var vs = verbs(s, ident, { kind: kind });
+        // Custom code written above may have grouped the table under its name, which is not known here: a data
+        // frame's groups are asked for as the code runs, and on duckdb the columns are named, so that a
+        // grouping column among them is an error, not a row kept or lost.
+        var grouped = cols.groups();
+        var maybe = !grouped.length && touched(t);
+        var named = cols.narrowed || (kind !== 'arrow' && grouped.length) || (kind === 'duckdb' && maybe);
+        var vs = verbs(s, ident, { kind: kind, rowCols: named ? cols.own() : null, rowNumeric: cols.numeric(),
+          rowUnknown: cols.unknown(), rowGroups: grouped,
+          rowAnyGroup: maybe && !(named && cols.own().length), typeUnknown: cols.typeUnknown });
+        cols.step(s);
         if (s.kind === 'reshape' && kind === 'arrow' && vs.length) {
           // arrow has no pivot: bring the data into R first (duckdb pivots in SQL).
           vs.unshift('# reshape runs in R\n  dplyr::collect()');
@@ -1824,7 +2414,7 @@
       // A chain is prepared (assigned) when a chain not yet written joins it.
       var later = Object.keys(consumers[t] || {}).some(function (c) { return state[c] !== 2; });
       asPrep[t] = later;
-      finished[t] = { kind: kind };
+      finished[t] = { kind: kind, cols: cols.all() };
       var head = (later ? prepName(t) + ' <- ' : '');
       if (lines.length === 1) return later ? head + lines[0] : '';
       // One collect() ends a lazy chain that is written out (a prepared chain stays lazy).
@@ -1854,8 +2444,10 @@
     }
 
     blocks.forEach(function (b) {
-      if (b.custom !== undefined) out.push(b.custom);
-      else visit(b.table);
+      if (b.custom !== undefined) {
+        out.push(b.custom);
+        if (!b.ours) customs.push(b.custom);
+      } else visit(b.table);
     });
     return out.join('\n\n');
   };
@@ -1916,13 +2508,17 @@
    * partner. With several key columns and missing key parts on both sides, the counts do not say how
    * many child rows with a missing part have a partner: then every one is taken to have none, so that
    * a true result is always right, but an orphan can go unseen.
+   * `never`: the join has na_matches = "never", so no missing key has a partner; but duckdb and Arrow
+   * still match NaN to NaN, and na_matched_* (sent when there are such keys) counts those rows.
    */
-  function dmOrphanCount(chk, toRight, width) {
+  function dmOrphanCount(chk, toRight, width, never) {
     var side = toRight ? 'x' : 'y';
     var alone = chk['n_' + side] - chk['matched_' + side];  // child rows with no partner
     var missing = chk['na_' + side];
     var dropped = chk['rule_dropped_' + side];
     if (dropped !== undefined) return { n: Math.max(0, alone - dropped - missing), exact: true };
+    // under na_matches = "never" every missing key without a partner is among `alone`
+    if (never) return { n: Math.max(0, alone - missing + (chk['na_matched_' + side] || 0)), exact: true };
     // one key column: a missing key in the parent is the partner of every missing key in the child
     if (width === 1 && chk[toRight ? 'na_y' : 'na_x'] > 0) missing = 0;
     // several key columns with missing parts on both sides: the counts cannot say how many are orphans
@@ -2112,7 +2708,7 @@
         note(parent + ': the key ' + refs.join(', ') + ' has missing values; ' +
           'dm::dm_examine_constraints() will report it', true);
       }
-      var count = dmOrphanCount(chk, toRight, by.length);
+      var count = dmOrphanCount(chk, toRight, by.length, !!s.na_never && !s.rule);
       if (count.n > 0) {
         note(child + ': some keys have no row in ' + parent + '; dm::dm_examine_constraints() will report it',
           true);
@@ -2278,7 +2874,12 @@
       return /^[-+]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][-+]?[0-9]+)?$/.test(String(v).trim()) && isFinite(Number(v));
     }
     function valueCode(v, kind) {
-      if (kind === 'numeric') return isNumberText(v) ? String(Number(v)) : str(v);
+      if (kind === 'numeric') {
+        // as the card's check reads it: "Inf" is the number, and in quotes it would make the whole set text
+        var num = rNumber(v);
+        if (num === Infinity || num === -Infinity) return numberCode(num);
+        return isNumberText(v) ? String(Number(v)) : str(v);
+      }
       if (kind === 'Date') {
         var d = dateText(v);
         return d === null ? str(v) : 'as.Date(' + str(d) + ')';
@@ -2305,6 +2906,8 @@
       }
       if (rule.kind === 'in_set') {
         var set = Array.isArray(rule.set) ? rule.set : [];
+        // NaN is a missing value, which fails this rule on the card: in the set it would pass
+        if (kind === 'numeric') set = set.filter(function (v) { var x = rNumber(v); return x === null || !isNaN(x); });
         if (!set.length) { note(where + 'the rule has no allowed values, so it is left out'); return null; }
         return { mark: m, call: pb('col_vals_in_set', ['columns = ' + dmColumns(cols),
           'set = c(' + set.map(function (v) { return valueCode(v, kind); }).join(', ') + ')'],
@@ -2475,6 +3078,7 @@
   // has the full data but no R session. Keys compare like dplyr (NA matches NA).
 
   var NA_KEY = '\u0001NA';
+  var NAN_KEY = '\u0001NaN';
   var KEY_SEP = '\u001f';
 
   function isMissing(v) {
@@ -2491,15 +3095,28 @@
     return t || 'unknown';
   }
 
-  function joinKeys(cols, names, kinds, fn) {
+  // A key column's kind. class(x)[1] does not tell a labelled number from labelled text: the card's
+  // `numeric` list (numeric_cols) does.
+  function joinKeyKind(type, values, numeric, col) {
+    if (/^haven_labelled/.test(String(type || ''))) {
+      return (numeric || []).indexOf(col) >= 0 ? 'numeric' : 'character';
+    }
+    return keyKind(type || guessKind(values));
+  }
+
+  // `nanOwn` gives NaN its own key, as in dplyr (NaN matches NaN, not NA).
+  function joinKeys(cols, names, kinds, fn, nanOwn) {
     var n = names.length ? (cols[names[0]] || []).length : 0;
     var out = new Array(n);
     for (var i = 0; i < n; i++) {
       var parts = [];
       for (var j = 0; j < names.length; j++) {
         var v = cols[names[j]][i];
-        if (isMissing(v)) { parts.push(NA_KEY); continue; }
-        var s = String(v);
+        if (isMissing(v)) {
+          parts.push(nanOwn && typeof v === 'number' && isNaN(v) ? NAN_KEY : NA_KEY);
+          continue;
+        }
+        var s = numText(v);
         if (fn && kinds[j] === 'character') s = fn(s);
         parts.push(s);
       }
@@ -2514,14 +3131,19 @@
     return m;
   }
 
-  function joinCounts(kx, ky) {
+  // `noX` / `noY` flag rows whose key matches nothing (na_matches = "never"): they stay in the totals
+  // and the distinct and repeated keys, but pair with no row.
+  function joinCounts(kx, ky, noX, noY) {
     var cx = tally(kx), cy = tally(ky);
+    var never = new Set();
+    kx.forEach(function (k, i) { if (noX && noX[i]) never.add(k); });
+    ky.forEach(function (k, j) { if (noY && noY[j]) never.add(k); });
     var inner = 0, matchedX = 0, matchedY = 0, distinctMatched = 0;
     var manyX = false, manyY = false, dupX = 0, dupY = 0;
     var unmatchedX = [], unmatchedY = [];
     cx.forEach(function (nx, k) {
       if (nx > 1) dupX++;
-      var ny = cy.get(k);
+      var ny = never.has(k) ? 0 : cy.get(k);
       if (ny) {
         inner += nx * ny; matchedX += nx; distinctMatched++;
         if (nx > 1) manyX = true;
@@ -2532,7 +3154,7 @@
     });
     cy.forEach(function (ny, k) {
       if (ny > 1) dupY++;
-      if (cx.has(k)) matchedY += ny; else unmatchedY.push(k);
+      if (cx.has(k) && !never.has(k)) matchedY += ny; else unmatchedY.push(k);
     });
     var rel = !distinctMatched ? 'no matches' : manyX && manyY ? 'many-to-many' :
       manyY ? 'one-to-many' : manyX ? 'many-to-one' : 'one-to-one';
@@ -2551,7 +3173,7 @@
   }
 
   function decodeKey(k) {
-    return k.split(NA_KEY).join('NA').split(KEY_SEP).join(', ');
+    return k.split(NAN_KEY).join('NaN').split(NA_KEY).join('NA').split(KEY_SEP).join(', ');
   }
 
   function fmtN(n) {
@@ -2651,7 +3273,8 @@
    * Diagnose a join before running it.
    * @param xCols,yCols column arrays keyed by name ({ id: [...], ... }); with a rule, the rule columns too
    * @param by [{ left, right }] key pairs
-   * @param opts { rule, sampleN, xName, yName, xTypes, yTypes } (types are R class names). A rule that
+   * @param opts { rule, sampleN, xName, yName, xTypes, yTypes, xNumeric, yNumeric } (types are R
+   * class names; the numeric lists name the columns R calls numeric, read for labelled keys). A rule that
    *   does not hold gives { error } with the message R stops with.
    */
   function joinDiagnostics(xCols, yCols, by, opts) {
@@ -2660,8 +3283,8 @@
     var sampleN = opts.sampleN === undefined ? 5 : opts.sampleN;
     var byX = by.map(function (p) { return p.left; });
     var byY = by.map(function (p) { return p.right; });
-    var kindsX = byX.map(function (c) { return keyKind((opts.xTypes || {})[c] || guessKind(xCols[c])); });
-    var kindsY = byY.map(function (c) { return keyKind((opts.yTypes || {})[c] || guessKind(yCols[c])); });
+    var kindsX = byX.map(function (c) { return joinKeyKind((opts.xTypes || {})[c], xCols[c], opts.xNumeric, c); });
+    var kindsY = byY.map(function (c) { return joinKeyKind((opts.yTypes || {})[c], yCols[c], opts.yNumeric, c); });
     var rule = opts.rule || null, ruleKind = null;
     if (rule) {
       var colKinds = function (cols, types) {
@@ -2675,12 +3298,16 @@
       rule = normalizeRule(rule);
       ruleKind = kmX[rule[ruleSlots(rule.shape)[0].slot]];
     }
-    var kx = joinKeys(xCols, byX, kindsX), ky = joinKeys(yCols, byY, kindsY);
-    var core = joinCounts(kx, ky);
-    var nX = kx.length, nY = ky.length;
+    // a rule writes na_matches = "never" itself and counts NA and NaN as one missing key
+    var never = !rule && !!opts.naNever;
     var rowNa = function (cols, names, i) {
       return names.some(function (c) { return isMissing(cols[c][i]); });
     };
+    var kx = joinKeys(xCols, byX, kindsX, null, !rule), ky = joinKeys(yCols, byY, kindsY, null, !rule);
+    var noX = never ? kx.map(function (k, i) { return rowNa(xCols, byX, i); }) : null;
+    var noY = never ? ky.map(function (k, j) { return rowNa(yCols, byY, j); }) : null;
+    var core = joinCounts(kx, ky, noX, noY);
+    var nX = kx.length, nY = ky.length;
     var anyNa = function (cols, names) {
       var n = 0;
       for (var i = 0; i < (names.length ? cols[names[0]].length : 0); i++) {
@@ -2788,7 +3415,8 @@
           var hit = function (p) { return p.filter(function (c) { return c > 0; }).length; };
           alt = { matched_x: hit(ap.px), matched_y: hit(ap.py) };
         } else {
-          alt = joinCounts(joinKeys(xCols, byX, kindsX, f.fn), joinKeys(yCols, byY, kindsY, f.fn));
+          alt = joinCounts(joinKeys(xCols, byX, kindsX, f.fn, true), joinKeys(yCols, byY, kindsY, f.fn, true),
+            noX, noY);
         }
         var ex = alt.matched_x - core.matched_x, ey = alt.matched_y - core.matched_y;
         if (ex > 0 || ey > 0) d.hints.push({ fix: f.fix, label: f.label, extra_x: ex, extra_y: ey });
@@ -2807,7 +3435,8 @@
     if (d.na_x || d.na_y) {
       w.push('Missing keys (' + fmtN(d.na_x) + ' in ' + xName + ', ' + fmtN(d.na_y) + ' in ' + yName + '): ' +
         (rule ? 'with a date rule they match nothing (na_matches = "never").' :
-          'dplyr matches NA to NA by default (na_matches = "na").'));
+          never ? 'they match nothing (na_matches = "never").' :
+          'dplyr matches NA to NA by default; SQL does not.'));
     }
     d.warnings = w;
     d.status = d.type_issues.length ? 'error' : w.length ? 'warn' : 'ok';
@@ -2972,6 +3601,7 @@
 
   // R's format_key() for one number: up to 15 significant digits, no exponent.
   function numKey(v) {
+    if (!isFinite(v)) return numText(Number(v));
     var n = parseFloat(Number(v).toPrecision(15));
     var s = String(n);
     if (/e/i.test(s)) {
@@ -3045,7 +3675,8 @@
     } else if (kind === 'in_set') {
       var numeric = pk === 'numeric';
       var textOf = function (b) { return pk === 'logical' ? logicalText(b) : String(b); };
-      var set = new Set((rule.set || []).map(function (s) { return numeric ? Number(s) : textOf(s); }));
+      // rNumber: a set may name "Inf"
+      var set = new Set((rule.set || []).map(function (s) { return numeric ? rNumber(s) : textOf(s); }));
       for (i = 0; i < n; i++) {
         if (isMissing(col[i]) || !set.has(numeric ? Number(col[i]) : textOf(col[i]))) nFail++;
       }
@@ -3060,7 +3691,11 @@
       var keys = [], tally = new Map();
       for (i = 0; i < n; i++) {
         var parts = [];
-        for (j = 0; j < cols.length; j++) parts.push(isMissing(cols[j][i]) ? null : cols[j][i]);
+        for (j = 0; j < cols.length; j++) {
+          var cell = cols[j][i];
+          // JSON.stringify writes NaN and Inf as null; as in R they are values of their own
+          parts.push(typeof cell === 'number' && !isFinite(cell) ? String(cell) : cell);
+        }
         var k = JSON.stringify(parts);
         keys.push(k);
         tally.set(k, (tally.get(k) || 0) + 1);
@@ -3076,7 +3711,11 @@
       }
       if (u.size <= 50) {
         seen = Array.from(u);
-        seen = pk === 'numeric' ? seen.sort(function (a, b) { return a - b; }) : seen.sort();
+        seen = pk === 'numeric' ?
+          // an infinite value as text: it goes into rules and state, where JSON would write null
+          seen.sort(function (a, b) { return a < b ? -1 : a > b ? 1 : 0; })
+            .map(function (v) { return isFinite(v) ? v : numText(v); }) :
+          seen.sort();
       }
     }
     return { n: n, n_fail: nFail, seen: seen };
@@ -3449,6 +4088,18 @@
     });
   };
 
+  /** "Missing keys never match" on a join step (`step` or its id): one undo step. */
+  Pipeline.prototype.setNaNever = function (step, on) {
+    var self = this;
+    var id = step && typeof step === 'object' ? step.id : step;
+    var found = this.find(id);
+    if (!found || found.kind !== 'join' || !!found.na_never === !!on) return false;
+    return this.change('na_never', function () {
+      var s = self.find(id);
+      if (on) s.na_never = true; else delete s.na_never;
+    });
+  };
+
   /** The first problem with a join step's rule, from the tables' column kinds; null when fine or absent. */
   Pipeline.prototype.joinRuleProblem = function (step) {
     if (!step || !step.rule) return null;
@@ -3461,8 +4112,11 @@
 
   /** What identifies a join for the join check: the tables, the key pairs and the rule. */
   Pipeline.prototype.joinSig = function (step) {
-    return JSON.stringify([step.table, step.right,
-      (step.by || []).map(function (p) { return [p.left, p.right]; }), step.rule || null]);
+    var key = [step.table, step.right,
+      (step.by || []).map(function (p) { return [p.left, p.right]; }), step.rule || null];
+    // only with the flag, so a step without it keeps its signature
+    if (step.na_never && !step.rule) key.push('never');
+    return JSON.stringify(key);
   };
 
   /**
@@ -3582,6 +4236,7 @@
     var no = function (n, reason) { return { ok: false, reason: reason, rule: n }; };
     if ((step.type || 'left_join') !== 'left_join') return no(1, 'derive_vars_merged() is a left join');
     if (step.rule) return no(2, 'a date rule has no derive_vars_merged() form');
+    if (step.na_never) return no(2, '"Missing keys never match" has no derive_vars_merged() form');
     var steps = this.steps.filter(function (x) { return x.enabled !== false; });
     var at = indexOfStep(steps, step);
     // rule 3: the first lazy table on the chain (an earlier lazy join moves it out of memory)
@@ -3741,6 +4396,8 @@
   // digits are worked out exactly here (BigInt). R works them out in long double arithmetic and
   // prints with the C library, so a value within a hair of a rounding tie may come out otherwise
   // there: such a value is not sure (rAsCharacterSure), and the combine_supp field says not ok.
+  // Where long double is only a double (macOS arm64) R rounds more values otherwise: a value is
+  // sure only where that build gives the same 15 digits too (dblDigitsSure).
   var HAS_BIGINT = typeof BigInt === 'function';
   var P10 = [];
   function pow10n(k) {
@@ -3769,6 +4426,28 @@
     return { q: q, tie: two === b, half: function (n, d) { return gap * BigInt(d) <= b * BigInt(2 * n); } };
   }
 
+  // Whether R's scientific() (src/main/format.c) finds the 15 digits `a` (a roundEven() result) of
+  // r = |x| when it works in double. Up to 10^22 the power of ten is exact and the one rounding is
+  // the one done here; past it the power comes from the C library, so only a bound on the error is
+  // known (in units of 2^-53: 3 for a power one double off, 1 for each other step). R takes kp
+  // from log10(), which can round up just below a power of ten: then both must agree.
+  function dblDigitsSure(r, kp, a) {
+    var q = Number(a.q), l = Math.log10(r), p = Math.round(l);
+    var up = Math.abs(l - p) < 1e-12 && p - 14 === kp + 1;
+    if (kp < -22 || kp + (up ? 1 : 0) > 22) {
+      return !a.half(((kp <= -308 ? 6 : 4) + (up ? 1 : 0)) * q, 9007199254740992);
+    }
+    var digits = function (k) {
+      var v = k >= 0 ? r / Number('1e' + k) : r * Number('1e' + -k);
+      if (v < 1e14) v *= 10;
+      var f = Math.floor(v), d = v - f;
+      if (d > 0.5 || (d === 0.5 && f % 2 === 1)) f++;
+      return f === 1e15 ? 1e14 : f;
+    };
+    if (q === 1e15) q = 1e14;
+    return digits(kp) === q && (!up || digits(kp + 1) === q);
+  }
+
   function rChr(x) {
     if (x === null || x === undefined) return { text: null, sure: true };
     if (x === 'Inf' || x === '-Inf' || x === 'NaN') return { text: x, sure: true };
@@ -3795,7 +4474,8 @@
     var rgt = Math.max(0, nsig - e10 - 1);
     var fixW = neg + (e10 >= 0 ? e10 + 1 : 1) + (rgt > 0 ? rgt + 1 : 0);
     // R scales by a power of ten held exactly only for |kp| < 10; past -308 it scales in double
-    var sure = kp <= -308 ? !a.half(3, 10) : (a.tie ? Math.abs(kp) < 10 : !a.half(1, 1000));
+    var sure = (kp <= -308 ? !a.half(3, 10) : (a.tie ? Math.abs(kp) < 10 : !a.half(1, 1000))) &&
+      dblDigitsSure(Math.abs(x), kp, a);
     var text;
     if (fixW <= sciW) {
       var f = roundEven(ex.num * pow10n(rgt), ex.den);
@@ -3835,7 +4515,7 @@
 
   // A missing value is the string "NA" once keys are pasted together, as in R.
   function suppChr(v) {
-    return v === null || v === undefined ? 'NA' : String(v);
+    return v === null || v === undefined ? 'NA' : numText(v);
   }
 
   // A key value as the check pastes it: a double as R's as.character() writes it (15 digits).
@@ -4092,9 +4772,9 @@
         if (!flags[j]) continue;
         var r = suppRows[j];
         out.push({
-          USUBJID: r.USUBJID === undefined || r.USUBJID === null ? null : String(r.USUBJID),
+          USUBJID: r.USUBJID === undefined || r.USUBJID === null ? null : numText(r.USUBJID),
           IDVAR: idvar[j],
-          IDVARVAL: r.IDVARVAL === undefined || r.IDVARVAL === null ? null : String(r.IDVARVAL),
+          IDVARVAL: r.IDVARVAL === undefined || r.IDVARVAL === null ? null : numText(r.IDVARVAL),
           QNAM: qnam[j]
         });
       }
@@ -4114,7 +4794,7 @@
         if (qnam[j] !== q || bad[j]) continue;
         var sk = iv !== '' ? skey[j] + '\r' + val[j] : skey[j];
         var qv = suppRows[j].QVAL;
-        look[sk] = qv === null || qv === undefined ? null : String(qv);
+        look[sk] = qv === null || qv === undefined ? null : numText(qv);
       }
       pv.forEach(function (o, j) {
         var pk = iv !== '' ? pvKey[j] + '\r' + suppKeyText(o[iv], types[iv]) : pvKey[j];
@@ -5053,6 +5733,18 @@
     str: str,
     literal: literal,
     condition: condition,
+    headerCondition: headerCondition,
+    rowFilterCondition: rowFilterCondition,
+    isTableOp: isTableOp,
+    filterRows: filterRows,
+    filterSentinels: filterSentinels,
+    missingKind: missingKind,
+    colClass: colClass,
+    sayFilter: sayFilter,
+    sortRows: sortRows,
+    decodeDoubles: decodeDoubles,
+    cellValue: cellValue,
+    numText: numText,
     verbs: verbs,
     describe: describe,
     RULE_SHAPES: RULE_SHAPES,

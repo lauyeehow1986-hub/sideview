@@ -497,3 +497,13 @@ test_that("columns that cannot be compared are listed", {
   expect_equal(r$not_compared, character(0))
   expect_false(any(grepl("Not compared", r$text, fixed = TRUE)))
 })
+
+test_that("a compare result reaches the browser with its NaN and Inf", {
+  old <- data.frame(id = 1:2, x = c(1, 2))
+  new <- data.frame(id = c(1L, 2L, 3L, 4L, 5L), x = c(1, 2, NaN, Inf, -Inf))
+  added <- sv_compare(old, new, by = "id")$added
+  card <- sv_card_payload(sv_normalize(added, name = "added"))
+  expect_identical(card$encoded, list("x"))
+  js <- run_pipeline_js(paste(wire_js(added, "d"), "out = d.x.map(String);"))
+  expect_identical(unlist(js), c("NaN", "Infinity", "-Infinity"))
+})

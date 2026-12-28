@@ -175,12 +175,13 @@ sideview_widget <- function(...,
     warning(full, call. = FALSE)
   }
   card_list <- lapply(card_list, function(card) {
-    card <- sv_card_payload(card)
+    card <- sv_card_payload(card, encode = FALSE)
     card <- sv_cap_card_rows(card, max_rows)
     # the double columns the browser cannot read back exactly, on the rows the widget sends
     # (always a JSON array); only the widget checks combine_supp in the browser
     if (is.data.frame(card$data)) card$col_inexact <- as.list(sv_inexact_cols(card$data))
-    card
+    # last: whatever reads card$data above sees the doubles
+    sv_encode_card(card)
   })
   sv_announce_row_cap(card_list, max_rows)
   

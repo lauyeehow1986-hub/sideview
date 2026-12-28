@@ -11,7 +11,8 @@ sv_join_diagnostics(
   sample_n = 5L,
   x_name = "x",
   y_name = "y",
-  rule = NULL
+  rule = NULL,
+  na_matches = c("na", "never")
 )
 }
 \arguments{
@@ -34,6 +35,11 @@ window's whole-number \code{from} and \code{to} (days, -3650 to 3650) and, for
 \code{"before"}/\code{"after"}, \code{inclusive}. The check then counts the rows the rule
 keeps, with \code{na_matches = "never"}: under a rule a missing key matches
 nothing. A rule that does not hold (see the message) is an error.}
+
+\item{na_matches}{As in dplyr's joins: \code{"na"} (default) matches \code{NA} to \code{NA} and
+\code{NaN} to \code{NaN}; \code{"never"} matches neither. Rows with a missing key stay in the
+totals and in \code{na_x} / \code{na_y}. On a duckdb or Arrow table \code{NaN} still matches
+\code{NaN}, as their joins do, and the check says so. Ignored with a \code{rule}.}
 }
 \value{
 An object of class \code{sv_join_diagnostics}: a list with \code{by}
@@ -44,7 +50,9 @@ An object of class \code{sv_join_diagnostics}: a list with \code{by}
 \code{relationship}, \code{rows} (named list of row counts per join type),
 \code{unmatched_x}, \code{unmatched_y} (sample keys), \code{type_issues}, \code{hints} (list
 of \code{fix}, \code{label}, \code{extra_x}, \code{extra_y}), \code{strict_args}, \code{warnings} and
-\code{status} (\code{"ok"}, \code{"warn"} or \code{"error"}).
+\code{status} (\code{"ok"}, \code{"warn"} or \code{"error"}). With \code{na_matches = "never"} and
+\code{NaN} keys in a duckdb or Arrow table also \code{na_matched_x}, \code{na_matched_y}:
+the matched rows whose key is missing.
 
 \code{strict_args} is a named list with an entry per join type (\code{left_join},
 \code{inner_join}, \code{right_join}, \code{full_join}) holding the arguments a Strict

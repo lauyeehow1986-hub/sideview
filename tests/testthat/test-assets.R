@@ -147,7 +147,12 @@ test_that("sv-panzoom.js contains a valid Panzoom library implementation", {
 test_that("sideview.js resets activePort in clearOperations and escapes column names", {
   js <- read_asset("sideview.js")
   expect_match(js, "activePort", info = "Must handle activePort in clearOperations")
-  expect_match(js, "escapeIdent|escapeCol", info = "Must escape column identifiers")
+  # the code generators, and so the escaping of column names, are in sv-pipeline.js
+  # (ident() is what the former escapeColIdentifier() of sideview.js became)
+  pipeline <- read_asset("sv-pipeline.js")
+  expect_match(pipeline, "function ident(name)", fixed = TRUE, info = "Must escape column identifiers")
+  expect_match(pipeline, "function headerCondition\\([^)]*\\) \\{\\s*var c = ident\\(col\\);",
+               info = "The header filter's code must use the escaped name")
 })
 
 
@@ -292,6 +297,8 @@ test_that("VirtualTable JavaScript engine executes 100k row virtualization corre
     "  createDocumentFragment: () => new MockElement('FRAGMENT')",
     "};",
     "global.requestAnimationFrame = (cb) => cb();",
+    # as the page does: sv-pipeline.js first, VirtualTable uses it
+    "global.SideviewPipeline = require('", gsub("\\\\", "/", normalizePath(find_asset("sv-pipeline.js"))), "');",
     "require('", gsub("\\\\", "/", normalizePath(js_path)), "');",
     "const VT = global.SideviewVirtualTable;",
     "if (!VT) throw new Error('SideviewVirtualTable not found');",

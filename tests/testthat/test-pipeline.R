@@ -1,3 +1,7 @@
+# Slow file: skipped for CRAN (NOT_CRAN not true). The "slow tests" CI job runs it
+# (.github/scripts/run-lazy-tests.R), so it is still tested on every push.
+skip_on_cran()
+
 # Tests for the browser-side composable pipeline (inst/www/sv-pipeline.js).
 # The composer runs under Node; every script it produces must parse() in R and,
 # for the core verbs, give the same result as hand-written dplyr.
@@ -233,24 +237,24 @@ test_that("joins across arrow, duckdb and data frames follow the design table, w
   tbl_v <- 'dplyr::tbl(con, "visits")'
   tbl_p <- 'dplyr::tbl(con, "patients")'
   expect_identical(join_code("duckdb", NULL), paste0(
-    tbl_v, ' |>\n  dplyr::left_join(patients, by = "id", copy = TRUE) |>\n  dplyr::collect()'))
+    tbl_v, ' |>\n  dplyr::left_join(patients, by = "id", na_matches = "na", copy = TRUE) |>\n  dplyr::collect()'))
   expect_identical(join_code("arrow", NULL),
-                   'visits |>\n  dplyr::left_join(patients, by = "id") |>\n  dplyr::collect()')
+                   'visits |>\n  dplyr::left_join(patients, by = "id", na_matches = "na") |>\n  dplyr::collect()')
   expect_identical(join_code("duckdb", "arrow"), paste0(
     tbl_v, ' |>\n  dplyr::left_join(dplyr::compute(arrow::to_duckdb(patients, con = dbplyr::remote_con(', tbl_v,
-    '))), by = "id") |>\n  dplyr::collect()'))
+    '))), by = "id", na_matches = "na") |>\n  dplyr::collect()'))
   expect_identical(join_code("arrow", "duckdb"), paste0(
     'dplyr::compute(arrow::to_duckdb(visits, con = dbplyr::remote_con(', tbl_p, '))) |>\n  dplyr::left_join(',
-    tbl_p, ', by = "id") |>\n  dplyr::collect()'))
+    tbl_p, ', by = "id", na_matches = "na") |>\n  dplyr::collect()'))
   expect_identical(join_code("arrow", "arrow"),
-                   'visits |>\n  dplyr::left_join(patients, by = "id") |>\n  dplyr::collect()')
+                   'visits |>\n  dplyr::left_join(patients, by = "id", na_matches = "na") |>\n  dplyr::collect()')
   expect_identical(join_code(NULL, "duckdb"), paste0(
     'dplyr::copy_to(dbplyr::remote_con(', tbl_p, '), visits, name = "sideview_visits", overwrite = TRUE) |>\n',
-    '  dplyr::left_join(', tbl_p, ', by = "id") |>\n  dplyr::collect()'))
+    '  dplyr::left_join(', tbl_p, ', by = "id", na_matches = "na") |>\n  dplyr::collect()'))
   expect_identical(join_code(NULL, "arrow"),
-                   'arrow::arrow_table(visits) |>\n  dplyr::left_join(patients, by = "id") |>\n  dplyr::collect()')
+                   'arrow::arrow_table(visits) |>\n  dplyr::left_join(patients, by = "id", na_matches = "na") |>\n  dplyr::collect()')
   expect_identical(join_code("duckdb", "duckdb"), paste0(
-    tbl_v, ' |>\n  dplyr::left_join(', tbl_p, ', by = "id") |>\n  dplyr::collect()'))
+    tbl_v, ' |>\n  dplyr::left_join(', tbl_p, ', by = "id", na_matches = "na") |>\n  dplyr::collect()'))
   # two data frames: no collect()
   expect_identical(join_code(NULL, NULL), 'visits |>\n  dplyr::left_join(patients, by = "id")')
   # the magrittr pipe is used when asked for
@@ -2358,4 +2362,507 @@ test_that("setTables keeps columns and partial", {
   expect_true(out$t$partial)
   expect_null(out$u$columns)
   expect_false(out$u$partial)
+})
+
+test_that("a plain join on a lazy chain writes na_matches", {
+  join_code <- function(l, r, type) {
+    compose_lazy(lazy_meta_json(l, r), sprintf("p.addJoinKey('visits', 'patients', 'k', 'k', '%s');", type))
+  }
+  for (kind in c("duckdb", "arrow")) {
+    for (type in c("inner_join", "left_join", "full_join", "right_join", "semi_join", "anti_join")) {
+      code <- join_code(kind, kind, type)
+      expect_parses(code)
+      expect_match(code, 'by = "k", na_matches = "na"', fixed = TRUE, label = paste(kind, type))
+    }
+  }
+  # after na_matches: copy, for a data frame joined onto a database chain
+  expect_match(join_code("duckdb", NULL, "left_join"), 'by = "k", na_matches = "na", copy = TRUE', fixed = TRUE)
+  mem <- join_code(NULL, NULL, "left_join")
+  expect_parses(mem)
+  expect_false(grepl("na_matches", mem, fixed = TRUE))
+})
+
+test_that("a join step with na_never writes na_matches = \"never\" on every backend; a rule ignores it", {
+  never <- "p.setNaNever(p.steps[0].id, true);"
+  join <- function(l, r, extra = never) {
+    compose_lazy(lazy_meta_json(l, r), paste(sprintf(join_js, "left_join"), extra))
+  }
+  for (kind in list(NULL, "duckdb", "arrow")) {
+    code <- join(kind, kind)
+    expect_match(code, "by = \"id\", na_matches = \"never\"", fixed = TRUE, info = kind %||% "memory")
+    expect_no_match(code, "na_matches = \"na\"", fixed = TRUE)
+    expect_parses(code)
+  }
+  ruled <- "p.add({kind: 'join', table: 'visits', right: 'patients', type: 'left_join', by: [{left: 'id', right: 'id'}], na_never: true, rule: {shape: 'before', xCol: 'sbp', yCol: 'age', inclusive: true}});"
+  r <- run_pipeline_js(paste(
+    "const p = new P.Pipeline(); p.setTables({visits: {columns: ['id','sbp'], kinds: {id: 'integer', sbp: 'numeric'}}, patients: {columns: ['id','age'], kinds: {id: 'integer', age: 'numeric'}}});",
+    ruled, "const a = p.joinSig(p.steps[0]); const c = p.compose(); delete p.steps[0].na_never;",
+    "out = [a, p.joinSig(p.steps[0]), c, p.compose()];"))
+  expect_identical(r[[1]], r[[2]])
+  expect_identical(r[[3]], r[[4]])
+})
+
+test_that("joinSig() is 0.17's without the flag; setNaNever() is one undo step", {
+  r <- run_pipeline_js(paste(
+    "const p = new P.Pipeline(); p.addJoinKey('visits', 'patients', 'id', 'id', 'left_join');",
+    "const s = p.steps[0]; const before = p.joinSig(s), code = p.compose();",
+    "p.setNaNever(s, true); const on = p.joinSig(p.steps[0]), onCode = p.compose(), flag = p.steps[0].na_never;",
+    "p.undo(); const undone = [p.joinSig(p.steps[0]), p.compose()];",
+    "p.redo(); p.setNaNever(p.steps[0].id, false);",
+    "out = {before, code, on, onCode, flag, undone, off: p.joinSig(p.steps[0]), absent: !('na_never' in p.steps[0])};"))
+  expect_identical(r$before, "[\"visits\",\"patients\",[[\"id\",\"id\"]],null]")
+  expect_false(identical(r$on, r$before))
+  expect_true(r$flag)
+  expect_match(r$onCode, "na_matches = \"never\"", fixed = TRUE)
+  expect_identical(unlist(r$undone), c(r$before, r$code))
+  expect_identical(r$off, r$before)
+  expect_true(r$absent)
+})
+
+test_that("a na_never join is written as a dplyr join, not derive_vars_merged()", {
+  r <- run_pipeline_js(paste(
+    "const p = new P.Pipeline(); p.addJoinKey('adae', 'adsl', 'id', 'id', 'left_join'); p.setStyle('pharmaverse');",
+    "p.setTables({adae: {columns: ['id','a']}, adsl: {columns: ['id','b']}});",
+    "p.setNaNever(p.steps[0].id, true);",
+    "out = [p.mergedFor(p.steps[0]), p.compose()];"))
+  expect_false(r[[1]]$ok)
+  expect_identical(r[[1]]$reason, "\"Missing keys never match\" has no derive_vars_merged() form")
+  expect_no_match(r[[2]], "derive_vars_merged", fixed = TRUE)
+  expect_match(r[[2]], "dplyr::left_join(adsl, by = \"id\", na_matches = \"never\")", fixed = TRUE)
+})
+
+test_that("dm orphans under \"never\": a missing child key is not an orphan", {
+  out <- run_pipeline_js(paste(
+    "const chk = { n_x: 3, matched_x: 1, na_x: 1, na_y: 1 };",
+    "out = {n: [P.dmOrphanCount(chk, true, 1, true).n, P.dmOrphanCount(chk, true, 1, false).n]};"))
+  expect_equal(as.integer(unlist(out$n)), c(1L, 2L))
+})
+
+test_that("is_na and not_na are written for the engine the step runs on", {
+  out <- run_pipeline_js("
+    const both = {blank: true, inf: true};
+    const h = (op, num, kind, type, o) => P.headerCondition('x', op, '', num, kind, type, o);
+    out = {
+      num: h('is_na', true, null, 'numeric', {inf: true, sentinels: '-99'}),
+      numDuck: h('is_na', true, 'duckdb', 'numeric', {inf: true}),
+      numArrow: h('is_na', true, 'arrow', 'float64', {inf: true}),
+      notDuck: h('not_na', true, 'duckdb', 'numeric', {}),
+      chr: h('is_na', false, null, 'character', {blank: true, sentinels: 'NA, Unknown'}),
+      chrDuck: h('not_na', false, 'duckdb', 'character', {blank: true}),
+      fctArrow: h('is_na', false, 'arrow', 'dictionary', {blank: true, sentinels: 'a'}),
+      time: h('is_na', false, 'duckdb', 'POSIXct', {sentinels: 'a'}),
+      plain: P.condition('x', 'is_na', '', true, 'duckdb'),
+      bad: h('is_na', true, null, 'numeric', {sentinels: '-99, abc'})
+    };
+  ")
+  blank <- "stringr::str_detect(x, \"^[ \\\\t\\\\r\\\\n]*$\")"
+  expect_equal(out$num, "is.na(x) | is.infinite(x) | x %in% c(-99)")
+  expect_equal(out$numDuck, "is.na(x) | isnan(x) | isinf(x)")
+  expect_equal(out$numArrow, "is.na(x) | is.infinite(x)")
+  expect_equal(out$notDuck, "!(is.na(x) | isnan(x))")
+  expect_equal(out$chr, "is.na(x) | trimws(x) == \"\" | x %in% c(\"NA\", \"Unknown\")")
+  expect_equal(out$chrDuck, paste0("!(is.na(x) | ", blank, ")"))
+  expect_equal(out$fctArrow, paste0("is.na(x) | ", sub("(x,", "(as.character(x),", blank, fixed = TRUE),
+                                    " | as.character(x) %in% c(\"a\")"))
+  expect_equal(out$time, "is.na(x)")
+  expect_equal(out$plain, "is.na(x) | isnan(x)")
+  # a box that cannot be read applies nothing
+  expect_equal(out$bad, "TRUE")
+})
+
+test_that("the browser reads a sentinel box as sv_filter_sentinels() does", {
+  boxes <- list(list(" -99 ,\t999,,-99\r\n", TRUE), list("NA, Unknown,NA", FALSE),
+                list("a\"b, c\\d", FALSE), list("", TRUE), list("  ", FALSE),
+                list("-99, abc", TRUE), list(" , ,", FALSE), list("1., +.5, 2e3, Inf", TRUE))
+  out <- run_pipeline_js(sprintf("out = %s.map(b => P.filterSentinels(b[0], b[1]));",
+                                 jsonlite::toJSON(boxes, auto_unbox = TRUE)))
+  for (i in seq_along(boxes)) {
+    r <- tryCatch(list(values = sv_filter_sentinels(boxes[[i]][[1]], boxes[[i]][[2]]), error = NULL),
+                  error = function(e) list(values = character(0), error = conditionMessage(e)))
+    expect_identical(as.character(unlist(out[[i]]$values)), r$values, label = boxes[[i]][[1]])
+    expect_identical(out[[i]]$error, r$error, label = boxes[[i]][[1]])
+  }
+  kept <- run_pipeline_js(
+    "out = P.filterRows({x: [1, null]}, {x: 'numeric'}, {col: 'x', op: 'is_na', val: '', sentinels: 'abc'});")
+  expect_equal(unlist(kept), c(0, 1))
+})
+
+test_that("a filter step's is_na is written again from its spec, on the chain's engine", {
+  out <- run_pipeline_js("
+    const p = new P.Pipeline();
+    p.setTables({labs: {lazy: 'duckdb', codeRef: 'labs'}});
+    p.add({kind:'filter', table:'labs', conds:['is.na(v)'], condCols:['v'], combine:'and',
+      specs:[{col:'v', op:'is_na', val:'', numeric:true, type:'numeric'}]});
+    const spec = p.compose();
+    const old = new P.Pipeline();
+    old.setTables({labs: {lazy: 'duckdb', codeRef: 'labs'}});
+    old.add({kind:'filter', table:'labs', conds:['is.na(v)'], condCols:['v'], combine:'and'});
+    out = {spec: spec, old: old.compose()};
+  ")
+  expect_match(out$spec, "dplyr::filter(is.na(v) | isnan(v))", fixed = TRUE)
+  expect_match(out$old, "dplyr::filter(is.na(v))", fixed = TRUE)
+  expect_parses(out$spec)
+})
+
+# ---- row-filter presets (any_na / complete) ---------------------------------------------------
+# A table filter has no column. After a join it tests the card's own columns only.
+
+preset_meta <- function(visits = NULL, patients = NULL, readings = NULL) {
+  fx <- lazy_fixtures()
+  one <- function(kind, name) {
+    df <- fx[[name]]
+    list(lazy = kind, codeRef = lazy_ref(kind, name), colNames = I(names(df)),
+         numericCols = I(names(df)[vapply(df, is.numeric, logical(1))]))
+  }
+  jsonlite::toJSON(list(visits = one(visits, "visits"), patients = one(patients, "patients"),
+                        readings = one(readings, "readings")), auto_unbox = TRUE, null = "null")
+}
+preset_js <- function(op, table = "visits") {
+  sprintf(paste0("p.add({kind:'filter', key:'preset', table:'%2$s', source:'header', condCols:[], ",
+                 "conds:[P.rowFilterCondition('%1$s', null, [], null)], specs:[{op:'%1$s', header:true}]});"),
+          op, table)
+}
+preset_keep <- function(df, op) df[sv_rows_order(df, filter = list(op = op)), , drop = FALSE]
+
+test_that("a row-filter preset alone tests every column, with isnan() added on duckdb only", {
+  skip_unless_lazy_stack()
+  want <- list(
+    any_na = "dplyr::if_any(dplyr::everything(), is.na)",
+    complete = "dplyr::if_all(dplyr::everything(), ~ !is.na(.x))")
+  duck <- list(
+    any_na = paste0(want$any_na, " | dplyr::if_any(c(id, sbp, dbp), ~ isnan(.x))"),
+    complete = paste0(want$complete, " & dplyr::if_all(c(id, sbp, dbp), ~ !isnan(.x))"))
+  for (op in names(want)) {
+    for (kind in list(NULL, "arrow", "duckdb")) {
+      code <- compose_lazy(preset_meta(kind), preset_js(op))
+      cond <- if (identical(kind, "duckdb")) duck[[op]] else want[[op]]
+      expect_match(code, paste0("dplyr::filter(", cond, ")"), fixed = TRUE, info = kind)
+      expect_parses(code)
+      env <- lazy_env(list(visits = kind))
+      got <- if (is.null(kind)) eval(parse(text = code), env) else run_code(code, env)
+      if (!is.null(kind)) expect_same_rows(got, preset_keep(lazy_fixtures()$visits, op), info = paste(kind, op))
+    }
+  }
+})
+
+test_that("a preset after a join tests the card's own columns under their names there", {
+  skip_unless_lazy_stack()
+  fx <- lazy_fixtures()
+  visits <- fx$visits
+  join <- function(x, y) dplyr::left_join(x, y, by = "id", relationship = "many-to-many")
+  cases <- list(
+    # visit 9 has no patient: the join's NA columns must not count
+    "join" = list(
+      body = sprintf(join_js, "left_join"), right = "patients", own = "c(id, sbp, dbp, site)",
+      want = function(v) join(v, fx$patients)),
+    # sbp and dbp clash with the right table and become sbp.x, dbp.x
+    "suffix" = list(
+      body = "p.addJoinKey('visits', 'readings', 'id', 'id', 'left_join');", right = "readings",
+      own = "c(id, sbp.x, dbp.x, site)", want = function(v) join(v, fx$readings)),
+    "rename before the join" = list(
+      body = paste("p.add({kind:'rename', table:'visits', from:'sbp', to:'systolic'});",
+                   "p.addJoinKey('visits', 'readings', 'id', 'id', 'left_join');"),
+      right = "readings", own = "c(id, systolic, dbp.x, site)",
+      want = function(v) join(dplyr::rename(v, systolic = sbp), fx$readings)),
+    "rename between the join and the preset" = list(
+      body = paste("p.addJoinKey('visits', 'readings', 'id', 'id', 'left_join');",
+                   "p.add({kind:'rename', table:'visits', from:'sbp.x', to:'first'});"),
+      right = "readings", own = "c(id, first, dbp.x, site)",
+      want = function(v) dplyr::rename(join(v, fx$readings), first = sbp.x)),
+    # the right table has a column of its own that the card also has
+    "right table with steps" = list(
+      body = paste("p.add({kind:'mutate', table:'patients', name:'site', expr:'age %/% 10'});",
+                   "p.addJoinKey('visits', 'patients', 'id', 'id', 'left_join');"),
+      right = "patients", own = "c(id, sbp, dbp, site.x)",
+      want = function(v) join(v, dplyr::mutate(fx$patients, site = age %/% 10))),
+    "added column" = list(
+      body = "p.add({kind:'mutate', table:'visits', name:'gap', expr:'sbp - dbp'});", right = NULL,
+      own = "c(id, sbp, dbp, site)", want = function(v) dplyr::mutate(v, gap = sbp - dbp)),
+    # the preset is written before the rename: it names the column as it was there
+    "rename after the preset" = list(
+      body = "p.addJoinKey('visits', 'readings', 'id', 'id', 'left_join');", right = "readings",
+      after = "p.add({kind:'rename', table:'visits', from:'id', to:'who'});", own = "c(id, sbp.x, dbp.x, site)",
+      want = function(v) dplyr::rename(join(v, fx$readings), who = id))
+  )
+  for (nm in names(cases)) {
+    cs <- cases[[nm]]
+    for (op in c("any_na", "complete")) {
+      for (kinds in list(list(), list(visits = "duckdb", patients = "duckdb", readings = "duckdb"),
+                         list(visits = "arrow", patients = "arrow", readings = "arrow"),
+                         list(visits = "arrow", patients = "duckdb", readings = "duckdb"))) {
+        info <- paste(nm, op, paste(unlist(kinds), collapse = "/"))
+        code <- compose_lazy(do.call(preset_meta, kinds), paste(cs$body, preset_js(op), cs$after))
+        fun <- if (op == "any_na") "if_any" else "if_all"
+        expect_match(code, paste0("dplyr::", fun, "(", cs$own, ", "), fixed = TRUE, info = info)
+        env <- lazy_env(kinds)
+        got <- if (length(kinds)) run_code(code, env) else {
+          suppressWarnings(eval(parse(text = code), env))
+          get("visits", env)
+        }
+        # in memory the script's last line is the chain itself
+        if (!length(kinds)) got <- suppressWarnings(eval(parse(text = code), lazy_env()))
+        expect_same_rows(got, cs$want(preset_keep(visits, op)), info = info)
+      }
+    }
+  }
+})
+
+# if_any() / if_all() in filter() cannot see the grouping columns of a grouped data frame or duckdb
+# table. The oracle: the chain without the preset, ungrouped, then the card's own columns tested in R.
+grouped_fixture <- function() {
+  list(d = data.frame(gg = c(1, NA, 2, 3, 3, NaN), h = c("a", "b", "a", NA, "b", "a"),
+                      v = c(1, 2, NA, 4, NaN, 6), id = 1:6),
+       r = data.frame(gg = c(1, 2, 9), id = c(1L, 3L, 4L), w = c(NA, 5, 6)))
+}
+# `by`: the grouping of `d`; `rby`: of `r`. The meta is what R sends (sv_card_payload()).
+grouped_run <- function(steps, own, op, kind = NULL, by = "gg", rby = character(), group = dplyr::group_by,
+                        code_only = FALSE) {
+  fx <- grouped_fixture()
+  con <- DBI::dbConnect(duckdb::duckdb())
+  withr::defer(DBI::dbDisconnect(con, shutdown = TRUE))
+  env <- new.env(parent = globalenv())
+  meta <- frames <- list()
+  for (nm in names(fx)) {
+    tbl <- fx[[nm]]
+    if (identical(kind, "duckdb")) {
+      DBI::dbWriteTable(con, nm, tbl)
+      tbl <- dplyr::tbl(con, nm)
+    }
+    keys <- if (nm == "d") by else rby
+    if (length(keys)) tbl <- group(tbl, dplyr::across(dplyr::all_of(keys)))
+    # (group_by() on an Arrow table makes a query, which a card does not keep lazy)
+    if (identical(kind, "arrow")) {
+      frames[[nm]] <- tbl
+      tbl <- arrow::arrow_table(tbl)
+    }
+    env[[nm]] <- tbl
+    card <- sv_card_payload(sv_normalize_cards(stats::setNames(list(tbl), nm))[[1]])
+    expect_identical(unlist(card$group_cols), if (length(keys)) keys)
+    df <- fx[[nm]]
+    meta[[nm]] <- list(lazy = kind, codeRef = nm, colNames = I(names(df)),
+                       numericCols = I(names(df)[vapply(df, is.numeric, logical(1))]))
+    if (!is.null(card$group_cols)) meta[[nm]]$groupCols <- card$group_cols
+  }
+  meta <- jsonlite::toJSON(meta, auto_unbox = TRUE, null = "null")
+  before <- compose_lazy(meta, steps)
+  code <- compose_lazy(meta, paste(steps, preset_js(op, "d")))
+  if (code_only) return(code)
+  run <- function(text) {
+    if (!nzchar(text)) return(as.data.frame(dplyr::collect(env$d)))
+    here <- list2env(as.list(env), parent = globalenv())
+    # arrow's summarise() and to_duckdb() take the grouping off the Table they are given: a new one each run
+    for (nm in names(frames)) here[[nm]] <- arrow::arrow_table(frames[[nm]])
+    # the script's value is the chain
+    as.data.frame(dplyr::collect(eval(parse(text = text), here)))
+  }
+  all <- run(before)
+  missing <- rowSums(is.na(all[own])) > 0
+  list(code = code, want = all[if (op == "any_na") missing else !missing, , drop = FALSE],
+       got = tryCatch(run(code), error = function(e) paste("ERROR:", conditionMessage(e))))
+}
+grouped_steps <- list(
+  alone = list(js = "", own = c("gg", "h", "v", "id")),
+  "all columns" = list(js = "", own = c("gg", "h", "v", "id"), by = c("gg", "h", "v", "id")),
+  "two groups" = list(js = "", own = c("gg", "h", "v", "id"), by = c("gg", "h")),
+  rename = list(js = "p.add({kind:'rename', table:'d', from:'gg', to:'k k'});", own = c("k k", "h", "v", "id")),
+  overwrite = list(js = "p.add({kind:'mutate', table:'d', name:'gg', expr:'v * 2'});", own = c("gg", "h", "v", "id")),
+  "overwrite by text" = list(js = "p.add({kind:'mutate', table:'d', name:'gg', expr:'h'});", own = c("gg", "h", "v", "id")),
+  "added column" = list(js = "p.add({kind:'mutate', table:'d', name:'z', expr:'v * 2'});", own = c("gg", "h", "v", "id")),
+  recode = list(js = "p.add({kind:'recode', table:'d', col:'gg', map:[{from:'3', to:'7'}], numeric:true});",
+                own = c("gg", "h", "v", "id")),
+  "join by the group" = list(js = "p.addJoinKey('d', 'r', 'gg', 'gg', 'left_join');", own = c("gg", "h", "v", "id.x")),
+  "semi join" = list(js = "p.addJoinKey('d', 'r', 'id', 'id', 'semi_join');", own = c("gg", "h", "v", "id")),
+  "right table grouped" = list(js = "p.addJoinKey('d', 'r', 'gg', 'gg', 'left_join');", own = c("gg", "h", "v", "id.x"),
+                               by = character(), rby = "w"),
+  "both grouped" = list(js = "p.addJoinKey('d', 'r', 'gg', 'gg', 'full_join');", own = c("gg", "h", "v", "id.x"), rby = "w"),
+  "own summarise" = list(js = "p.add({kind:'summarise', table:'d', groups:['h'], aggs:[{fn:'n'}]});", own = "h"),
+  "summarise by the table's group" = list(js = "p.add({kind:'summarise', table:'d', groups:[], aggs:[{fn:'n'}]});", own = "gg"),
+  "summarise by the table's two groups" = list(js = "p.add({kind:'summarise', table:'d', groups:[], aggs:[{fn:'n'}]});",
+                                               own = c("gg", "h"), by = c("gg", "h")),
+  wider = list(js = "p.add({kind:'reshape', table:'d', type:'pivot_wider', namesFrom:'h', valuesFrom:'v'});",
+               own = c("gg", "id")),
+  longer = list(js = "p.add({kind:'reshape', table:'d', type:'pivot_longer', cols:['v','id']});", own = c("gg", "h")),
+  "longer over the group" = list(js = "p.add({kind:'reshape', table:'d', type:'pivot_longer', cols:['gg','v']});",
+                                 own = c("h", "id"), by = c("gg", "h")))
+
+test_that("a preset on a grouped table keeps the rows the card shows, wherever the chain takes the grouping", {
+  skip_unless_lazy_stack()
+  for (nm in names(grouped_steps)) for (kind in list(NULL, "duckdb", "arrow")) for (op in c("any_na", "complete")) {
+    cs <- grouped_steps[[nm]]
+    # tidyr on duckdb has its own ways with a grouping column a pivot uses up
+    if (identical(kind, "duckdb") && nm %in% c("longer over the group")) next
+    res <- suppressWarnings(suppressMessages(
+      grouped_run(cs$js, cs$own, op, kind, by = cs$by %||% "gg", rby = cs$rby %||% character())))
+    info <- paste(nm, kind %||% "memory", op, res$code, sep = "\n")
+    if (is.character(res$got)) fail(paste(info, res$got, sep = "\n")) else expect_same_rows(res$got, res$want, info = info)
+  }
+})
+
+test_that("a grouping column that a join gives a suffix is no longer one: memory runs, duckdb says so", {
+  skip_unless_lazy_stack()
+  js <- "p.addJoinKey('d', 'r', 'id', 'id', 'left_join');"
+  for (op in c("any_na", "complete")) {
+    res <- grouped_run(js, c("gg.x", "h", "v", "id"), op)
+    expect_same_rows(res$got, res$want, info = res$code)
+    # dbplyr still holds the old name as the group: the first if_any() after it stops, with no rows given
+    expect_match(suppressWarnings(grouped_run(js, c("gg.x", "h", "v", "id"), op, "duckdb")$got), "^ERROR")
+  }
+})
+
+test_that("a rowwise card's preset keeps the rows the card shows", {
+  skip_unless_lazy_stack()
+  for (op in c("any_na", "complete")) for (by in list("gg", c("gg", "h"))) {
+    res <- grouped_run("", c("gg", "h", "v", "id"), op, by = by,
+                       group = function(tbl, ...) dplyr::rowwise(tbl, dplyr::all_of(by)))
+    expect_same_rows(res$got, res$want, info = res$code)
+  }
+})
+
+test_that("custom code that groups the table is asked for its groups in memory, and is an error on duckdb", {
+  skip_unless_lazy_stack()
+  own <- c("gg", "h", "v", "id")
+  custom <- "p.add({kind:'custom', code:'d <- dplyr::group_by(d, h)'});"
+  for (op in c("any_na", "complete")) {
+    for (by in list(character(), "h")) {
+      res <- grouped_run(custom, own, op, by = by)
+      # the chain alone writes nothing after the custom code: its value is the table
+      expect_same_rows(res$got, res$want, info = res$code)
+    }
+    # grouped by another column than the card: naming the columns stops, with no rows given
+    expect_match(grouped_run(custom, own, op, by = "gg")$got, "^ERROR")
+    expect_match(suppressWarnings(grouped_run(custom, own, op, "duckdb", by = character())$got), "^ERROR")
+    # custom code about something else, the auto-clean code and no custom code leave the preset as it was
+    plain <- paste0("dplyr::filter(", if (op == "any_na") "dplyr::if_any(dplyr::everything(), is.na))"
+                    else "dplyr::if_all(dplyr::everything(), ~ !is.na(.x)))")
+    for (code in c("", "p.add({kind:'custom', code:'x <- 1'});",
+                   "p.add({kind:'custom', code:'d <- dplyr::mutate(d, v = v)', label:'auto-clean'});")) {
+      expect_match(grouped_run(code, own, op, by = character(), code_only = TRUE), plain, fixed = TRUE)
+    }
+  }
+})
+
+test_that("the grouping goes with a card only when there is one, and the other filters do not need it", {
+  skip_if_not_installed("dplyr")
+  d <- data.frame(gg = c(1, NA, 2), s = c("", NA, "NA"), id = 1:3)
+  wire <- function(x) sv_card_payload(sv_normalize_cards(list(d = x))[[1]])
+  tag <- function(x) as.character(render_card_tag(sv_normalize_cards(list(d = x))[[1]]))
+  expect_false("group_cols" %in% names(wire(d)))
+  expect_no_match(tag(d), "data-group-cols", fixed = TRUE)
+  g <- dplyr::group_by(d, gg, s)
+  expect_identical(wire(g)$group_cols, list("gg", "s"))
+  expect_match(tag(g), "data-group-cols=\"[&quot;gg&quot;,&quot;s&quot;]\"", fixed = TRUE)
+  expect_identical(wire(dplyr::rowwise(d))$group_cols, NULL)
+  # everything else on the wire is the plain table's
+  expect_identical(wire(g)$naCounts, wire(d)$naCounts)
+  # a filter that names its column sees a grouping column, with every option
+  js <- "p.add({kind:'filter', table:'d', conds:['x'], specs:[{col:'%s', op:'%s', val:'', numeric:%s, type:'%s', header:true%s}]});"
+  for (op in c("is_na", "not_na")) {
+    for (cs in list(list("gg", "true", "numeric", ", inf:true, sentinels:'2'"),
+                    list("s", "false", "character", ", blank:true, sentinels:'NA'"))) {
+      code <- compose_lazy("{d: {}}", sprintf(js, cs[[1]], op, cs[[2]], cs[[3]], cs[[4]]))
+      expect_identical(eval(parse(text = code), list(d = g))$id, eval(parse(text = code), list(d = d))$id, info = code)
+    }
+  }
+  expect_identical(sv_derive_missing_rows(list(d = g), list(col = "gg"))$id, 2L)
+})
+
+test_that("a preset on a table with no columns or no number column gives code that runs", {
+  skip_unless_lazy_stack()
+  meta <- function(cols, num, kind) {
+    jsonlite::toJSON(list(t = list(lazy = kind, codeRef = "t", colNames = I(cols), numericCols = I(num))),
+                     auto_unbox = TRUE, null = "null")
+  }
+  df <- data.frame(s = c("a", NA), stringsAsFactors = FALSE)
+  con <- DBI::dbConnect(duckdb::duckdb())
+  withr::defer(DBI::dbDisconnect(con, shutdown = TRUE))
+  DBI::dbWriteTable(con, "t", df)
+  for (op in c("any_na", "complete")) {
+    code <- compose_lazy(meta("s", character(), "duckdb"), preset_js(op, "t"))
+    expect_false(grepl("isnan", code, fixed = TRUE))
+    env <- new.env(parent = globalenv())
+    env$t <- dplyr::tbl(con, "t")
+    expect_equal(run_code(code, env)$s, preset_keep(df, op)$s)
+    code <- compose_lazy(meta(character(), character(), NULL), preset_js(op, "t"))
+    expect_parses(code)
+    env$t <- data.frame()
+    expect_equal(nrow(eval(parse(text = code), env)), 0L)
+  }
+})
+
+# ---- "is missing" on a column an earlier step made or overwrote ----
+
+test_that("is_na on a duckdb column a step retyped or computed keeps the rows R keeps", {
+  skip_unless_lazy_stack()
+  df <- data.frame(id = 1:8, x = c(1, NA, 0, NaN, Inf, -99, 5, -5), y = c(1, 1, 0, 1, 1, 1, 0, 0),
+                   s = c("a", NA, "", " \t", "NA", "-99", "5", "Unknown"), stringsAsFactors = FALSE)
+  con <- DBI::dbConnect(duckdb::duckdb())
+  withr::defer(DBI::dbDisconnect(con, shutdown = TRUE))
+  DBI::dbWriteTable(con, "t", df)
+  mem <- list2env(list(t = df), parent = globalenv())
+  duck <- list2env(list(t = dplyr::tbl(con, "t")), parent = globalenv())
+  num <- list(numeric = TRUE, type = "numeric")
+  txt <- list(numeric = FALSE, type = "character")
+  mut <- function(name, expr) list(kind = "mutate", table = "t", name = name, expr = expr)
+  cases <- list(
+    list(what = "a number made text", steps = list(mut("x", "ifelse(id == 2L, NA, 'z')")), col = "x", is = num),
+    list(what = "a number made text, inf", steps = list(mut("x", "as.character(id)")), col = "x", is = num, opts = list(inf = TRUE)),
+    list(what = "a number made text, sentinels", steps = list(mut("x", "as.character(id)")), col = "x", is = num,
+         opts = list(sentinels = "3, 99", inf = TRUE)),
+    list(what = "0 / 0", steps = list(mut("r", "x / y")), col = "r", is = list(numeric = TRUE, type = "")),
+    list(what = "0 / 0, the builder's first idea of a new column", steps = list(mut("r", "x / y")), col = "r",
+         is = list(numeric = FALSE, type = "")),
+    list(what = "a number overwritten, with every option", steps = list(mut("x", "x / y")), col = "x", is = num,
+         opts = list(inf = TRUE, sentinels = "-99")),
+    list(what = "text made a number", steps = list(mut("s", "x")), col = "s", is = txt, opts = list(blank = TRUE, sentinels = "-99, 5, a")),
+    list(what = "text overwritten", steps = list(mut("s", "ifelse(id == 1L, '', s)")), col = "s", is = txt,
+         opts = list(blank = TRUE, sentinels = "NA, Unknown")),
+    list(what = "made TRUE / FALSE", steps = list(mut("x", "x > 0")), col = "x", is = num, opts = list(inf = TRUE, sentinels = "1")))
+  body <- unlist(lapply(cases, function(case) {
+    lapply(c("is_na", "not_na"), function(op) {
+      spec <- c(list(col = case$col, op = op, val = ""), case$is, case$opts)
+      lapply(c(TRUE, FALSE), function(header) {
+        if (header) spec$header <- TRUE
+        steps <- c(case$steps, list(list(kind = "filter", table = "t", combine = "and", conds = list("old"),
+                                         condCols = list(case$col), specs = list(spec))))
+        lapply(list(NULL, "duckdb"), function(kind) {
+          meta <- list(t = list(lazy = kind, codeRef = "t", colNames = I(names(df)), numericCols = I(c("id", "x", "y"))))
+          sprintf("{ const p = new P.Pipeline(); p.setTables(%s); %s.forEach(s => p.add(s)); out.push(p.compose()); }",
+                  jsonlite::toJSON(meta, auto_unbox = TRUE, null = "null"), jsonlite::toJSON(steps, auto_unbox = TRUE))
+        })
+      })
+    })
+  }))
+  code <- unlist(run_pipeline_js(paste(c("out = [];", body), collapse = "\n")))
+  expect_length(code, 8 * length(cases))
+  i <- 0
+  for (case in cases) {
+    kept <- list()
+    for (op in c("is_na", "not_na")) for (from in c("header", "builder")) {
+      info <- paste(case$what, op, from)
+      want <- eval(parse(text = code[i + 1]), mem)$id
+      got <- tryCatch(sort(dplyr::collect(eval(parse(text = code[i + 2]), duck))$id), error = function(e) "error")
+      expect_identical(got, want, info = paste(info, code[i + 2]))
+      kept[[op]] <- want
+      i <- i + 2
+    }
+    expect_setequal(unlist(kept), df$id)
+    expect_true(length(kept$is_na) < 8, info = case$what)
+  }
+  # the 0 / 0 rows are really there: is.na() alone misses them on duckdb
+  expect_true(any(grepl("isnan(r)", code, fixed = TRUE)) || any(grepl('typeof(r) %in% c("DOUBLE", "FLOAT")', code, fixed = TRUE)))
+})
+
+test_that("is_na on a column no step touched is written as before", {
+  one <- function(steps) {
+    run_pipeline_js(sprintf("const p = new P.Pipeline();
+      p.setTables({t: {lazy: 'duckdb', codeRef: 't', colNames: ['id', 'x', 's'], numericCols: ['id', 'x']}});
+      %s
+      p.add({kind:'filter', table:'t', conds:['old'], condCols:['x'], combine:'and',
+        specs:[{col:'x', op:'is_na', val:'', numeric:true, type:'numeric', inf:true, sentinels:'-99'}]});
+      out = p.compose();", steps))
+  }
+  want <- "dplyr::filter(is.na(x) | isnan(x) | isinf(x) | x %in% c(-99))"
+  expect_match(one(""), want, fixed = TRUE)
+  expect_match(one("p.add({kind:'mutate', table:'t', name:'z', expr:'x + 1'}); p.add({kind:'arrange', table:'t', cols:[{col:'x'}]});"),
+               want, fixed = TRUE)
 })

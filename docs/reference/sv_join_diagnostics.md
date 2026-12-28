@@ -18,7 +18,8 @@ sv_join_diagnostics(
   sample_n = 5L,
   x_name = "x",
   y_name = "y",
-  rule = NULL
+  rule = NULL,
+  na_matches = c("na", "never")
 )
 ```
 
@@ -57,6 +58,14 @@ sv_join_diagnostics(
   rule a missing key matches nothing. A rule that does not hold (see the
   message) is an error.
 
+- na_matches:
+
+  As in dplyr's joins: `"na"` (default) matches `NA` to `NA` and `NaN`
+  to `NaN`; `"never"` matches neither. Rows with a missing key stay in
+  the totals and in `na_x` / `na_y`. On a duckdb or Arrow table `NaN`
+  still matches `NaN`, as their joins do, and the check says so. Ignored
+  with a `rule`.
+
 ## Value
 
 An object of class `sv_join_diagnostics`: a list with `by` (data frame
@@ -67,7 +76,9 @@ key), `dup_keys_x`, `dup_keys_y` (keys that occur more than once),
 `relationship`, `rows` (named list of row counts per join type),
 `unmatched_x`, `unmatched_y` (sample keys), `type_issues`, `hints` (list
 of `fix`, `label`, `extra_x`, `extra_y`), `strict_args`, `warnings` and
-`status` (`"ok"`, `"warn"` or `"error"`).
+`status` (`"ok"`, `"warn"` or `"error"`). With `na_matches = "never"`
+and `NaN` keys in a duckdb or Arrow table also `na_matched_x`,
+`na_matched_y`: the matched rows whose key is missing.
 
 `strict_args` is a named list with an entry per join type (`left_join`,
 `inner_join`, `right_join`, `full_join`) holding the arguments a Strict

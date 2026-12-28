@@ -349,3 +349,260 @@ test_that("save_sideview keeps the widget's style unless code_style is given", {
   save_sideview(mtcars, f)
   expect_identical(seen, "dplyr")
 })
+
+# ---- NaN, Inf and -Inf on the wire -------------------------------------------
+
+special_df <- function() {
+  data.frame(x = c(1, NA, NaN, Inf, -Inf), s = c("Inf", "NaN", NA, "-Inf", "NA"), n = 1:5,
+             stringsAsFactors = FALSE)
+}
+
+test_that("sv_encode_doubles writes NaN and Inf as strings and leaves other columns alone", {
+  df <- special_df()
+  df$ok <- c(1.5, NA, 2, 3, 4)
+  df$d <- as.Date("2024-01-01") + 0:4
+  got <- sv_encode_doubles(df)
+  expect_identical(got$x, list(1, NULL, "NaN", "Inf", "-Inf"))
+  for (col in c("s", "n", "ok", "d")) expect_identical(got[[col]], df[[col]], info = col)
+})
+
+test_that("a widget payload carries NaN and Inf and names the columns it encoded", {
+  card <- sideview_widget(t = special_df())$x$cards[[1]]
+  expect_identical(card$encoded, list("x"))
+  json <- as.character(htmlwidgets:::toJSON(card$data))
+  expect_match(json, '"x":[1,null,"NaN","Inf","-Inf"]', fixed = TRUE)
+  expect_match(json, '"s":["Inf","NaN",null,"-Inf","NA"]', fixed = TRUE)
+  # sv_inexact_cols() saw the doubles, not the strings
+  expect_identical(card$col_inexact, list("x"))
+  js <- run_pipeline_js(paste(wire_js(special_df(), "d"), "out = [d.x.map(String), d.s];"))
+  expect_identical(unlist(js[[1]]), c("1", "null", "NaN", "Infinity", "-Infinity"))
+  expect_identical(js[[2]], list("Inf", "NaN", NULL, "-Inf", "NA"))
+})
+
+test_that("a card without NaN or Inf has the payload it had", {
+  df <- data.frame(x = c(1.5, NA, 3), s = c("a", NA, "c"), stringsAsFactors = FALSE)
+  card <- sideview_widget(t = df)$x$cards[[1]]
+  expect_null(card$encoded)
+  expect_identical(card$data, df)
+  expect_null(sv_card_payload(sv_normalize(df, name = "t"))$encoded)
+})
+
+test_that("sortRows() gives sv_rows_order() with missing values last both ways", {
+  columns <- list(num = c(3, NaN, Inf, 1, NA, -Inf, 2, 1, Inf, 0),
+                  chr = c("b", NA, "a", "d", "c", NA, "a"),
+                  date = c("2024-03-01", NA, "2024-01-15", "2023-12-31", "2024-01-02"))
+  for (nm in names(columns)) {
+    df <- data.frame(x = columns[[nm]], stringsAsFactors = FALSE)
+    for (dir in c("asc", "desc")) {
+      js <- run_pipeline_js(paste(
+        wire_js(df, "d"),
+        sprintf("out = P.sortRows(d.x, '%s', (a, b) => a < b ? -1 : a > b ? 1 : 0);", dir)))
+      want <- sv_rows_order(df, sort = list(col = "x", dir = dir))
+      expect_identical(as.integer(unlist(js)) + 1L, want, info = paste(nm, dir))
+    }
+  }
+})
+
+test_that("a server-rendered cell marks a missing value and keeps NaN and Inf", {
+  df <- data.frame(x = c(1, NA, NaN, Inf, -Inf), s = c("NA", NA, "a", "b", "c"),
+                   stringsAsFactors = FALSE)
+  rows <- strsplit(as.character(sv_rows_html(df, names(df), 5L)), "\n")[[1]]
+  cells <- unlist(regmatches(rows, gregexpr("<td[^>]*>[^<]*</td>", rows)))
+  expect_identical(cells[c(1, 3, 5, 7, 9)], c(
+    '<td class="is-number">1</td>',
+    '<td class="is-number" data-na="1">NA</td>',
+    '<td class="is-number" data-na="1">NaN</td>',
+    '<td class="is-number">Inf</td>',
+    '<td class="is-number">-Inf</td>'))
+  expect_identical(cells[c(2, 4)], c("<td>NA</td>", '<td data-na="1">NA</td>'))
+  js <- run_pipeline_js("out = [
+    String(P.cellValue('NaN', true, true)), P.cellValue('NA', true, true), P.cellValue('NA', false, false),
+    String(P.cellValue('-Inf', true, false)), P.cellValue('Inf', false, false), P.cellValue('2', true, false)];")
+  expect_identical(js, list("NaN", NULL, "NA", "-Infinity", "Inf", "2"))
+})
+
+test_that("a widget card shows, sorts and filters NaN and Inf as R does", {
+  skip_if_no_browser()
+  df <- data.frame(x = c(3, NaN, Inf, 1, NA, -Inf), s = c("NA", NA, "a", "b", "c", "d"),
+                   stringsAsFactors = FALSE)
+  dir <- withr::local_tempdir()
+  file <- file.path(dir, "w.html")
+  suppressMessages(save_sideview(sideview_widget(t = df), file, selfcontained = FALSE))
+  b <- chromote::ChromoteSession$new()
+  withr::defer(b$close())
+  sv_navigate(b, paste0("file:///", normalizePath(file, winslash = "/")))
+  sv_wait_js(b, "document.querySelectorAll('.sideview-card tbody td').length > 0")
+  column <- function(i) sprintf(
+    "Array.from(document.querySelectorAll('.sideview-card tbody tr:not(.sideview-virtual-spacer)')).map(r => r.cells[%d].textContent).join(',')", i)
+  expect_identical(sv_js(b, column(0)), "3,NaN,Inf,1,NA,-Inf")
+  expect_identical(sv_js(b, column(1)), "NA,NA,a,b,c,d")
+  sv_js(b, "document.querySelector('.sideview-card')._virtualTable.sort(0, 'x', 'asc'); true")
+  expect_identical(sv_js(b, column(0)), "-Inf,1,3,Inf,NaN,NA")
+  sv_js(b, "document.querySelector('.sideview-card')._virtualTable.sort(0, 'x', 'desc'); true")
+  expect_identical(sv_js(b, column(0)), "Inf,3,1,-Inf,NaN,NA")
+  sv_js(b, "document.querySelector('.sideview-card')._virtualTable.filter(0, 'x', 'gt', '2'); true")
+  expect_identical(sv_js(b, column(0)), "Inf,3")
+})
+
+test_that("a widget restores a saved is_na filter with its options, and saves it again", {
+  skip_if_no_browser()
+  df <- data.frame(x = c(3, NaN, Inf, 1, NA, -99), s = c("Unknown", " ", "a", "", NA, "b"),
+                   stringsAsFactors = FALSE)
+  restored <- function(filter) {
+    st <- new_sideview_state(cards = list(list(
+      id = "card_1", name = "t", x = 40, y = 40, width = 420, height = 320, minimized = FALSE,
+      sorts = list(), filters = list(filter))))
+    file <- file.path(withr::local_tempdir(.local_envir = parent.frame()), "w.html")
+    suppressMessages(save_sideview(sideview_widget(t = df, state = st), file, selfcontained = FALSE))
+    b <- chromote::ChromoteSession$new()
+    withr::defer(b$close(), envir = parent.frame())
+    sv_navigate(b, paste0("file:///", normalizePath(file, winslash = "/")))
+    sv_wait_js(b, "!!(document.querySelector('.sideview-card') || {})._virtualTable && !!document.querySelector('.sideview-card')._virtualTable.currentFilter")
+    b
+  }
+  column <- "Array.from(document.querySelectorAll('.sideview-card tbody tr:not(.sideview-virtual-spacer)')).map(r => r.cells[0].textContent).join(',')"
+  saved <- "JSON.stringify(document.querySelector('.sideview-card')._virtualTable.currentFilter)"
+
+  b <- restored(list(col = "x", op = "is_na", val = "", inf = TRUE, sentinels = "-99"))
+  expect_identical(sv_js(b, column), "NaN,Inf,NA,-99")
+  now <- jsonlite::fromJSON(sv_js(b, saved))
+  expect_identical(now[c("operator", "value", "inf", "sentinels")],
+                   list(operator = "is_na", value = "", inf = TRUE, sentinels = "-99"))
+
+  b <- restored(list(col = "s", op = "not_na", val = "", blank = TRUE, sentinels = "Unknown"))
+  expect_identical(sv_js(b, column), "Inf,-99")
+})
+
+test_that("a labelled column filters in the widget as R filters it, and the code says the same", {
+  skip_if_no_browser()
+  skip_if_not_installed("haven")
+  df <- data.frame(n = haven::labelled(c(1, -99, Inf, NA), c(Missing = -99), label = "Score"),
+                   s = haven::labelled(c("a", " ", "Unknown", NA), c(A = "a"), label = "Answer"))
+  open <- function(filter = NULL) {
+    st <- if (!is.null(filter)) new_sideview_state(cards = list(list(
+      id = "card_1", name = "t", x = 40, y = 40, width = 420, height = 320, minimized = FALSE,
+      sorts = list(), filters = list(filter))))
+    file <- file.path(withr::local_tempdir(.local_envir = parent.frame()), "w.html")
+    suppressMessages(save_sideview(sideview_widget(t = df, state = st), file, selfcontained = FALSE))
+    b <- chromote::ChromoteSession$new()
+    withr::defer(b$close(), envir = parent.frame())
+    sv_navigate(b, paste0("file:///", normalizePath(file, winslash = "/")))
+    sv_wait_js(b, "!!(document.querySelector('.sideview-card') || {})._virtualTable")
+    b
+  }
+  rows <- "Array.from(document.querySelectorAll('.sideview-card tbody tr:not(.sideview-virtual-spacer)')).map(r => +r.dataset.rowIndex + 1).join(',')"
+  in_r <- function(filter) paste(sv_rows_order(df, filter = filter), collapse = ",")
+
+  for (filter in list(
+    list(col = "n", op = "is_na", val = "", inf = TRUE, sentinels = "-99.0"),
+    list(col = "n", op = "not_na", val = "", inf = TRUE, sentinels = "-99.0"),
+    list(col = "s", op = "is_na", val = "", blank = TRUE, sentinels = "Unknown"),
+    list(col = "s", op = "not_na", val = "", blank = TRUE, sentinels = "Unknown"))) {
+    b <- open(filter)
+    sv_wait_js(b, "!!document.querySelector('.sideview-card')._virtualTable.currentFilter")
+    expect_identical(sv_js(b, rows), in_r(filter), info = paste(filter$col, filter$op))
+  }
+
+  # the header popover: the rows and the code it writes read "-99.0" as the number R reads
+  b <- open()
+  expect_match(sv_js(b, "document.querySelector('.sideview-card th').textContent"), "(haven_labelled)", fixed = TRUE)
+  sv_stk_click(b, ".sideview-filter-btn[data-col-name=\"n\"]")
+  sv_js(b, "(() => { document.querySelector('.sideview-filter-select').value = 'equals';
+    document.querySelector('.sideview-filter-input').value = '-99.0'; return true; })()")
+  sv_stk_click(b, ".sideview-filter-apply")
+  expect_identical(sv_js(b, rows), in_r(list(col = "n", op = "equals", val = "-99.0")))
+  code <- sv_js(b, "document.querySelector('.sideview-container')._sideviewInstance.generatedCode")
+  expect_match(code, "dplyr::filter(n == -99", fixed = TRUE)
+
+  # the drawer builder knows the column is numeric too
+  sv_js(b, "(() => { document.querySelector('.sideview-container')._sideviewInstance.pipeline.clear(); return true; })()")
+  types <- sv_js(b, "document.querySelector('.sideview-container')._sideviewInstance.tableSchemas()[0].columns.map(c => c.type).join(',')")
+  expect_identical(types, "numeric,haven_labelled")
+})
+
+# SPSS declared-missing values: the browser keeps the value (filters, sorting and keys go by it, as
+# R's == and arrange() do) and counts it missing wherever R's is.na() does.
+sv_declared_code <- '
+dna_df <- data.frame(
+  v = haven::labelled_spss(c(1, 99, NA, 120, NaN), na_values = 99),
+  r = haven::labelled_spss(c(1, 2, 50, NA, 60), na_range = c(40, 60)),
+  s = haven::labelled_spss(c("a", "z", "b", NA, "c"), na_values = "z"))
+'
+
+sv_declared_df <- function() {
+  env <- new.env()
+  eval(parse(text = sv_declared_code), env)
+  env$dna_df
+}
+
+sv_declared_filters <- list(
+  c("v", "equals", "99"), c("v", "not_equals", "1"), c("v", "gt", "50"), c("v", "contains", "9"),
+  c("v", "is_na", ""), c("v", "not_na", ""),
+  c("r", "equals", "50"), c("r", "gt", "40"), c("r", "contains", "0"), c("r", "is_na", ""), c("r", "not_na", ""),
+  c("s", "equals", "z"), c("s", "contains", "z"), c("s", "is_na", ""), c("s", "not_na", ""))
+
+sv_dna_eng <- "document.querySelector('.sideview-container')._sideviewInstance"
+sv_dna_rows <- "Array.from(document.querySelectorAll('.sideview-card tbody tr:not(.sideview-virtual-spacer)')).map(r => +r.dataset.rowIndex + 1).join(',')"
+
+# Every filter and both sorts on the card "t" against sv_rows_order(); `names` renames columns.
+sv_expect_declared_rows <- function(b, df, names = list()) {
+  shown <- function(col) if (is.null(names[[col]])) col else names[[col]]
+  for (f in sv_declared_filters) {
+    expect_true(sv_js(b, sprintf("%s.applyHeaderFilter('t', {col: '%s', op: '%s', val: '%s'})",
+                                 sv_dna_eng, shown(f[1]), f[2], f[3])))
+    want <- paste(sv_rows_order(df, filter = list(col = f[1], op = f[2], val = f[3])), collapse = ",")
+    expect_identical(sv_js(b, sv_dna_rows), want, info = paste(f, collapse = " "))
+  }
+  sv_js(b, "document.querySelector('.sideview-card')._virtualTable.clearFilter(); true")
+  for (col in base::names(df)) for (dir in c("asc", "desc", "none")) {
+    sv_js(b, sprintf("document.querySelector('.sideview-sort-btn[data-col-name=\\'%s\\']').click(); true", shown(col)))
+    want <- paste(sv_rows_order(df, sort = list(col = col, dir = dir)), collapse = ",")
+    expect_identical(sv_js(b, sv_dna_rows), want, info = paste(col, dir))
+  }
+}
+
+test_that("a declared missing value keeps its value and is still missing in the widget", {
+  skip_if_no_browser()
+  skip_if_not_installed("haven")
+  df <- sv_declared_df()
+  file <- file.path(withr::local_tempdir(), "w.html")
+  suppressMessages(save_sideview(sideview_widget(t = df), file, selfcontained = FALSE))
+  b <- chromote::ChromoteSession$new()
+  withr::defer(b$close())
+  sv_navigate(b, paste0("file:///", normalizePath(file, winslash = "/")))
+  expect_true(sv_wait_js(b, "!!(document.querySelector('.sideview-card') || {})._virtualTable"))
+  cell <- function(row, col) sv_js(b, sprintf(
+    "document.querySelector('.sideview-card')._virtualTable.cellText(%d, %d)", row, col))
+  expect_identical(c(cell(1, 0), cell(2, 0), cell(1, 2)), c("99", "NA", "z"))
+  sv_expect_declared_rows(b, df)
+
+  # the inspector and the codebook count what R's is.na() counts
+  for (col in names(df)) {
+    want <- sv_column_profile(df[[col]])
+    got <- sv_js(b, sprintf("%s.columnProfileFor('t', '%s')", sv_dna_eng, col))
+    for (k in c("n", "n_missing", "n_distinct", "unique_key")) {
+      expect_equal(got[[k]], want[[k]], info = paste(col, k))
+    }
+  }
+  sv_js(b, paste0(sv_dna_eng, ".exportCodebook(); true"))
+  csv <- utils::read.csv(text = sv_js(b, paste0(sv_dna_eng, ".lastCodebookCsv")))
+  book <- as.data.frame(sv_codebook(t = df))
+  for (k in c("n_missing", "pct_missing", "n_distinct", "unique_key")) {
+    expect_equal(csv[[k]], book[[k]], info = k)
+  }
+
+  # a UI rename, then a card replaced under the same name
+  sv_js(b, "(() => { const th = document.querySelector('th[data-col-name=\\'v\\']');
+    th.querySelector('.sideview-col-name').dispatchEvent(new MouseEvent('dblclick', {bubbles: true}));
+    const i = th.querySelector('.sideview-rename-input'); i.value = 'w';
+    i.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true})); return true; })()")
+  sv_expect_declared_rows(b, df, list(v = "w"))
+  expect_equal(sv_js(b, paste0(sv_dna_eng, ".columnProfileFor('t', 'w')"))$n_missing, 3)
+
+  other <- df
+  other$v <- haven::labelled_spss(c(99, 1, 99, 120, NA), na_values = 99)
+  payload <- jsonlite::toJSON(sv_card_payload(new_sideview_card(name = "t", data = other)),
+                              auto_unbox = TRUE, digits = 16, dataframe = "columns", na = "null", null = "null")
+  sv_js(b, sprintf("%s.replaceCard(%s); true", sv_dna_eng, payload))
+  sv_expect_declared_rows(b, other)
+})

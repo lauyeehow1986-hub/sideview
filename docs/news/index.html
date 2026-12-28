@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">sideview</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.17.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.18.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -36,6 +36,40 @@
       <small>Source: <a href="https://github.com/lauyeehow1986-hub/sideview/blob/HEAD/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.18.0" id="sideview-0180">sideview 0.18.0<a class="anchor" aria-label="anchor" href="#sideview-0180"></a></h2>
+<p>Filters can now ask for missing values.</p>
+<ul><li>The column filter has <strong>is missing</strong> and <strong>is not missing</strong>. For a text column you can tick “Also blank”, for a number column “Also Inf / -Inf”, and you can type values that also count as missing (such as <code>-99</code>). The same two filters work on duckdb and Arrow tables, in saved widgets and in the code. The filter builder in the drawer and the list view has the same options for each condition.</li>
+<li>The missing-value percentage on a column is now a button, on saved widgets and module canvases too. It filters to the missing rows, and in the gadget and module it can also open them as a new table card.</li>
+<li>For a lazy (duckdb or Arrow) table the percentage is of the whole table. Where only a preview could be counted or filtered, the card says so (“preview rows only”, “first N rows only”).</li>
+<li>Each table has a <strong>Row filters</strong> button: rows with any missing value, or complete cases only.</li>
+<li>A join’s key check has a <strong>Missing keys never match</strong> button. It shows when the check finds missing keys in either table, or while the setting is on. Date-window joins do not have it.</li>
+<li>
+<code><a href="../reference/sv_join_diagnostics.html">sv_join_diagnostics()</a></code> has a new argument <code>na_matches</code>, as in dplyr’s joins: <code>"na"</code> (the default) matches missing keys to each other, <code>"never"</code> matches them to nothing.</li>
+</ul><div class="section level3">
+<h3 id="behaviour-change-0-18-0">Behaviour change<a class="anchor" aria-label="anchor" href="#behaviour-change-0-18-0"></a></h3>
+<ul><li>Code for joins of duckdb and Arrow tables now says <code>na_matches = "na"</code> for every join type, so missing keys match as they do for data frames. On duckdb a saved join can therefore give a different result: inner, left, right and semi joins can return more rows than before, anti joins fewer, and full joins either. Date-window joins are not changed. Use “Missing keys never match” to keep missing keys apart.</li>
+<li>A <code>NaN</code> cell now reads <code>NaN</code> instead of <code>NA</code>, in gadget cards too. In saved widgets and module canvases, <code>Inf</code> and <code>-Inf</code> also show as themselves instead of <code>NA</code>, and the widget’s column inspector no longer counts <code>Inf</code> as missing.</li>
+<li>The key check of a plain join no longer matches a <code>NaN</code> key to an <code>NA</code> key.</li>
+<li>The key check’s warning about missing keys has a new text. For a join without a date rule it now ends “dplyr matches NA to NA by default; SQL does not.” instead of “dplyr matches NA to NA by default (na_matches =”na”).”, in the <code>warnings</code> of <code><a href="../reference/sv_join_diagnostics.html">sv_join_diagnostics()</a></code> too.</li>
+<li>When a module card is replaced and the filtered column now has another type, its column filter is taken off, with a notice. It was kept before.</li>
+<li>The column filter compares by the column’s type. In a text column <code>007</code> no longer equals <code>7</code>, in a logical column only <code>TRUE</code> and <code>FALSE</code> match, and ordered factors and times of day are no longer compared by their leading number.</li>
+<li>Sorting a card compares whole values (dates were compared by their year alone) and puts missing values last in both directions.</li>
+<li>A filter naming a column the table does not have is now refused.</li>
+<li>SPSS declared-missing values (<code>haven_labelled_spss</code>) show their value in a card (they showed <code>NA</code>). They are still counted as missing.</li>
+</ul></div>
+<div class="section level3">
+<h3 id="fixes-0-18-0">Fixes<a class="anchor" aria-label="anchor" href="#fixes-0-18-0"></a></h3>
+<ul><li>
+<code><a href="../reference/sideview_widget.html">sideview_widget()</a></code> failed on <code>haven_labelled</code> columns.</li>
+<li>The join key check of labelled keys gave wrong messages: numbers were padded to one width, and the widget said dplyr would refuse a join that it accepts.</li>
+<li>A duckdb or Arrow card dropped the <code>NaN</code> rows when a number column was filtered with “not equals” and a text.</li>
+<li>On duckdb, “is missing” in the filter builder did not find <code>NaN</code>. A filter you add now does, also for a column that an earlier step made; steps in a saved workspace keep their code.</li>
+<li>In a saved widget the column inspector counted the <code>NULL</code> cells of a list column as missing. <code><a href="https://rdrr.io/r/base/NA.html" class="external-link">is.na()</a></code> does not, so the widget no longer does either.</li>
+<li>pointblank code: <code>Inf</code> or <code>-Inf</code> among a number column’s allowed values was written as text, which made the whole set text. <code>NaN</code> is no longer written into the set, because a missing value fails that rule.</li>
+<li>Pharmaverse code: on an Apple Silicon Mac, R writes some numbers of 16 or 17 digits with another 15th digit. A SUPP– merge on such a number now keeps the <code>dplyr</code> code instead of <code><a href="https://pharmaverse.github.io/metatools/reference/combine_supp.html" class="external-link">metatools::combine_supp()</a></code>.</li>
+</ul></div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.17.0" id="sideview-0170">sideview 0.17.0<a class="anchor" aria-label="anchor" href="#sideview-0170"></a></h2>
 <p>New <strong>Export report</strong> button, and <code><a href="../reference/sv_report.html">sv_report()</a></code> in R. It writes a Quarto file (<code>.qmd</code>) that says in plain words what each step of the pipeline does, shows the code once, and lists each table’s rows, columns, types, missing values and distinct values. When Quarto is found (the <code>sideview.quarto</code> option, your path, or RStudio’s own copy) the gadget also renders an HTML file next to it; if not, you still get the <code>.qmd</code> and a note. A saved widget or a module canvas downloads the <code>.qmd</code> only.</p>
@@ -90,7 +124,7 @@
 <div class="section level3">
 <h3 id="validation-rules-view-0-14-0">Validation rules view<a class="anchor" aria-label="anchor" href="#validation-rules-view-0-14-0"></a></h3>
 <ul><li>
-<strong>Validation rules (pointblank)</strong> in the drawer, and a section in the list view, write the canvas as a <code>pointblank</code> script, with <strong>Copy</strong> everywhere and <strong>Insert Script</strong> in the gadget only. The module proxy has <code>pointblank_code()</code>, and <code>sideview_snapshot</code> carries it as <code>pointblank_code</code>. Like <code><a href="https://rstudio.github.io/htmltools/reference/builder.html" class="external-link">code()</a></code>, it is text from the browser: never <code><a href="https://rdrr.io/r/base/eval.html" class="external-link">eval()</a></code> it unattended.</li>
+<strong>Validation rules (pointblank)</strong> in the drawer, and a section in the list view, write the canvas as a <code>pointblank</code> script, with <strong>Copy</strong> everywhere and <strong>Insert Script</strong> in the gadget only. The module proxy has <code>pointblank_code()</code>, and <code>sideview_snapshot</code> carries it as <code>pointblank_code</code>. Like <code>code()</code>, it is text from the browser: never <code><a href="https://rdrr.io/r/base/eval.html" class="external-link">eval()</a></code> it unattended.</li>
 <li>The script checks the keys the canvas knows (primary and unique keys), every foreign key (a row-count check that no child key lacks a row in its parent), and your inspector rules. A rule that repeats a key check is not written twice.</li>
 <li>The script prints every report, then stops once at the end if any check fails. A rule or key that fails on the data now is still written, with a comment line: <code># fails on this cut: n row(s)</code>. A strict join adds no check of its own.</li>
 <li>With the <code>%&gt;%</code> pipe the script attaches magrittr’s pipe itself (one line before the agents), so it runs in a fresh <code>Rscript</code>; with <code>|&gt;</code> nothing is added.</li>
@@ -127,7 +161,7 @@
 <div class="section level3">
 <h3 id="shiny-module-0-13-0">Shiny module<a class="anchor" aria-label="anchor" href="#shiny-module-0-13-0"></a></h3>
 <ul><li>
-<code><a href="../reference/sideviewProxy.html">sideviewProxy()</a></code> has <code>dm_code()</code>, the Data model code as the browser last sent it (<code>""</code> when there is none). Like <code><a href="https://rstudio.github.io/htmltools/reference/builder.html" class="external-link">code()</a></code>, it is text from the browser: never <code><a href="https://rdrr.io/r/base/eval.html" class="external-link">eval()</a></code> it unattended.</li>
+<code><a href="../reference/sideviewProxy.html">sideviewProxy()</a></code> has <code>dm_code()</code>, the Data model code as the browser last sent it (<code>""</code> when there is none). Like <code>code()</code>, it is text from the browser: never <code><a href="https://rdrr.io/r/base/eval.html" class="external-link">eval()</a></code> it unattended.</li>
 <li>When a reactive <code>cards</code> cannot be read, the canvas keeps the cards it has and warns once for each reason.</li>
 </ul></div>
 </div>
@@ -410,7 +444,7 @@
 <div class="section level3">
 <h3 id="shiny-module-and-proxy-0-4-0">Shiny module and proxy<a class="anchor" aria-label="anchor" href="#shiny-module-and-proxy-0-4-0"></a></h3>
 <ul><li>
-<strong><code><a href="../reference/sideviewUI.html">sideviewUI()</a></code> / <code><a href="../reference/sideviewUI.html">sideviewServer()</a></code></strong> put an R-backed canvas into your own Shiny app, several per page. The server returns a proxy with the reactives <code><a href="https://rstudio.github.io/htmltools/reference/builder.html" class="external-link">code()</a></code>, <code>pipeline()</code>, <code>state()</code> and <code>cards()</code>, and <code>sideviewProxy(id)</code> reaches the same canvas from elsewhere in the session. <code>cards =</code> can be a reactive; <code><a href="https://rdrr.io/pkg/shiny/man/req.html" class="external-link">req()</a></code> in it means “no cards yet”. Lazy (arrow / duckdb) cards in a module show their true size, not “First 500 of …”, because R serves the whole table.</li>
+<strong><code><a href="../reference/sideviewUI.html">sideviewUI()</a></code> / <code><a href="../reference/sideviewUI.html">sideviewServer()</a></code></strong> put an R-backed canvas into your own Shiny app, several per page. The server returns a proxy with the reactives <code>code()</code>, <code>pipeline()</code>, <code>state()</code> and <code>cards()</code>, and <code>sideviewProxy(id)</code> reaches the same canvas from elsewhere in the session. <code>cards =</code> can be a reactive; <code>req()</code> in it means “no cards yet”. Lazy (arrow / duckdb) cards in a module show their true size, not “First 500 of …”, because R serves the whole table.</li>
 <li>
 <strong>Verbs:</strong> <code><a href="../reference/sv_add_card.html">sv_add_card()</a></code>, <code><a href="../reference/sv_add_card.html">sv_replace_card()</a></code>, <code><a href="../reference/sv_add_card.html">sv_remove_card()</a></code>, <code><a href="../reference/sv_add_card.html">sv_set_state()</a></code> and <code><a href="../reference/sv_add_card.html">sv_highlight()</a></code>, which pipe. A replace keeps the card’s place and size, re-checks the join keys, and <strong>disables, not deletes</strong>, any pipeline step that names a column the new table lacks (a <code>mutate</code> expression that uses it included), with one toast. A replace also keeps the card’s header sort and filter, so the canvas still agrees with the code.</li>
 <li>

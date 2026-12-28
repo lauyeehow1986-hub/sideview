@@ -171,3 +171,14 @@ test_that("a table profiled from a preview says its Missing and Distinct counts 
   expect_identical(js_report(report_model(tables = list(tb(50)))), cut)
   expect_identical(js_report(report_model(tables = list(tb(5000)))), full)
 })
+
+test_that("the report's join check reads a step's na_never", {
+  x <- data.frame(k = c(1, NA), a = 1:2)
+  tables <- list(x = x, y = data.frame(k = c(1, NA), b = 1:2))
+  join <- list(left = "x", right = "y", by = list(list(left = "k", right = "k")), type = "inner_join")
+  summary_of <- function(j) {
+    sv_report_model(tables, character(), "", list(j), 0, character(), title = "t", date = "d")$joins[[1]]$summary
+  }
+  expect_match(summary_of(join), "2 rows", fixed = TRUE)
+  expect_match(summary_of(c(join, list(na_never = TRUE))), "1 rows", fixed = TRUE)
+})

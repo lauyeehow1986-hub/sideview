@@ -35,6 +35,6 @@ Both notes appear on the local Windows check only:
   prompt, and by default it sends column names and types but no table values
   (`ai_values`). Tests mock every request, and tests that need a browser,
   'Node.js', 'Quarto' or network access are skipped on CRAN.
-* To keep the check short, the slowest tests (the 'arrow' and 'duckdb'
-  comparisons and seven other files) are skipped on CRAN. The package's CI runs
+* To keep the check short, the slowest tests (most 'arrow' and 'duckdb'
+  comparisons and ten whole files) are skipped on CRAN. The package's CI runs
   them on Linux, macOS and Windows and fails if any of them is skipped.

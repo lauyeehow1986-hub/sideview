@@ -2,7 +2,8 @@
 # (sv_unmatched()) and the canvas card builder both call sv_derive_rows(), so the rows agree.
 
 sv_derive_ops <- c("unmatched", "outside_window", "supp_orphans", "supp_bad_idvarval", "stack",
-                   "compare_added", "compare_removed", "compare_changed")
+                   "compare_added", "compare_removed", "compare_changed",
+                   "missing")
 
 # `by` as a list of {x, y} column pairs: from a character vector (as dplyr takes it) or already a list.
 sv_derive_by_pairs <- function(by) {
@@ -40,6 +41,7 @@ sv_derive_rows <- function(op, tables, args) {
     plan <- args$plan %||% sv_compare_plan(tables[[1L]], tables[[2L]], args$by, names(tables)[1L], names(tables)[2L])
     return(sv_compare_rows(tables[[1L]], tables[[2L]], plan)[[sub("^compare_", "", op)]])
   }
+  if (identical(op, "missing")) return(sv_derive_missing_rows(tables, args))
   if (length(tables) != 2L) stop("A derived table needs two input tables.", call. = FALSE)
   if (any(vapply(tables, sv_is_lazy_input, logical(1)))) {
     if (!sv_has_duckdb()) stop("Unmatched rows of a duckdb or Arrow table need duckdb.", call. = FALSE)
@@ -77,11 +79,13 @@ sv_derive_rows <- function(op, tables, args) {
   keep <- if (side == "x") x else y
 
   if (is.null(rule)) {
-    # na_matches = "na": a missing key matches a missing key, as in a default dplyr join
+    # na_matches = "na": a missing key matches a missing key, as in a default dplyr join. With
+    # args$na_never (the join's "Missing keys never match") it matches nothing
+    na_how <- if (isTRUE(args$na_never)) "never" else "na"
     out <- if (side == "x") {
-      dplyr::anti_join(x, y, by = stats::setNames(by_y, by_x), na_matches = "na")
+      dplyr::anti_join(x, y, by = stats::setNames(by_y, by_x), na_matches = na_how)
     } else {
-      dplyr::anti_join(y, x, by = stats::setNames(by_x, by_y), na_matches = "na")
+      dplyr::anti_join(y, x, by = stats::setNames(by_x, by_y), na_matches = na_how)
     }
     return(out)
   }
@@ -104,6 +108,23 @@ sv_derive_rows <- function(op, tables, args) {
   out <- keep[rows, , drop = FALSE]
   rownames(out) <- NULL
   out
+}
+
+# The rows of one table with a missing value in `args$col`: R's is.na(), NaN included, the rows the column's
+# badge counts. In memory it runs the condition the pipeline writes; a lazy input stays a lazy tbl.
+sv_derive_missing_rows <- function(tables, args) {
+  if (length(tables) != 1L) stop("A missing-rows table needs one input table.", call. = FALSE)
+  tbl <- tables[[1L]]
+  col <- args$col
+  if (sv_is_lazy_input(tbl)) {
+    if (!sv_has_duckdb()) stop("Missing rows of a duckdb or Arrow table need duckdb.", call. = FALSE)
+    con_env <- if (is.null(args$con_env)) sv_lazy_env() else args$con_env
+    return(sv_lazy_missing_rows(sv_lazy_tbl(tbl, con_env), col, names(tables)[1L]))
+  }
+  if (!is.data.frame(tbl)) stop("Input tables must be data frames.", call. = FALSE)
+  if (!col %in% names(tbl)) stop(sprintf("Not in %s: %s", names(tables)[1L], col), call. = FALSE)
+  cond <- sv_filter_condition(col, "is_na", "", FALSE)
+  dplyr::filter(tbl, !!rlang::parse_expr(cond))
 }
 
 # A syntactic card name for a derived table (decision 3: an explicit `name` is used as it is).
@@ -133,6 +154,7 @@ sv_derive_name <- function(op, inputs, args, taken, name = NULL) {
     compare_removed = paste0(inputs[1L], "_removed"),
     compare_added = paste0(inputs[2L], "_added"),
     compare_changed = paste0(inputs[2L], "_changed"),
+    missing = paste0(inputs[1L], "_missing_", args$col),
     stop(sprintf("Unknown derive op: %s", op), call. = FALSE))
   base <- make.names(base)
   nm <- base
@@ -278,7 +300,7 @@ sv_supp_orphans <- function(parent, supp, rdomain = NULL, what = c("orphans", "b
 # The derived-card buttons for a join check `d` (decision 1: R offers them, offers with n == 0 are dropped).
 # The counts are the rows the derived card will hold: with a rule, `unmatched` is the rows with no key
 # partner and `outside_window` the rows the rule dropped. A key-type clash (decision 2) offers nothing.
-sv_derive_offers_join <- function(d, x_name, y_name, by, rule = NULL) {
+sv_derive_offers_join <- function(d, x_name, y_name, by, rule = NULL, na_never = FALSE) {
   if (!is.list(d) || !is.null(d$error) || length(d$type_issues)) return(list())
   dropped_x <- if (is.null(rule)) 0 else d$rule_dropped_x %||% 0
   dropped_y <- if (is.null(rule)) 0 else d$rule_dropped_y %||% 0
@@ -286,8 +308,9 @@ sv_derive_offers_join <- function(d, x_name, y_name, by, rule = NULL) {
   names_of <- c(x = x_name, y = y_name)
   other <- c(x = y_name, y = x_name)
   make <- function(op, side, n, label) {
-    list(op = op, inputs = c(x_name, y_name),
-         args = list(by = sv_derive_by_pairs(by), rule = rule, side = side), n = as.integer(n), label = label)
+    args <- list(by = sv_derive_by_pairs(by), rule = rule, side = side)
+    if (na_never && is.null(rule)) args$na_never <- TRUE
+    list(op = op, inputs = c(x_name, y_name), args = args, n = as.integer(n), label = label)
   }
   out <- list()
   for (side in c("x", "y")) {
@@ -513,6 +536,31 @@ sv_derive_clean_compare <- function(req, op, inputs, store, con_env = NULL, card
   list(op = op, inputs = cl$inputs, args = list(by = cl$by, plan = cl$plan), name = name)
 }
 
+# The missing derive request: one card of the store and one of its columns (`col`, the name as the table
+# has it); any other field is dropped.
+sv_derive_clean_missing <- function(req, inputs, store, con_env = NULL) {
+  if (!is.character(inputs) || length(inputs) != 1L || is.na(inputs)) {
+    stop("A missing-rows table needs one input table.", call. = FALSE)
+  }
+  inputs <- unname(inputs)
+  if (!store$has(inputs)) stop(sprintf("Not in the canvas: %s", substr(inputs, 1L, 100L)), call. = FALSE)
+  card <- store$get(inputs)
+  if (!is.data.frame(card$data)) stop("A derived table needs tables as inputs.", call. = FALSE)
+  name <- sv_field(req, "name")
+  if (!is.null(name)) {
+    name <- sv_derive_scalar(name, 200L)
+    if (is.null(name)) stop("The table name must be one non-empty string.", call. = FALSE)
+  }
+  raw <- sv_field(req, "args")
+  if (!is.list(raw)) raw <- list()
+  col <- sv_derive_scalar(sv_field(raw, "col"), 10000L)
+  if (is.null(col)) stop("`col` must be one column name.", call. = FALSE)
+  if (!col %in% names(sv_derive_zero(card, con_env))) {
+    stop(sprintf("Not in %s: %s", inputs, substr(col, 1L, 100L)), call. = FALSE)
+  }
+  list(op = "missing", inputs = inputs, args = list(col = col), name = name)
+}
+
 # Check a request against the store and return the clean request, `list(op, inputs, args, name)`
 # (stops with a message on anything wrong). `args` holds only what the op reads. `con_env`, when given,
 # lets a lazy input answer its column types from a 0-row query.
@@ -522,6 +570,7 @@ sv_derive_clean <- function(req, store, con_env = NULL, card_full = sv_card_is_l
   if (is.null(op) || !op %in% sv_derive_ops) stop("Unknown derive op.", call. = FALSE)
   inputs <- sv_field(req, "inputs")
   if (is.list(inputs)) inputs <- unlist(inputs, use.names = FALSE)
+  if (identical(op, "missing")) return(sv_derive_clean_missing(req, inputs, store, con_env))
   if (!is.character(inputs) || anyNA(inputs)) stop("A derived table needs two input tables.", call. = FALSE)
   if (identical(op, "stack")) return(sv_derive_clean_stack(req, unname(inputs), store, con_env, card_full))
   if (op %in% c("compare_added", "compare_removed", "compare_changed")) {
@@ -578,6 +627,8 @@ sv_derive_clean <- function(req, store, con_env = NULL, card_full = sv_card_is_l
     args$rule <- sv_join_rule_normalize(rule)
   } else if (identical(op, "outside_window")) {
     stop("outside_window needs a date rule.", call. = FALSE)
+  } else if (isTRUE(sv_field(raw, "na_never"))) {
+    args$na_never <- TRUE
   }
   list(op = op, inputs = inputs, args = args, name = name)
 }
@@ -696,6 +747,21 @@ sv_derive_card <- function(req, store, con_env, lazy_or_preview = NULL, card_ful
       if (length(lab)) card$col_labels <- lab
       card$cdisc <- if (isFALSE(cdisc)) NULL else src$cdisc
     }
+    return(card)
+  }
+  if (identical(op, "missing")) {
+    cx <- store$get(inputs)
+    nm <- sv_derive_name(op, inputs, args, store$names(), clean$name)
+    derived <- list(op = op, inputs = inputs, args = args)
+    in_memory <- function() {
+      rows <- sv_derive_rows(op, stats::setNames(list(cx$data), inputs), args)
+      new_sideview_card(name = nm, type = "grid", data = rows, derived = derived)
+    }
+    lazy <- function() lazy_card(sv_derived_source(op, args, stats::setNames(list(cx), inputs)), derived, nm)
+    card <- if (!is.null(con_env) && sv_has_duckdb()) lazy_or_preview(list(cx), lazy, in_memory) else in_memory()
+    lab <- cx$col_labels[intersect(names(cx$col_labels), names(card$data))]
+    if (length(lab)) card$col_labels <- lab
+    card$cdisc <- if (isFALSE(cdisc)) NULL else cx$cdisc
     return(card)
   }
   cx <- store$get(inputs[1L])

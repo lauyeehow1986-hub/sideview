@@ -507,6 +507,108 @@ sv_lazy_text_expr <- function(sym, kind, tz = NULL, tz_range = NULL) {
   )
 }
 
+# Blank: empty, or only space, tab, CR, LF (what R's trimws() strips).
+sv_lazy_blank_re <- "^[ \\t\\r\\n]*$"
+sv_lazy_blank_expr <- function(text) {
+  rlang::expr(stringr::str_detect(!!text, !!sv_lazy_blank_re))
+}
+
+# Twin of sv_na_counts(): the whole table in one aggregate query (after a 0-row read for the column
+# classes). An Arrow object goes through duckdb, as in sv_lazy_column_profile(). The query is written
+# here: dbplyr takes about 10 s to build a summarise() of 400 columns, and the card waits for it.
+# The conditions are those of sv_lazy_missing_expr() and sv_lazy_blank_expr().
+sv_lazy_na_counts <- function(tbl, con_env = sv_lazy_env(), rows = FALSE) {
+  own_env <- missing(con_env)
+  force(con_env)
+  if (own_env) on.exit(sv_lazy_close(con_env), add = TRUE)
+  if (!inherits(tbl, "tbl_lazy")) {
+    # a grouped query comes across grouped: ungroup before asking for the name of what it registered
+    tbl <- dplyr::ungroup(sv_lazy_tbl(tbl, con_env, levels = FALSE))
+    name <- dbplyr::remote_name(tbl)
+    on.exit(sv_lazy_detach_arrow(sv_lazy_con(con_env), name), add = TRUE, after = FALSE)
+  }
+  # the counts are of the whole card, not of each group
+  tbl <- dplyr::ungroup(tbl)
+  zero <- dplyr::collect(utils::head(tbl, 0L))
+  cols <- names(zero)
+  if (!length(cols)) return(sv_na_counts(zero))
+  text <- which(vapply(zero, function(x) is.character(x) || is.factor(x), logical(1)))
+  con <- dbplyr::remote_con(tbl)
+  ident <- as.character(DBI::dbQuoteIdentifier(con, cols))
+  double <- vapply(zero, function(x) identical(sv_lazy_kind(x), "double"), logical(1))
+  missing <- paste0(ident, " IS NULL", ifelse(double, paste0(" OR isnan(", ident, ")"), ""))
+  # a factor is a duckdb enum: tested on its text. A missing value matches no pattern.
+  value <- ident[text]
+  enum <- vapply(zero[text], is.factor, logical(1))
+  value[enum] <- paste0("CAST(", value[enum], " AS VARCHAR)")
+  blank <- paste0("regexp_matches(", value, ", ", as.character(DBI::dbQuoteString(con, sv_lazy_blank_re)), ")",
+                  recycle0 = TRUE)
+  alias <- function(prefix, n) paste0(prefix, seq_len(n), recycle0 = TRUE)
+  names <- c(alias(".sv_na", length(cols)), alias(".sv_bl", length(text)))
+  select <- paste0("COUNT(CASE WHEN ", c(missing, blank), " THEN 1 END) AS ",
+                   as.character(DBI::dbQuoteIdentifier(con, names)))
+  if (rows) select <- c(select, paste("COUNT(*) AS", as.character(DBI::dbQuoteIdentifier(con, ".sv_rows"))))
+  sql <- paste0("SELECT ", paste(select, collapse = ", "), " FROM (", dbplyr::sql_render(tbl), ") AS sv_na")
+  r <- dplyr::collect(dplyr::tbl(con, dplyr::sql(sql)))
+  num <- function(name) sv_lazy_count(sv_lazy_num0(r[[name]]))
+  out <- stats::setNames(lapply(seq_along(cols), function(j) list(na = num(paste0(".sv_na", j)))), cols)
+  for (i in seq_along(text)) out[[text[i]]]$blank <- num(paste0(".sv_bl", i))
+  if (rows) attr(out, "rows") <- num(".sv_rows")
+  out
+}
+
+# is_na for a lazy (duckdb) column; twin of sv_missing_condition(). On duckdb is.na() of a double
+# misses NaN, and trimws() takes spaces only.
+sv_lazy_missing_expr <- function(sym, numeric, kind, opts) {
+  parts <- list(rlang::expr(is.na(!!sym)))
+  if (identical(kind, "double")) parts <- c(parts, rlang::expr(isnan(!!sym)))
+  # the text R's trimws() and %in% would see
+  text <- if (identical(kind, "character")) sym else sv_lazy_text_expr(sym, kind)
+  if (isTRUE(opts$blank)) parts <- c(parts, sv_lazy_blank_expr(text))
+  if (isTRUE(opts$inf)) parts <- c(parts, rlang::expr(isinf(!!sym)))
+  values <- sv_filter_sentinels(opts$sentinels %||% "", numeric)
+  if (length(values)) {
+    parts <- c(parts, if (isTRUE(numeric)) {
+      values <- as.numeric(vapply(as.numeric(values), format, character(1), digits = 15))
+      rlang::expr(!!sym %in% !!values)
+    } else {
+      rlang::expr(!!text %in% !!values)
+    })
+  }
+  Reduce(function(a, b) rlang::expr(!!a | !!b), parts)
+}
+
+# The rows of a duckdb tbl with a missing value in `col`, the lazy twin of sv_derive_missing_rows(). The
+# zones and factor levels travel on; the input's temp tables and views stay the input's to release.
+sv_lazy_missing_rows <- function(tbl, col, name) {
+  zero <- as.data.frame(dplyr::collect(utils::head(tbl, 0L)), stringsAsFactors = FALSE)
+  if (!col %in% names(zero)) stop(sprintf("Not in %s: %s", name, col), call. = FALSE)
+  cond <- sv_lazy_missing_expr(rlang::sym(col), FALSE, sv_lazy_kind(zero[[col]]), list())
+  out <- dplyr::filter(tbl, !!cond)
+  # dplyr keeps the input's attributes on the new tbl: releasing this one must not drop what the input reads
+  attr(out, "sv_arrow_views") <- NULL
+  attr(out, "sv_cleanup") <- NULL
+  out
+}
+
+# any_na / complete on duckdb: missing is R's is.na(), so NaN too. The columns are named one by one
+# (the row number the window adds is not one of them) and joined as a balanced tree, because dbplyr
+# recurses too deeply on if_any() over about 1,000 columns.
+sv_lazy_table_expr <- function(op, zero) {
+  parts <- unlist(lapply(names(zero), function(col) {
+    sym <- rlang::sym(col)
+    c(list(rlang::expr(is.na(!!sym))),
+      if (sv_lazy_kind(zero[[col]]) == "double") list(rlang::expr(isnan(!!sym))))
+  }))
+  join <- function(x) {
+    if (length(x) == 1L) return(x[[1]])
+    half <- seq_len(length(x) %/% 2L)
+    rlang::expr((!!join(x[half])) | (!!join(x[-half])))
+  }
+  missing <- if (length(parts)) join(parts) else FALSE  # no columns: no row has a missing value
+  if (op == "any_na") missing else rlang::expr(!(!!missing))
+}
+
 #' Filter expression for a lazy table
 #'
 #' The twin of `sv_filter_condition()`, but as a language object built from
@@ -526,17 +628,25 @@ sv_lazy_text_expr <- function(sym, kind, tz = NULL, tz_range = NULL) {
 #' @param fct For a factor column, `list(ordered, levels)` (see
 #'   `sv_lazy_factor_of()`). R compares a factor by level only when it is ordered;
 #'   `>` and the like on an unordered factor match nothing.
+#' @param opts For `"is_na"` and `"not_na"`, from `sv_filter_opts()`.
 #' @return A language object for `dplyr::filter()`.
 #' @noRd
 sv_lazy_filter_expr <- function(col, op, value, numeric = FALSE, kind = NULL, tz = NULL, tz_range = NULL,
-                                date = FALSE, fct = NULL) {
+                                date = FALSE, fct = NULL, opts = list()) {
   kind <- kind %||% (if (isTRUE(numeric)) "other" else "character")
   double <- identical(kind, "double")
+  sym <- rlang::sym(col)
+  # first: the early returns below (time zones, dates, logicals, factors) read a value
+  if (op %in% c("is_na", "not_na")) {
+    # R's %in% matches no date-time against text
+    if (!is.null(tz)) opts$sentinels <- NULL
+    missing <- sv_lazy_missing_expr(sym, numeric, kind, opts)
+    return(if (op == "is_na") missing else rlang::expr(!(!!missing)))
+  }
   value <- as.character(value)
   num_ok <- isTRUE(numeric) && !is.na(suppressWarnings(as.numeric(value)))
-  sym <- rlang::sym(col)
   ops <- c("equals", "not_equals", "gt", "gte", "lt", "lte")
-  if (op != "contains" && !op %in% ops) stop("Unknown filter operator: ", op)
+  if (op != "contains" && !op %in% ops) sv_filter_refuse(paste("Unknown filter operator:", op))
   if (!is.null(tz) && op != "contains") {
     return(sv_lazy_tz_cmp_expr(sym, op, value))
   }
@@ -565,11 +675,23 @@ sv_lazy_filter_expr <- function(col, op, value, numeric = FALSE, kind = NULL, tz
     return(rel(sv_lazy_level_expr(sym, fct$levels), pos))
   }
   # a numeric column with a non-numeric value compares as text, as R would
-  lhs <- if (isTRUE(numeric) && !num_ok) rlang::expr(as.character(!!sym)) else sym
+  as_text <- isTRUE(numeric) && !num_ok
+  # R writes a NaN of either sign as "NaN" and infinity as "Inf"; duckdb writes "nan" or "-nan",
+  # and "inf", which sorts after "NaN" bytewise
+  lhs <- if (as_text && double) {
+    rlang::expr(dplyr::case_when(
+      isnan(!!sym) ~ "NaN", !!sym == Inf ~ "Inf", !!sym == -Inf ~ "-Inf", TRUE ~ as.character(!!sym)
+    ))
+  } else if (as_text) {
+    rlang::expr(as.character(!!sym))
+  } else {
+    sym
+  }
   lit <- if (num_ok) as.numeric(format(as.numeric(value), digits = 15)) else value
   # NaN is "not a number" to R (the comparison is NA, the row is dropped) but the
   # largest number to duckdb, so comparisons on doubles skip it explicitly.
-  cmp <- function(e) if (isTRUE(numeric) && double) rlang::expr(!isnan(!!sym) & !!e) else e
+  # (a text comparison reads NaN as "NaN", and R keeps that row)
+  cmp <- function(e) if (num_ok && double) rlang::expr(!isnan(!!sym) & !!e) else e
   switch(op,
     contains = {
       target <- sv_lazy_text_expr(sym, kind, tz, tz_range)
@@ -608,7 +730,7 @@ sv_lazy_rows_window <- function(tbl, req, order_cache = NULL) {
   zones <- attr(tbl, "sv_tz")
   factors <- attr(tbl, "sv_factors")
   # the row count depends on the filter only, so a new sort reuses it
-  count_key <- paste(unlist(req$filter %||% list()), collapse = "\u001f")
+  count_key <- paste(deparse(req$filter), collapse = "")
   # 0 rows: the column classes and names, nothing else
   zero <- dplyr::collect(utils::head(tbl, 0L))
   cols <- names(zero)
@@ -619,18 +741,23 @@ sv_lazy_rows_window <- function(tbl, req, order_cache = NULL) {
 
   keep <- NULL
   filter <- req$filter
-  if (!is.null(filter) && !is.null(filter$col) && filter$col %in% cols) {
+  sv_filter_check_col(filter, cols)
+  if (sv_filter_is_table(filter)) {
+    keep <- sv_lazy_table_expr(filter$op, zero)
+  } else if (!is.null(filter$col)) {
     fcol <- zero[[filter$col]]
+    opts <- sv_filter_opts(filter, fcol)
     keep <- sv_lazy_filter_expr(
-      filter$col, filter$op %||% "equals", filter$val %||% "",
+      filter$col, opts$op, filter$val %||% "",
       numeric = is.numeric(fcol),
       kind = sv_lazy_kind(fcol),
       tz = zone_of(filter$col),
-      tz_range = if (identical(filter$op %||% "equals", "contains") && !is.null(zone_of(filter$col))) {
+      tz_range = if (identical(opts$op, "contains") && !is.null(zone_of(filter$col))) {
         sv_lazy_us_range(tbl, filter$col)
       },
       date = inherits(fcol, "Date"),
-      fct = sv_lazy_factor_of(factors, filter$col, fcol)
+      fct = sv_lazy_factor_of(factors, filter$col, fcol),
+      opts = opts
     )
   }
   sort <- req$sort
@@ -852,13 +979,16 @@ sv_lazy_fix_expr <- function(fix, e) {
 #' @param row Add `.sv_row`, the row number in table order.
 #' @param tzs Time zone of each key (`NA` for a key that is not a POSIXct), used
 #'   when the key is compared as text.
+#' @param keep_nan Keep `NaN` as its own key (a join with no rule, as dplyr matches it);
+#'   else it is made NULL, one missing key with `NA`.
 #' @noRd
-sv_lazy_join_side <- function(tbl, cols, kinds, text, chr, fix = NULL, row = FALSE, tzs = NULL) {
+sv_lazy_join_side <- function(tbl, cols, kinds, text, chr, fix = NULL, row = FALSE, tzs = NULL,
+                              keep_nan = FALSE) {
   kn <- sv_lazy_key_names(length(cols))
   if (row) tbl <- dplyr::mutate(tbl, .sv_row = row_number())
   step1 <- Map(function(col, kind) {
     s <- rlang::sym(col)
-    if (identical(kind, "double")) rlang::expr(if_else(isnan(!!s), NA, !!s)) else s
+    if (identical(kind, "double") && !keep_nan) rlang::expr(if_else(isnan(!!s), NA, !!s)) else s
   }, cols, kinds)
   names(step1) <- kn
   tbl <- dplyr::mutate(tbl, !!!step1)
@@ -897,20 +1027,23 @@ sv_lazy_join_keys <- function(sx, sy, nk, first = NULL) {
 #' Never collects the per-key counts: they can be as large as the tables.
 #' @return The list `sv_join_counts_from()` takes.
 #' @noRd
-sv_lazy_join_scalars <- function(sx, sy, nk) {
+sv_lazy_join_scalars <- function(sx, sy, nk, never = FALSE) {
   j <- sv_lazy_join_keys(sx, sy, nk)
+  # does this key of the full join pair rows of both sides? Under "never" a NULL key does not
+  # (duckdb and Arrow still pair NaN with NaN)
+  j <- dplyr::mutate(j, .sv_no = !!(if (never) sv_lazy_any_na_expr(nk) else FALSE))
   agg <- dplyr::summarise(
     j,
     distinct_x = sum(if_else(is.na(nx), 0, 1), na.rm = TRUE),
     distinct_y = sum(if_else(is.na(ny), 0, 1), na.rm = TRUE),
-    distinct_matched = sum(if_else(is.na(nx) | is.na(ny), 0, 1), na.rm = TRUE),
-    matched_x = sum(if_else(is.na(ny), 0, nx), na.rm = TRUE),
-    matched_y = sum(if_else(is.na(nx), 0, ny), na.rm = TRUE),
+    distinct_matched = sum(if_else(is.na(nx) | is.na(ny) | .sv_no, 0, 1), na.rm = TRUE),
+    matched_x = sum(if_else(is.na(ny) | .sv_no, 0, nx), na.rm = TRUE),
+    matched_y = sum(if_else(is.na(nx) | .sv_no, 0, ny), na.rm = TRUE),
     dup_keys_x = sum(if_else(nx > 1, 1, 0), na.rm = TRUE),
     dup_keys_y = sum(if_else(ny > 1, 1, 0), na.rm = TRUE),
-    many_x = sum(if_else(nx > 1 & !is.na(ny), 1, 0), na.rm = TRUE),
-    many_y = sum(if_else(ny > 1 & !is.na(nx), 1, 0), na.rm = TRUE),
-    inner = sum(if_else(is.na(nx) | is.na(ny), 0, as.double(nx) * as.double(ny)), na.rm = TRUE)
+    many_x = sum(if_else(nx > 1 & !is.na(ny) & !.sv_no, 1, 0), na.rm = TRUE),
+    many_y = sum(if_else(ny > 1 & !is.na(nx) & !.sv_no, 1, 0), na.rm = TRUE),
+    inner = sum(if_else(is.na(nx) | is.na(ny) | .sv_no, 0, as.double(nx) * as.double(ny)), na.rm = TRUE)
   )
   r <- dplyr::collect(agg)
   # an empty join sums to NULL
@@ -957,7 +1090,7 @@ sv_lazy_decode_keys <- function(keys, tzs = NULL) {
   for (i in seq_along(keys)) {
     if (!is.null(tzs) && !is.na(tzs[i]) && inherits(keys[[i]], "POSIXct")) attr(keys[[i]], "tzone") <- tzs[[i]]
   }
-  sv_join_decode(sv_join_keys(keys))
+  sv_join_decode(sv_join_keys(keys, nan = TRUE))
 }
 
 #' Up to `n` keys of one side that the other side lacks, as the check shows them
@@ -966,13 +1099,14 @@ sv_lazy_decode_keys <- function(keys, tzs = NULL) {
 #' the order `unique()` gives in R. `sx` / `sy` need `.sv_row` on the sampled side.
 #' @param tzs Time zone of each key of the sampled side, `NA` if it has none.
 #' @noRd
-sv_lazy_join_sample <- function(sx, sy, nk, side, n, tzs = NULL) {
+sv_lazy_join_sample <- function(sx, sy, nk, side, n, tzs = NULL, never = FALSE) {
   kn <- sv_lazy_key_names(nk)
   j <- sv_lazy_join_keys(sx, sy, nk, first = side)
+  no <- if (never) sv_lazy_any_na_expr(nk) else FALSE
   j <- if (identical(side, "x")) {
-    dplyr::arrange(dplyr::filter(j, is.na(ny)), fx)
+    dplyr::arrange(dplyr::filter(j, !is.na(nx) & (is.na(ny) | !!no)), fx)
   } else {
-    dplyr::arrange(dplyr::filter(j, is.na(nx)), fy)
+    dplyr::arrange(dplyr::filter(j, !is.na(ny) & (is.na(nx) | !!no)), fy)
   }
   keys <- dplyr::collect(utils::head(dplyr::select(j, dplyr::all_of(kn)), n))
   sv_lazy_decode_keys(keys, tzs)
@@ -1189,7 +1323,11 @@ sv_lazy_zero <- function(x, cols) {
 #' @return An `sv_join_diagnostics` object.
 #' @noRd
 sv_lazy_join_diagnostics <- function(x, y, by, sample_n = 5L, x_name = "x", y_name = "y",
-                                     con_env = sv_lazy_env(), rule = NULL) {
+                                     con_env = sv_lazy_env(), rule = NULL,
+                                     na_matches = c("na", "never")) {
+  na_matches <- match.arg(na_matches)
+  plain <- is.null(rule)
+  never <- plain && na_matches == "never"
   own_env <- missing(con_env)
   force(con_env)
   if (own_env) on.exit(sv_lazy_close(con_env), add = TRUE)
@@ -1235,29 +1373,34 @@ sv_lazy_join_diagnostics <- function(x, y, by, sample_n = 5L, x_name = "x", y_na
   }
   tz_x <- key_tzs(placed$x, zx, by_x)
   tz_y <- key_tzs(placed$y, zy, by_y)
-  side_x <- function(fix = NULL, row = FALSE) {
-    sv_lazy_join_side(placed$x, by_x, lazy_x, text, kind_x == "character", fix, row, tz_x)
+  # with no rule NaN stays its own key, as the written join matches it; a rule counts it missing
+  side_x <- function(fix = NULL, row = FALSE, keep_nan = plain) {
+    sv_lazy_join_side(placed$x, by_x, lazy_x, text, kind_x == "character", fix, row, tz_x, keep_nan)
   }
-  side_y <- function(fix = NULL, row = FALSE) {
-    sv_lazy_join_side(placed$y, by_y, lazy_y, text, kind_y == "character", fix, row, tz_y)
+  side_y <- function(fix = NULL, row = FALSE, keep_nan = plain) {
+    sv_lazy_join_side(placed$y, by_y, lazy_y, text, kind_y == "character", fix, row, tz_y, keep_nan)
   }
 
-  cnt_x <- sv_lazy_join_side_counts(side_x(), nk)
-  cnt_y <- sv_lazy_join_side_counts(side_y(), nk)
+  # NA and NaN are both missing keys here, as is.na() says
+  cnt_x <- sv_lazy_join_side_counts(side_x(keep_nan = FALSE), nk)
+  cnt_y <- sv_lazy_join_side_counts(side_y(keep_nan = FALSE), nk)
   n_x <- cnt_x$n
   n_y <- cnt_y$n
-  s <- sv_lazy_join_scalars(side_x(), side_y(), nk)
+  # under "never", are there NaN keys (missing, but not NULL to duckdb and Arrow)?
+  nan_keys <- never && (sv_lazy_join_side_counts(side_x(), nk)$na < cnt_x$na ||
+                          sv_lazy_join_side_counts(side_y(), nk)$na < cnt_y$na)
+  s <- sv_lazy_join_scalars(side_x(), side_y(), nk, never)
   core <- sv_join_counts_from(s, n_x, n_y)
   n_show <- max(0L, as.integer(sample_n))
 
   if (is.null(rule)) {
     unmatched_x <- if (n_show && s$distinct_x > s$distinct_matched) {
-      sv_lazy_join_sample(side_x(row = TRUE), side_y(), nk, "x", n_show, tz_x)
+      sv_lazy_join_sample(side_x(row = TRUE), side_y(), nk, "x", n_show, tz_x, never)
     } else {
       character(0)
     }
     unmatched_y <- if (n_show && s$distinct_y > s$distinct_matched) {
-      sv_lazy_join_sample(side_x(), side_y(row = TRUE), nk, "y", n_show, tz_y)
+      sv_lazy_join_sample(side_x(), side_y(row = TRUE), nk, "y", n_show, tz_y, never)
     } else {
       character(0)
     }
@@ -1325,7 +1468,7 @@ sv_lazy_join_diagnostics <- function(x, y, by, sample_n = 5L, x_name = "x", y_na
     labels <- c(trim = "trimming whitespace", case = "ignoring case", zeros = "dropping leading zeros")
     for (nm in names(labels)) {
       alt <- if (is.null(rule)) {
-        sv_lazy_join_scalars(side_x(nm), side_y(nm), nk)
+        sv_lazy_join_scalars(side_x(nm), side_y(nm), nk, never)
       } else {
         sv_lazy_rule_scalars(pairs_for(nm))
       }
@@ -1339,7 +1482,17 @@ sv_lazy_join_diagnostics <- function(x, y, by, sample_n = 5L, x_name = "x", y_na
     }
   }
 
-  out$warnings <- sv_join_warnings(out, x_name, y_name)
+  out$warnings <- sv_join_warnings(out, x_name, y_name, never)
+  if (nan_keys) {
+    # rows whose missing (NaN) key has a partner all the same: without them "no partner" and "missing
+    # key" do not add up (dmOrphanCount() in sv-pipeline.js)
+    real <- sv_lazy_join_scalars(dplyr::filter(side_x(keep_nan = FALSE), !(!!sv_lazy_any_na_expr(nk))),
+                                 dplyr::filter(side_y(keep_nan = FALSE), !(!!sv_lazy_any_na_expr(nk))), nk)
+    out$na_matched_x <- core$matched_x - real$matched_x
+    out$na_matched_y <- core$matched_y - real$matched_y
+    out$warnings <- c(out$warnings,
+                      "Some key values are NaN. duckdb and Arrow match NaN to NaN even with na_matches = \"never\".")
+  }
   out$status <- if (length(out$type_issues)) "error" else if (length(out$warnings)) "warn" else "ok"
   structure(out, class = "sv_join_diagnostics")
 }
@@ -2001,7 +2154,7 @@ sv_lazy_histogram <- function(fin, lo, hi, n_fin, bins) {
 }
 
 # Names that only exist inside the SQL translation of the verbs above.
-utils::globalVariables(c(".sv_row", ".sv_rank", ".sv_na", ".sv_key", "row_number", "if_else", "case_when", "contains", "desc", "cast", "nx", "ny", "fx", "fy", "trim", "regexp_replace", "regexp_matches", "regexp_full_match", "quantile_cont", "isfinite", "isnan", "isinf", "n", "rtrim", "sd", "lower", "epoch_us", "make_timestamp", "strftime", ".sv_v", ".sv_t", ".sv_f", ".sv_k", ".sv_n", ".sv_bin", ".sv_rn", ".sv_rk", ".rx", ".ry", ".sv_cx", ".sv_cy", ".sv_first", ".sv_near", "n_distinct", "days", "USUBJID", "upper", "coalesce"))
+utils::globalVariables(c(".sv_row", ".sv_rank", ".sv_na", ".sv_key", "row_number", "if_else", "case_when", "contains", "desc", "cast", "nx", "ny", "fx", "fy", "trim", "regexp_replace", "regexp_matches", "regexp_full_match", "quantile_cont", "isfinite", "isnan", "isinf", "n", "rtrim", "sd", "lower", "epoch_us", "make_timestamp", "strftime", ".sv_v", ".sv_t", ".sv_f", ".sv_k", ".sv_n", ".sv_bin", ".sv_rn", ".sv_rk", ".rx", ".ry", ".sv_cx", ".sv_cy", ".sv_first", ".sv_near", ".sv_no", "n_distinct", "days", "USUBJID", "upper", "coalesce"))
 
 #' The one place CDISC detection queries a lazy table
 #'
@@ -2083,7 +2236,8 @@ sv_lazy_rule_prepare <- function(x, y, rule) {
 #'
 #' The twin of the in-memory branch of `sv_derive_rows()`: the same dplyr
 #' expressions over tables placed on one connection (`sv_lazy_place()`), nothing
-#' collected. With no rule the rows are `anti_join(x, y, na_matches = "na")`; with a
+#' collected. With no rule the rows are `anti_join(x, y, na_matches = "na")` (`"never"`
+#' with `args$na_never`); with a
 #' rule a missing key matches nothing: `unmatched` rows have no key partner, and
 #' `outside_window` rows have one but no pair the rule keeps. The rows without a
 #' rule pair are found by the rule's own conditions on narrow tables
@@ -2092,7 +2246,7 @@ sv_lazy_rule_prepare <- function(x, y, rule) {
 #' carries its `sv_tz` / `sv_factors`, and `sv_cleanup` (undoes the placement; run by
 #' `sv_lazy_release()`).
 #' @param x,y Data frames, duckdb tbls or Arrow objects.
-#' @param args `list(op, by, rule, side, x_name, y_name)`; `op` is `"unmatched"` (default)
+#' @param args `list(op, by, rule, side, na_never, x_name, y_name)`; `op` is `"unmatched"` (default)
 #'   or `"outside_window"`, `by` as for `sv_derive_by_pairs()`.
 #' @param con_env An environment from `sv_lazy_env()`.
 #' @noRd
@@ -2131,11 +2285,13 @@ sv_lazy_unmatched <- function(x, y, args, con_env) {
   if (length(issues)) stop(paste(issues, collapse = " "), call. = FALSE)
 
   if (is.null(rule)) {
-    # na_matches = "na": a missing key matches a missing key, as in a default dplyr join
+    # na_matches = "na": a missing key matches a missing key, as in a default dplyr join. With
+    # args$na_never it matches nothing (NaN still matches NaN on duckdb and Arrow, as the code does)
+    na_how <- if (isTRUE(args$na_never)) "never" else "na"
     out <- if (side == "x") {
-      dplyr::anti_join(placed$x, placed$y, by = stats::setNames(by_y, by_x), na_matches = "na")
+      dplyr::anti_join(placed$x, placed$y, by = stats::setNames(by_y, by_x), na_matches = na_how)
     } else {
-      dplyr::anti_join(placed$y, placed$x, by = stats::setNames(by_x, by_y), na_matches = "na")
+      dplyr::anti_join(placed$y, placed$x, by = stats::setNames(by_x, by_y), na_matches = na_how)
     }
   } else {
     nk <- length(by_x)
@@ -2217,6 +2373,11 @@ sv_lazy_derived_tbl <- function(source, con_env, key = NULL) {
   tbls <- lapply(inputs, function(card) {
     if (sv_card_is_lazy(card)) sv_lazy_tbl(card$source, con_env, card$id) else card$data
   })
+  if (identical(source$op, "missing")) {
+    tbl <- sv_lazy_missing_rows(tbls[[1L]], source$args$col, names(inputs)[1L])
+    if (!is.null(key)) con_env$tbls[[key]] <- tbl
+    return(tbl)
+  }
   nms <- names(inputs)
   args <- source$args
   args$op <- source$op

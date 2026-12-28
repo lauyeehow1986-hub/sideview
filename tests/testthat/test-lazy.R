@@ -1,5 +1,5 @@
 # Tests that take more than about a second call skip_on_cran(): they compare many
-# cases against the in-memory results. The "lazy tests" CI job runs this whole file
+# cases against the in-memory results. The "slow tests" CI job runs this whole file
 # (.github/scripts/run-lazy-tests.R). Do the same for a new slow test.
 
 # Lazy (arrow / duckdb) cards keep their source so later code can use the whole
@@ -379,6 +379,7 @@ test_that("lazy row windows equal in-memory windows", {
 })
 
 test_that("lazy sorts do not depend on the database's null order", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("stringr")
@@ -397,6 +398,7 @@ test_that("lazy sorts do not depend on the database's null order", {
 })
 
 test_that("lazy row windows clamp and memoise like the in-memory path", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("stringr")
@@ -409,8 +411,8 @@ test_that("lazy row windows clamp and memoise like the in-memory path", {
 
   for (req in list(list(offset = -5, limit = 0), list(offset = 3, limit = 99999),
                    list(), list(offset = "7", limit = "4"),
-                   list(sort = list(col = "nope", dir = "asc"),
-                        filter = list(col = "nope", op = "equals", val = "1")))) {
+                   # an unknown sort column is still ignored; an unknown filter column is refused (below)
+                   list(sort = list(col = "nope", dir = "asc")))) {
     expect_equal(sv_lazy_rows_window(tbl, req), sv_rows_window(df, req), tolerance = 1e-12)
   }
 
@@ -808,6 +810,7 @@ test_that("the lazy join check handles zero-row and all-NA keys", {
 })
 
 test_that("tables on different connections give the message", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   fx1 <- lazy_fixture()
@@ -859,6 +862,7 @@ test_that("a join check leaves the user's connection clean", {
 })
 
 test_that("the join check on private tables leaves the shared connection empty", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -1241,6 +1245,7 @@ test_that("lazy input needs column", {
 })
 
 test_that("lazy issue texts count tabs and newlines as whitespace", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -1417,6 +1422,7 @@ test_that("the lazy join check shows and compares Arrow time zones as R does", {
 })
 
 test_that("a direct lazy codebook row closes the connection it opened", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -1545,6 +1551,7 @@ cdisc_lazy_skip <- function() {
 }
 
 test_that("lazy CDISC tables get the in-memory tag", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   cdisc_lazy_skip()
   f <- sv_cdisc_fixtures()
   con <- DBI::dbConnect(duckdb::duckdb())
@@ -1909,6 +1916,7 @@ test_that("the pharmaverse grouped and IDVARVAL guards pass a lazy parent", {
 })
 
 test_that("lazy supp check reads a float32 key as the double it collects to, like memory", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -1939,6 +1947,7 @@ test_that("lazy supp check reads a float32 key as the double it collects to, lik
 })
 
 test_that("lazy supp check compares a full-precision IDVARVAL to a float32 key at full precision", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -1966,6 +1975,7 @@ test_that("lazy supp check compares a full-precision IDVARVAL to a float32 key a
 })
 
 test_that("an int64 key past the integer range is a double key in memory and on arrow", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("arrow")
   skip_if_not_installed("bit64")
   f <- sv_cdisc_fixtures()
@@ -1993,6 +2003,7 @@ test_that("an int64 key past the integer range is a double key in memory and on 
 })
 
 test_that("lazy supp check follows sample_n and a larger parent", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -2011,6 +2022,7 @@ test_that("lazy supp check follows sample_n and a larger parent", {
 })
 
 test_that("lazy supp check never collects the parent", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   skip_if_not_installed("arrow")
@@ -2300,6 +2312,7 @@ test_that("release runs cleanup", {
 })
 
 test_that("a lazy derived card serves from R, sends no source, and forget evicts it (D1 task 5)", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   con <- DBI::dbConnect(duckdb::duckdb())
@@ -2338,6 +2351,7 @@ test_that("a lazy derived card serves from R, sends no source, and forget evicts
 })
 
 test_that("a derive_request after a lost link falls back to the preview rows with one toast (D1 task 5)", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
   con <- DBI::dbConnect(duckdb::duckdb())
@@ -2581,6 +2595,7 @@ test_that("time zones and factors survive", {
 })
 
 test_that("lazy stack is never collected", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   stk_need("arrow")
   e <- sv_lazy_env()
   withr::defer(sv_lazy_close(e))
@@ -2688,6 +2703,7 @@ test_that("the lazy code rebuilds the lazy stack (every placement form)", {
 })
 
 test_that("a lazy derived stack card follows its recipe", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
   stk_need("arrow")
   e <- sv_lazy_env()
   withr::defer(sv_lazy_close(e))
@@ -3323,4 +3339,326 @@ test_that("sv_lazy_spec_check matches sv_spec_check on duckdb and arrow", {
     }
   }
   expect_error(sv_lazy_spec_check(dm, s, "NOPE"), "one dataset in the spec")
+})
+
+test_that("the generated duckdb join keeps the rows the key check counts", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("dbplyr")
+  left <- data.frame(k = c(1, 2, NA))
+  right <- data.frame(k = c(1, NA, NA))
+  con <- DBI::dbConnect(duckdb::duckdb())
+  withr::defer(DBI::dbDisconnect(con, shutdown = TRUE))
+  DBI::dbWriteTable(con, "l", left)
+  DBI::dbWriteTable(con, "r", right)
+  meta <- jsonlite::toJSON(list(l = list(lazy = "duckdb", codeRef = 'dplyr::tbl(con, "l")'),
+                                r = list(lazy = "duckdb", codeRef = 'dplyr::tbl(con, "r")')),
+                           auto_unbox = TRUE)
+  d <- sv_lazy_join_diagnostics(dplyr::tbl(con, "l"), dplyr::tbl(con, "r"), "k")
+  for (type in c("inner_join", "left_join", "full_join")) {
+    code <- run_pipeline_js(sprintf(
+      "const p = new P.Pipeline(); p.setPipe('|>'); p.setTables(%s);
+       p.addJoinKey('l', 'r', 'k', 'k', '%s'); out = p.compose();", meta, type))
+    got <- eval(parse(text = code), list2env(list(con = con), parent = globalenv()))
+    expect_identical(nrow(got), as.integer(d$rows[[type]]), label = type)
+    expect_identical(nrow(got), nrow(getExportedValue("dplyr", type)(left, right, by = "k")), label = type)
+  }
+})
+
+# ---- "Missing keys never match" ----
+
+test_that("lazy join diagnostics with NA keys equal in-memory under \"na\" and \"never\"", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("dbplyr")
+  skip_if_not_installed("arrow")
+  fx <- lazy_fixture()
+  x <- data.frame(k = c(1, 2, NA, NA, 3), g = c("a", NA, "a", NA, "c"), stringsAsFactors = FALSE)
+  y <- data.frame(k = c(1, NA, NA, NA, 4), g = c("a", NA, "a", "b", "d"), stringsAsFactors = FALSE)
+  combos <- join_combos()
+  for (by in list("k", c("k", "g"))) {
+    for (na in c("na", "never")) {
+      want <- sv_join_diagnostics(x, y, by, x_name = "left", y_name = "right", na_matches = na)
+      for (i in seq_len(nrow(combos))) {
+        got <- sv_join_diagnostics(join_side(x, combos$x[i], fx$con, "jx"), join_side(y, combos$y[i], fx$con, "jy"),
+                                   by, x_name = "left", y_name = "right", na_matches = na)
+        expect_equal(got, want, tolerance = 1e-12,
+                     label = paste(na, paste(by, collapse = ","), combos$x[i], "x", combos$y[i]))
+      }
+    }
+  }
+})
+
+test_that("NaN keys on duckdb and arrow: the check counts what the written join does, and says so", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("dbplyr")
+  skip_if_not_installed("arrow")
+  fx <- lazy_fixture()
+  x <- data.frame(k = c(1, NA, NaN), a = 1:3)
+  y <- data.frame(k = c(1, NA, NaN), b = 1:3)
+  note <- "Some key values are NaN. duckdb and Arrow match NaN to NaN even with na_matches = \"never\"."
+  want_na <- sv_join_diagnostics(x, y, "k")
+  for (kind in c("duckdb", "arrow")) {
+    lx <- join_side(x, kind, fx$con, "nx")
+    ly <- join_side(y, kind, fx$con, "ny")
+    # parquet-like storage: duckdb must really hold a NaN, not a NULL
+    on <- sv_join_diagnostics(lx, ly, "k", na_matches = "never")
+    off <- sv_join_diagnostics(lx, ly, "k")
+    expect_equal(off, want_na, tolerance = 1e-12, label = kind)
+    expect_equal(off$rows$inner_join, 3, info = kind)
+    expect_equal(on$rows$inner_join, 2, info = kind)
+    expect_equal(c(on$na_x, on$na_y), c(2, 2), info = kind)
+    expect_true(note %in% on$warnings, info = kind)
+    expect_false(note %in% off$warnings, info = kind)
+    for (type in c("inner_join", "left_join", "full_join")) {
+      for (na in c("na", "never")) {
+        got <- dplyr::collect(getExportedValue("dplyr", type)(lx, ly, by = "k", na_matches = na))
+        expect_equal(nrow(got), (if (na == "na") off else on)$rows[[type]], info = paste(kind, type, na))
+      }
+    }
+    # unmatched rows follow the same matching
+    for (na in c("na", "never")) {
+      args <- list(by = list(list(x = "k", y = "k")), side = "x", na_never = na == "never")
+      rows <- dplyr::collect(sv_derive_rows("unmatched", list(x = lx, y = ly), args))
+      d <- if (na == "na") off else on
+      expect_equal(nrow(rows), d$n_x - d$matched_x, info = paste(kind, na))
+    }
+  }
+  # no NaN key: no warning, whatever the flag
+  plain <- data.frame(k = c(1, NA))
+  d <- sv_join_diagnostics(join_side(plain, "duckdb", fx$con, "nx"), plain, "k", na_matches = "never")
+  expect_false(note %in% d$warnings)
+})
+
+test_that("a lazy card does not share a cached count between filters that differ in their options", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
+  skip_if_not_installed("duckdb")
+  con <- DBI::dbConnect(duckdb::duckdb())
+  withr::defer(DBI::dbDisconnect(con, shutdown = TRUE))
+  DBI::dbWriteTable(con, "opt", data.frame(s = c("a", NA, "", "x"), n = c(1, NA, Inf, 4)))
+  tbl <- dplyr::tbl(con, "opt")
+  cache <- new.env(parent = emptyenv())
+  total <- function(col, ...) {
+    sv_lazy_rows_window(tbl, list(filter = list(col = col, op = "is_na", val = "", ...)), cache)$total
+  }
+  expect_equal(total("s"), 1)
+  expect_equal(total("s", blank = TRUE), 2)
+  expect_equal(total("s", sentinels = "x"), 2)
+  expect_equal(total("s", sentinels = "a, x"), 3)
+  expect_equal(total("n"), 1)
+  expect_equal(total("n", inf = TRUE), 2)
+  expect_equal(total("n", sentinels = "4"), 2)
+  expect_error(total("n", blank = TRUE), class = "sv_filter_refused")
+})
+
+test_that("a sentinel matches no date-time, on a lazy card as in memory", {
+  skip_if_not_installed("duckdb")
+  df <- data.frame(t = as.POSIXct(c("2024-01-01 10:00:00", NA), tz = "UTC"))
+  con <- DBI::dbConnect(duckdb::duckdb())
+  withr::defer(DBI::dbDisconnect(con, shutdown = TRUE))
+  DBI::dbWriteTable(con, "dt", df)
+  req <- list(filter = list(col = "t", op = "is_na", val = "", sentinels = "2024-01-01 10:00:00"))
+  expect_equal(sv_rows_window(df, req)$total, 1L)
+  expect_equal(sv_lazy_rows_window(dplyr::tbl(con, "dt"), req)$total, 1)
+})
+
+test_that("a filter on a column a lazy table does not have is refused as in memory", {
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("dbplyr")
+  con <- DBI::dbConnect(duckdb::duckdb())
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  DBI::dbWriteTable(con, "t", data.frame(n = c(1, NA, 3)))
+  tbl <- dplyr::tbl(con, "t")
+  for (op in sv_filter_ops) {
+    err <- expect_error(sv_lazy_rows_window(tbl, list(offset = 0, limit = 5,
+                                                      filter = list(col = "gone", op = op, val = "1"))),
+                        class = "sv_filter_refused")
+    expect_identical(conditionMessage(err), "Unknown filter column: gone")
+  }
+  expect_error(sv_lazy_rows_window(tbl, list(offset = 0, limit = 5, filter = list(op = "is_na", val = ""))),
+               "needs a column", fixed = TRUE, class = "sv_filter_refused")
+})
+
+test_that("a row-filter preset pages a lazy table too wide for if_any()", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("dbplyr")
+  con <- DBI::dbConnect(duckdb::duckdb())
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  df <- as.data.frame(matrix(2, 4, 1200))
+  df[2, 3] <- NA
+  df[3, 1200] <- NaN
+  DBI::dbWriteTable(con, "w", df)
+  for (op in c("any_na", "complete")) {
+    req <- list(offset = 0, limit = 10, filter = list(op = op))
+    expect_equal(sv_lazy_rows_window(dplyr::tbl(con, "w"), req), sv_rows_window(df, req),
+                 tolerance = 1e-12, info = op)
+  }
+})
+
+test_that("a row-filter preset on a lazy table with no columns keeps what memory keeps", {
+  zero <- data.frame(a = 1:3)[, 0, drop = FALSE]
+  for (op in c("any_na", "complete")) {
+    # no row is incomplete: in memory complete cases are all rows and "any missing" none
+    expect_identical(eval(sv_lazy_table_expr(op, zero)), all(sv_table_keep(zero, op)), info = op)
+  }
+})
+
+test_that("row-filter code on duckdb runs, and keeps NaN, after a mutate overwrites a column", {
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("dbplyr")
+  con <- DBI::dbConnect(duckdb::duckdb())
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  df <- data.frame(a = c(1, NA, NaN, 4, Inf), s = c("x", "y", "z", "nan", "w"))
+  DBI::dbWriteTable(con, "t", df)
+  meta <- jsonlite::toJSON(list(t = list(lazy = "duckdb", codeRef = "t", colNames = I(c("a", "s")),
+                                         numericCols = I("a"))), auto_unbox = TRUE, null = "null")
+  # number made text, number kept a number, text made a number with NaN, number made the text "nan";
+  # -a and a - a give duckdb a NaN with the sign bit set, which it writes as "-nan"
+  cases <- list(
+    text = list(name = "a", expr = "as.character(a)"),
+    number = list(name = "a", expr = "a + 1"),
+    made = list(name = "s", expr = "a * 1"),
+    literal = list(name = "a", expr = "s"),
+    negated = list(name = "a", expr = "-a"),
+    difference = list(name = "a", expr = "a - a"))
+  for (nm in names(cases)) {
+    cs <- cases[[nm]]
+    mem <- df
+    mem[[cs$name]] <- eval(parse(text = cs$expr), df)
+    for (op in c("any_na", "complete")) {
+      code <- run_pipeline_js(sprintf(paste0(
+        "const p = new P.Pipeline(); p.setTables(%s);",
+        "p.add({kind:'mutate', table:'t', name:'%s', expr:'%s'});",
+        "p.add({kind:'filter', key:'preset', table:'t', source:'header', condCols:[],",
+        " conds:[P.rowFilterCondition('%s', null, [], null)], specs:[{op:'%s', header:true}]});",
+        "out = p.compose();"), meta, cs$name, cs$expr, op, op))
+      got <- eval(parse(text = code), list2env(list(t = dplyr::tbl(con, "t")), parent = globalenv()))
+      got <- as.data.frame(dplyr::collect(got))
+      expect_identical(nrow(got), nrow(mem[sv_rows_order(mem, filter = list(op = op)), , drop = FALSE]),
+                       info = paste(nm, op))
+    }
+  }
+})
+
+test_that("row-filter code on duckdb keeps NaN after a recode of a number column", {
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("dbplyr")
+  con <- DBI::dbConnect(duckdb::duckdb())
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  df <- data.frame(a = c(1, NA, NaN, 4, Inf))
+  DBI::dbWriteTable(con, "t", df)
+  meta <- jsonlite::toJSON(list(t = list(lazy = "duckdb", codeRef = "t", colNames = I("a"),
+                                         numericCols = I("a"))), auto_unbox = TRUE, null = "null")
+  compose <- function(to, op = NULL) {
+    run_pipeline_js(paste0(
+      sprintf("const p = new P.Pipeline(); p.setTables(%s);", meta),
+      sprintf("p.add({kind:'recode', table:'t', col:'a', map:[{from:'1', to:'%s'}], numeric:true});", to),
+      if (!is.null(op)) sprintf(paste0(
+        "p.add({kind:'filter', key:'preset', table:'t', source:'header', condCols:[],",
+        " conds:[P.rowFilterCondition('%s', null, [], null)], specs:[{op:'%s', header:true}]});"), op, op),
+      "out = p.compose();"))
+  }
+  run <- function(code) {
+    got <- eval(parse(text = code), list2env(list(t = dplyr::tbl(con, "t")), parent = globalenv()))
+    as.data.frame(dplyr::collect(got))
+  }
+  for (to in c("9", "NaN", "NA")) {
+    mem <- df
+    mem$a[which(mem$a == 1)] <- suppressWarnings(as.numeric(to))
+    for (op in c("any_na", "complete")) {
+      expect_identical(nrow(run(compose(to, op))),
+                       nrow(mem[sv_rows_order(mem, filter = list(op = op)), , drop = FALSE]),
+                       info = paste(to, op))
+    }
+  }
+  # duckdb cannot turn a number column into text this way: the recode fails on its own, preset or not
+  expect_error(run(compose("x")), "collect")
+  expect_error(run(compose("x", "any_na")), "collect")
+})
+
+
+test_that("a missing-rows card over duckdb and Arrow equals the in-memory rows and stays lazy", {
+  skip_on_cran() # slow: the "slow tests" CI job runs it
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("dbplyr")
+  skip_if_not_installed("arrow")
+  e <- sv_lazy_env()
+  withr::defer(sv_lazy_close(e))
+  df <- data.frame(n = c(1, NA, 3, NaN, Inf, 6), s = c("a", "", "NA", NA, "  ", "b"), k = 1:6,
+                   f = factor(c("lo", NA, "hi", "lo", "hi", "lo"), levels = c("lo", "hi")),
+                   stringsAsFactors = FALSE)
+  df$when <- as.POSIXct("2026-01-02 03:04:05", tz = "Asia/Tokyo") + c(0:4, NA)
+  con <- DBI::dbConnect(duckdb::duckdb())
+  withr::defer(DBI::dbDisconnect(con, shutdown = TRUE))
+  DBI::dbWriteTable(con, "d", df[c("n", "s", "k")])
+  inputs <- list(duckdb = dplyr::tbl(con, "d"), arrow = arrow::arrow_table(df))
+  for (kind in names(inputs)) {
+    store <- sv_card_store(list(sv_normalize(inputs[[kind]], name = "t")))
+    for (col in c("n", "s")) {
+      want <- sv_derive_rows("missing", list(t = df), list(col = col))$k
+      r <- sv_derive_rows("missing", list(t = inputs[[kind]]), list(col = col))
+      expect_true(inherits(r, "tbl_lazy"), info = kind)
+      expect_identical(sort(dplyr::collect(r)$k), want, info = paste(kind, col))
+      card <- sv_derive_card(list(op = "missing", inputs = list("t"), args = list(col = col)), store, e)
+      expect_true(sv_card_is_lazy(card), info = kind)
+      expect_equal(card$dims[1], length(want), info = paste(kind, col))
+      tbl <- sv_lazy_tbl(card$source, e, card$id)
+      expect_identical(sort(dplyr::collect(tbl)$k), want, info = paste(kind, col))
+    }
+  }
+  # what duckdb does not keep travels on: factor levels and time zones; releasing the card keeps the source's view
+  src <- store$get("t")
+  parent <- sv_lazy_tbl(src$source, e, src$id)
+  card <- sv_derive_card(list(op = "missing", inputs = list("t"), args = list(col = "n")), store, e)
+  tbl <- sv_lazy_tbl(card$source, e, card$id)
+  expect_false(is.null(attr(parent, "sv_factors")))
+  expect_identical(attr(tbl, "sv_factors"), attr(parent, "sv_factors"))
+  expect_identical(attr(tbl, "sv_tz"), attr(parent, "sv_tz"))
+  expect_null(attr(tbl, "sv_arrow_views"))
+  expect_null(attr(tbl, "sv_cleanup"))
+  sv_lazy_release(tbl, e)
+  expect_identical(nrow(dplyr::collect(parent)), 6L)
+  # the same for an input that is itself a derived table, with temp tables of its own to drop
+  store$add(sv_normalize(data.frame(k = 1:6), name = "y"))
+  u <- sv_derive_card(list(op = "unmatched", inputs = list("t", "y"),
+                           args = list(by = list(list(x = "k", y = "k")), side = "x")), store, e)
+  store$add(u)
+  unmatched <- sv_lazy_tbl(u$source, e, u$id)
+  m <- sv_derive_card(list(op = "missing", inputs = list(u$name), args = list(col = "n")), store, e)
+  sv_lazy_release(sv_lazy_tbl(m$source, e, m$id), e)
+  expect_identical(nrow(dplyr::collect(unmatched)), 0L)
+})
+
+test_that("orphans under \"never\" with NaN keys: the count is the rows without a partner that have a key", {
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("dbplyr")
+  skip_if_not_installed("arrow")
+  fx <- lazy_fixture()
+  child <- data.frame(k = c(1, 99, NaN, NaN, NA, 98), g = c("a", "a", "a", "b", "a", NA), i = 1:6)
+  parent <- data.frame(k = c(1, NaN, NA, 98), g = c("a", "a", "a", NA), p = 1:4)
+  orphans <- function(chk, width) {
+    run_pipeline_js(sprintf("out = P.dmOrphanCount(%s, true, %d, true);",
+                            jsonlite::toJSON(unclass(chk), auto_unbox = TRUE, null = "null", na = "null"), width))$n
+  }
+  for (by in list("k", c("k", "g"))) {
+    # what an orphan is: a child row with a whole key that no parent row has
+    whole <- child[!rowSums(is.na(child[by])), ]
+    want <- nrow(dplyr::anti_join(whole, parent, by = by, na_matches = "never"))
+    expect_equal(want, if (length(by) == 1) 1 else 1)
+    mem <- sv_join_diagnostics(child, parent, by, na_matches = "never")
+    expect_equal(orphans(mem, length(by)), want)
+    expect_null(mem$na_matched_x)
+    for (kind in c("duckdb", "arrow")) {
+      got <- sv_join_diagnostics(join_side(child, kind, fx$con, "ox"), join_side(parent, kind, fx$con, "oy"),
+                                 by, na_matches = "never")
+      expect_equal(orphans(got, length(by)), want, info = paste(kind, length(by)))
+    }
+  }
+  # sent only when there are such keys
+  plain <- sv_join_diagnostics(join_side(child[c(1, 2, 5), ], "duckdb", fx$con, "px"),
+                               join_side(parent[c(1, 3), ], "duckdb", fx$con, "py"), "k", na_matches = "never")
+  expect_false(any(c("na_matched_x", "na_matched_y") %in% names(plain)))
+  expect_equal(orphans(plain, 1), 1)
 })

@@ -446,3 +446,29 @@ test_that("a numeric range bound must be a finite number, or the rule is left ou
   ok <- sv_pb_run(tables, "out = p.pointblankCode({}, [{ table: 't', column: 'n', kind: 'range', left: '1e3' }]);")
   expect_match(ok$code, "value = 1000", fixed = TRUE)
 })
+
+test_that("Inf in the allowed values of a number is written as a number, and NaN never passes", {
+  skip_if_not_installed("pointblank")
+  t <- data.frame(x = c(1, 1e5, Inf, -Inf, NaN, NA, 7))
+  tables <- "{ t: { colNames: ['x'], kinds: { x: 'numeric' } } }"
+  one <- function(set) {
+    sv_pb_run(tables, sprintf("out = p.pointblankCode({}, [{ table: 't', column: 'x', kind: 'in_set', set: %s }]);", set))
+  }
+  sets <- list(
+    list(js = "[1, 1e5, 'Inf']", code = "set = c(1, 100000, Inf)", card = list(1, 1e5, "Inf")),
+    list(js = "['1', 'Inf', '-Inf']", code = "set = c(1, Inf, -Inf)", card = list("1", "Inf", "-Inf")),
+    list(js = "[1, 'NaN']", code = "set = c(1)", card = list(1, "NaN")))
+  for (s in sets) {
+    code <- one(s$js)$code
+    expect_parses(code)
+    expect_match(sv_pb_flat(code), s$code, fixed = TRUE)
+    set <- eval(parse(text = sub("^set = ", "", s$code)))
+    agent <- pointblank::interrogate(pointblank::col_vals_in_set(pointblank::create_agent(t), "x", set), progress = FALSE)
+    card <- sv_rule_check(t, "x", list(kind = "in_set", set = s$card))
+    expect_equal(agent$validation_set$n_failed, card$n_fail, info = s$js)
+  }
+  # nothing that can pass is left: no rule, and a note says so
+  none <- one("['NaN']")
+  expect_no_match(none$code, "col_vals_in_set", fixed = TRUE)
+  expect_match(unlist(none$notes), "no allowed values", fixed = TRUE)
+})

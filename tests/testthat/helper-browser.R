@@ -44,42 +44,74 @@ labs <- data.frame(
 )
 '
 
+# The url a child wrote, or NULL while there is none to read yet: no file, or one that cannot be
+# opened (Windows can hold a just-renamed file for a moment) or does not hold a whole url.
+sv_read_app_url <- function(path) {
+  line <- tryCatch(readLines(path, n = 1L, warn = FALSE),
+                   warning = function(w) NULL, error = function(e) NULL)
+  if (length(line) == 1L && grepl("^http://127\\.0\\.0\\.1:[0-9]+/?$", line)) line
+}
+
 # Start the gadget app in a background R process; returns list(proc, url).
+# Shiny picks the port in the child and the child says which: it writes the url once its server
+# listens. Do not draw a port here (httpuv::randomPort() follows the global seed, which the fixture
+# sets, so separate R processes drew the same ports and could open each other's apps).
 sv_start_app <- function(app_expr = "sideview(patients, visits, labs, run = FALSE)", app_file = NULL) {
-  port <- httpuv::randomPort()
+  url_file <- tempfile("sv-app-url-")
+  on.exit(unlink(c(url_file, paste0(url_file, ".tmp"))), add = TRUE)
   proc <- callr::r_bg(
-    function(root, fixture, app_expr, app_file, port) {
+    function(root, fixture, app_expr, app_file, url_file) {
       if (nzchar(root)) {
         suppressMessages(pkgload::load_all(root, quiet = TRUE, export_all = FALSE))
       } else {
         suppressMessages(library(sideview))
       }
       eval(parse(text = fixture), envir = globalenv())
-      if (!is.null(app_file)) {
-        return(shiny::runApp(dirname(app_file), port = port, launch.browser = FALSE))
+      # written then renamed, so the parent never reads half a url
+      report <- function(url) {
+        writeLines(url, paste0(url_file, ".tmp"))
+        file.rename(paste0(url_file, ".tmp"), url_file)
       }
-      app <- eval(parse(text = app_expr), envir = globalenv())
-      shiny::runApp(app, port = port, launch.browser = FALSE)
+      app <- if (!is.null(app_file)) dirname(app_file) else eval(parse(text = app_expr), envir = globalenv())
+      shiny::runApp(app, host = "127.0.0.1", launch.browser = report)
     },
     args = list(root = sv_pkg_root(), fixture = sv_fixture_code, app_expr = app_expr,
-                app_file = app_file, port = port),
+                app_file = app_file, url_file = url_file),
     stdout = "|", stderr = "|"
   )
-  url <- sprintf("http://127.0.0.1:%d", port)
+  url <- NULL
+  started <- Sys.time()
   ok <- FALSE
-  for (i in 1:480) {  # up to ~2 min: a cold R start is slow under load
+  # minutes, not seconds: a cold R start is slow under load
+  while (as.numeric(difftime(Sys.time(), started, units = "secs")) < 1080) {
     if (!proc$is_alive()) break
-    con <- url(url)
-    ok <- tryCatch(length(readLines(con, n = 1, warn = FALSE)) > 0,
-                   warning = function(w) FALSE, error = function(e) FALSE)  # not listening yet
-    try(close(con), silent = TRUE)
-    if (isTRUE(ok)) break
+    if (is.null(url)) url <- sv_read_app_url(url_file)
+    if (!is.null(url)) {
+      con <- url(url)
+      ok <- tryCatch(length(readLines(con, n = 1, warn = FALSE)) > 0,
+                     warning = function(w) FALSE, error = function(e) FALSE)  # not answering yet
+      try(close(con), silent = TRUE)
+      if (isTRUE(ok)) break
+    }
     Sys.sleep(0.25)
   }
   if (!isTRUE(ok)) {
-    err <- tryCatch(proc$read_all_error(), error = function(e) "")
-    proc$kill()
-    stop("sideview test app failed to start: ", err)
+    waited <- as.numeric(difftime(Sys.time(), started, units = "secs"))
+    died <- !proc$is_alive()
+    # Kill first: read_all_error() on a live process blocks until it exits.
+    # The pipes stay open for that read.
+    if (!died) proc$kill(close_connections = FALSE)
+    status <- proc$get_exit_status()
+    err <- tryCatch(proc$read_all_error(),
+                    error = function(e) paste("unreadable:", conditionMessage(e)))
+    # A process that died may hold its R error in the result and not on stderr.
+    child <- if (!died) "not read (killed)" else tryCatch({
+      proc$get_result()
+      "none (the app returned)"
+    }, error = function(e) conditionMessage(e))
+    stop(sprintf("sideview test app failed to start: the process %s; exit status %s; %s; waited %.1f s\nstderr: %s\nR error: %s",
+                 if (died) "died" else "was still running at the time limit",
+                 format(status %||% NA), if (is.null(url)) "no url from the app" else url, waited, err, child))
   }
   list(proc = proc, url = url)
 }
@@ -89,19 +121,26 @@ sv_start_app <- function(app_expr = "sideview(patients, visits, labs, run = FALS
 # overruns: "timed out waiting for Page.loadEventFired". One place to tune it.
 sv_browser_timeout <- function() as.numeric(Sys.getenv("SIDEVIEW_BROWSER_TIMEOUT", "90"))
 
-# Navigate and wait for the load event, retrying once (a slow first paint under
-# load is the usual cause; a second attempt almost always succeeds).
+# Navigate and wait for the new page, retrying once. The wait looks at the page
+# itself: a listener for Page.loadEventFired that starts after the navigation
+# misses an event that has already fired. The old document is marked, so a
+# complete document without the mark is the new one, a reload of the same url
+# included.
 sv_navigate <- function(b, url, attempts = 2) {
+  timeout <- sv_browser_timeout()
+  loaded <- "document.readyState === 'complete' && !window.__svOldPage && location.href !== 'about:blank'"
   err <- NULL
   for (i in seq_len(attempts)) {
     ok <- tryCatch({
-      b$Page$navigate(url, wait_ = FALSE)
-      b$Page$loadEventFired(timeout_ = sv_browser_timeout())
+      sv_js(b, "window.__svOldPage = true")
+      res <- b$Page$navigate(url)
+      if (length(res$errorText) && nzchar(res$errorText)) stop(res$errorText)
+      if (!sv_wait_js(b, loaded, timeout = timeout)) stop("no complete page after ", timeout, " s")
       TRUE
     }, error = function(e) { err <<- e; FALSE })
     if (ok) return(invisible(TRUE))
   }
-  stop(err)
+  stop("page did not load: ", url, ": ", conditionMessage(err))
 }
 
 # Poll a JS condition until true or `timeout` seconds pass (no fixed sleeps).

@@ -51,8 +51,9 @@ jobs:
           args: 'c("--no-manual", "--as-cran")'
           build_args: 'c("--no-manual", "--compact-vignettes=gs+qpdf")'
 
-  # The slow tests (lazy arrow / duckdb, and the seven slowest files) call skip_on_cran(), and the
-  # check job above sets NOT_CRAN false, so this job is the one that runs them.
+  # The slow tests (arrow / duckdb comparisons, and the slowest files) call skip_on_cran(), and the
+  # check job above sets NOT_CRAN false, so this job is the one that runs them. The list of files is
+  # in run-lazy-tests.R. Many of them run the browser code under Node.js.
   lazy:
     runs-on: ${{ matrix.os }}
     name: slow tests (${{ matrix.os }})
@@ -73,6 +74,10 @@ jobs:
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           extra-packages: any::devtools, any::duckdb, any::arrow
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
 
       - name: Run all slow tests
         run: Rscript .github/scripts/run-lazy-tests.R

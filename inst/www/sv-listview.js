@@ -379,6 +379,25 @@
     st.heading = el('h3', 'sideview-lv-table-heading');
     st.heading.tabIndex = -1;
     section.appendChild(st.heading);
+    st.filterLine = el('p', 'sideview-lv-filter');
+    st.filterLine.hidden = true;
+    section.appendChild(st.filterLine);
+    // the card's row-filter menu, as three buttons
+    if (vt) {
+      var rowActs = el('div', 'sideview-lv-row-filters');
+      rowActs.setAttribute('role', 'group');
+      rowActs.setAttribute('aria-label', 'Row filters for ' + meta.name);
+      st.rowFilters = eng.rowFilters.concat([['clear', 'Clear row filter']]).map(function (a) {
+        var b = el('button', 'sideview-btn', a[1]);
+        b.type = 'button';
+        b.setAttribute('data-sv-lv-action', 'row-filter');
+        b.setAttribute('data-row-filter', a[0]);
+        b.addEventListener('click', function () { eng.pickRowFilter(meta.name, a[0]); });
+        rowActs.appendChild(b);
+        return b;
+      });
+      section.appendChild(rowActs);
+    }
     this.tables.set(id, st);
     this.refreshSpecBadge(st);
     if (!vt) { st.heading.textContent = headingText(eng, st); return st; }
@@ -404,6 +423,20 @@
         b.addEventListener('click', function () { self.onColumnAction(st, a[1], c); });
         acts.appendChild(b);
       });
+      // the column's missing-value badge, under the same name
+      var header = meta.element.querySelectorAll('thead th')[c];
+      var badge = header && header.querySelector('.sideview-na-badge');
+      if (badge) {
+        var miss = el('button', 'sideview-btn', 'Missing');
+        miss.type = 'button';
+        miss.setAttribute('data-sv-lv-action', 'missing');
+        miss.setAttribute('data-col-index', String(c));
+        miss.setAttribute('aria-label', badge.getAttribute('aria-label'));
+        miss.setAttribute('aria-haspopup', 'menu');
+        miss.setAttribute('aria-expanded', 'false');
+        miss.addEventListener('click', function () { eng.openNaMenu(st.name, vt.colNames[c], miss); });
+        acts.appendChild(miss);
+      }
       li.appendChild(acts);
       var box = el('div', 'sideview-lv-profile');
       st.profileBoxes[c] = box;
@@ -477,6 +510,17 @@
     if (st.heading.textContent !== text) st.heading.textContent = text;
     this.refreshColumns(st);
     var vt = st.vt;
+    var f = vt.currentFilter;
+    var said = f ? global.SideviewPipeline.sayFilter(
+      { col: f.colName, op: f.operator, val: f.value, blank: f.blank, inf: f.inf, sentinels: f.sentinels },
+      f.colName !== null && global.SideviewPipeline.missingKind(vt.filterType(f.colName)) === 'number') : '';
+    st.rowFilters.forEach(function (b) {
+      var what = b.getAttribute('data-row-filter');
+      if (what === 'clear') b.setAttribute('aria-disabled', String(!f));
+      else b.setAttribute('aria-pressed', String(!!f && f.operator === what));
+    });
+    if (st.filterLine.textContent !== said) st.filterLine.textContent = said;
+    st.filterLine.hidden = !said;
     var sig = JSON.stringify([vt.getRowCount(), vt.sortState, vt.currentFilter]);
     if (sig !== st.sig) { st.start = 0; st.sig = sig; }
     this.renderRows(st);
@@ -1065,7 +1109,12 @@
       }
     }
     var cols = j.colsShown && Array.isArray(j.cols) ? j.cols.slice() : null;
-    return { table: j.left.value, right: j.right.value, by: by, type: j.type.value, rule: rule, cols: cols };
+    var f = { table: j.left.value, right: j.right.value, by: by, type: j.type.value, rule: rule, cols: cols };
+    // "Missing keys never match": the step's when the join is in the pipeline, else the form's choice
+    // (it has no direction, so a step the other way round counts)
+    var step = this.joinStepFor(f.table, f.right);
+    if (!rule && (step ? step.na_never : j.naNever === f.table + '\u0001' + f.right)) f.na_never = true;
+    return f;
   };
 
   function joinComplete(f) {
@@ -1163,9 +1212,40 @@
     j.resultSig = sig;
     j.resultOk = !d.error;
     j.add.disabled = !!d.error;
+    if (!d.error && !f.rule) this.appendNaNever(j.result, f, d);
     if (this.engine.view === 'list' && sentences.length) {
       this.engine.announce(sentences[0], { assertive: !!d.error });
     }
+  };
+
+  /**
+   * The button that turns "Missing keys never match" on or off, next to the check's missing-keys
+   * line (sayJoin has written the sentences already).
+   */
+  ListView.prototype.appendNaNever = function (host, f, d) {
+    var self = this;
+    var j = this.join;
+    var on = !!f.na_never;
+    if (!on && !(d.na_x > 0 || d.na_y > 0)) return;
+    var p = Array.prototype.filter.call(host.querySelectorAll('p'), function (x) {
+      return /^Missing keys \(/.test(x.textContent);
+    })[0];
+    if (p) p.appendChild(document.createTextNode(' '));
+    else p = host.appendChild(el('p', null));
+    var b = el('button', 'sideview-btn sideview-nanever-btn', on ? 'Let missing keys match' : 'Missing keys never match');
+    b.type = 'button';
+    b.setAttribute('data-sv-lv-action', 'na-never');
+    b.addEventListener('click', function () {
+      var step = self.joinStepFor(f.table, f.right);
+      j.naNever = on ? null : f.table + '\u0001' + f.right;
+      j.naFocus = true;
+      if (step) self.engine.pipeline.setNaNever(step.id, !on);
+      self.onJoinCheck();
+    });
+    p.appendChild(b);
+    var active = document.activeElement;
+    if (j.naFocus && (!active || active === document.body || j.form.contains(active))) b.focus();
+    j.naFocus = false;
   };
 
   ListView.prototype.cardIdOf = function (name) {
@@ -1217,6 +1297,7 @@
     if (step && f.rule) eng.pipeline.setJoinRule(step.id, f.rule);
     // "No rule" clears a rule an earlier add left on the same pair, so the code matches the form
     else if (step && step.rule) eng.pipeline.setJoinRule(step.id, null);
+    if (step && !f.rule) eng.pipeline.setNaNever(step.id, !!f.na_never);
     // the form's choice of columns (all ticked: none stored); a step in the other direction has another right table
     if (step && step.table === f.table && step.right === f.right) eng.pipeline.setJoinCols(step.id, f.cols);
     j.add.disabled = true;

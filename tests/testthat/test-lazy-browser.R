@@ -375,3 +375,39 @@ test_that("a lazy card's list view states no counts taken from its 50-row previe
   expect_length(t, 3)
   expect_false(any(grepl("missing|values", unlist(t))))
 })
+
+test_that("the drawer's is missing / is not missing filters write code for the card's engine", {
+  skip_if_no_browser()
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("dbplyr")
+  b <- sv_with_app('{
+    con <- DBI::dbConnect(duckdb::duckdb())
+    DBI::dbWriteTable(con, "big", data.frame(x = c(1, NA, NaN, 4)))
+    big <- dplyr::tbl(con, "big")
+    mem <- data.frame(x = c(1, NA, NaN, 4))
+    sideview(mem, big, run = FALSE)
+  }')
+  expect_true(attr(b, "sv_ready"))
+  sv_js(b, "document.querySelector('.sideview-drawer').classList.remove('collapsed'); true")
+  Sys.sleep(0.4)
+  sv_stk_click(b, ".sideview-drawer-tabs [data-tab=\"filter\"]")
+  pane <- "document.querySelector('[data-pane=\"filter\"]')"
+  set <- function(field, value) sv_js(b, sprintf(
+    "(() => { const e = %s.querySelector('[data-field=\"%s\"]'); e.value = '%s';
+       e.dispatchEvent(new Event('change', {bubbles: true})); return e.value; })()", pane, field, value))
+  built <- function(table, op) {
+    sv_js(b, "window._sideviewInstance.pipeline.clear(); true")
+    sv_stk_click(b, ".sideview-drawer-tabs [data-tab=\"filter\"]")
+    expect_identical(set("table", table), table)
+    expect_identical(set("col", "x"), "x")
+    expect_identical(set("op", op), op)
+    sv_stk_click(b, "[data-pane=\"filter\"] [data-builder-action=\"submit\"]")
+    expect_true(sv_wait_js(b, "window._sideviewInstance.pipeline.steps.length === 1"))
+    sv_js(b, "window._sideviewInstance.generatedCode")
+  }
+  expect_match(built("mem", "is_na"), "dplyr::filter(is.na(x))", fixed = TRUE)
+  expect_match(built("mem", "not_na"), "dplyr::filter(!is.na(x))", fixed = TRUE)
+  expect_match(built("big", "is_na"), "dplyr::filter(is.na(x) | isnan(x))", fixed = TRUE)
+  expect_match(built("big", "not_na"), "dplyr::filter(!(is.na(x) | isnan(x)))", fixed = TRUE)
+  expect_identical(attr(b, "sv_errors")(), character())
+})

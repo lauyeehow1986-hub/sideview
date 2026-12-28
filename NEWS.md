@@ -1,3 +1,59 @@
+# sideview 0.18.0
+
+Filters can now ask for missing values.
+
+* The column filter has **is missing** and **is not missing**. For a text column you can tick "Also blank", for a
+  number column "Also Inf / -Inf", and you can type values that also count as missing (such as `-99`). The same
+  two filters work on duckdb and Arrow tables, in saved widgets and in the code. The filter builder in the drawer and
+  the list view has the same options for each condition.
+* The missing-value percentage on a column is now a button, on saved widgets and module canvases too. It filters to
+  the missing rows, and in the gadget and module it can also open them as a new table card.
+* For a lazy (duckdb or Arrow) table the percentage is of the whole table. Where only a preview could be counted or
+  filtered, the card says so ("preview rows only", "first N rows only").
+* Each table has a **Row filters** button: rows with any missing value, or complete cases only.
+* A join's key check has a **Missing keys never match** button. It shows when the check finds missing keys in
+  either table, or while the setting is on. Date-window joins do not have it.
+* `sv_join_diagnostics()` has a new argument `na_matches`, as in dplyr's joins: `"na"` (the default) matches missing
+  keys to each other, `"never"` matches them to nothing.
+
+## Behaviour change
+
+* Code for joins of duckdb and Arrow tables now says `na_matches = "na"` for every join type, so missing keys
+  match as they do for data frames. On duckdb a saved join can therefore give a different result: inner, left,
+  right and semi joins can return more rows than before, anti joins fewer, and full joins either. Date-window
+  joins are not changed. Use "Missing keys never match" to keep missing keys apart.
+* A `NaN` cell now reads `NaN` instead of `NA`, in gadget cards too. In saved widgets and module canvases, `Inf`
+  and `-Inf` also show as themselves instead of `NA`, and the widget's column inspector no longer counts `Inf`
+  as missing.
+* The key check of a plain join no longer matches a `NaN` key to an `NA` key.
+* The key check's warning about missing keys has a new text. For a join without a date rule it now ends "dplyr matches
+  NA to NA by default; SQL does not." instead of "dplyr matches NA to NA by default (na_matches = "na").", in the
+  `warnings` of `sv_join_diagnostics()` too.
+* When a module card is replaced and the filtered column now has another type, its column filter is taken off, with a
+  notice. It was kept before.
+* The column filter compares by the column's type. In a text column `007` no longer equals `7`, in a logical column
+  only `TRUE` and `FALSE` match, and ordered factors and times of day are no longer compared by their leading number.
+* Sorting a card compares whole values (dates were compared by their year alone) and puts missing values last in
+  both directions.
+* A filter naming a column the table does not have is now refused.
+* SPSS declared-missing values (`haven_labelled_spss`) show their value in a card (they showed `NA`). They are
+  still counted as missing.
+
+## Fixes
+
+* `sideview_widget()` failed on `haven_labelled` columns.
+* The join key check of labelled keys gave wrong messages: numbers were padded to one width, and the widget said
+  dplyr would refuse a join that it accepts.
+* A duckdb or Arrow card dropped the `NaN` rows when a number column was filtered with "not equals" and a text.
+* On duckdb, "is missing" in the filter builder did not find `NaN`. A filter you add now does, also for a column that
+  an earlier step made; steps in a saved workspace keep their code.
+* In a saved widget the column inspector counted the `NULL` cells of a list column as missing. `is.na()` does not, so
+  the widget no longer does either.
+* pointblank code: `Inf` or `-Inf` among a number column's allowed values was written as text, which made the whole set
+  text. `NaN` is no longer written into the set, because a missing value fails that rule.
+* Pharmaverse code: on an Apple Silicon Mac, R writes some numbers of 16 or 17 digits with another 15th digit. A SUPP--
+  merge on such a number now keeps the `dplyr` code instead of `metatools::combine_supp()`.
+
 # sideview 0.17.0
 
 New **Export report** button, and `sv_report()` in R. It writes a Quarto file (`.qmd`) that says in plain words what

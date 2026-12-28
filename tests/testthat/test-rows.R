@@ -97,3 +97,80 @@ test_that("sideview_rows_request is answered from the full data", {
     expect_equal(msg$row_ids, as.integer(order(df$score, method = "radix")[1:100] - 1L))
   })
 })
+
+test_that("is_na and not_na write one condition with their options", {
+  opts <- list(blank = TRUE, sentinels = "NA, Unknown")
+  cond <- "is.na(AESEV) | trimws(AESEV) == \"\" | AESEV %in% c(\"NA\", \"Unknown\")"
+  expect_equal(sv_filter_condition("AESEV", "is_na", "", opts = opts), cond)
+  expect_equal(sv_filter_condition("AESEV", "not_na", "", opts = opts), paste0("!(", cond, ")"))
+  expect_equal(sv_filter_condition("AESEV", "is_na", ""), "is.na(AESEV)")
+  expect_equal(sv_filter_condition("AESEV", "not_na", ""), "!is.na(AESEV)")
+  expect_equal(sv_filter_condition("x", "is_na", "", numeric = TRUE,
+                                   opts = list(inf = TRUE, sentinels = "-99, 999")),
+               "is.na(x) | is.infinite(x) | x %in% c(-99, 999)")
+})
+
+# The same sentinel boxes for R and for JS (test-pipeline.R).
+test_that("sv_filter_sentinels splits, trims and checks what was typed", {
+  expect_equal(sv_filter_sentinels(" -99 ,\t999,,-99\r\n", TRUE), c("-99", "999"))
+  expect_equal(sv_filter_sentinels("NA, Unknown,NA", FALSE), c("NA", "Unknown"))
+  expect_equal(sv_filter_sentinels("a\"b, c\\d", FALSE), c("a\"b", "c\\d"))
+  expect_equal(sv_filter_sentinels("", TRUE), character(0))
+  expect_equal(sv_filter_sentinels("  ", FALSE), character(0))
+  expect_error(sv_filter_sentinels("-99, abc", TRUE), "\"abc\" is not a number.", fixed = TRUE)
+  expect_error(sv_filter_sentinels(" , ,", FALSE), "Type at least one value.", fixed = TRUE)
+  expect_equal(sv_filter_sentinels("-99, abc", FALSE), c("-99", "abc"))
+})
+
+test_that("a filter option the column cannot take is refused", {
+  df <- data.frame(n = c(1, NA), s = c("a", NA))
+  run <- function(col, ...) sv_rows_order(df, filter = list(col = col, op = "is_na", val = "", ...))
+  refused <- function(expr, text) expect_error(expr, text, fixed = TRUE, class = "sv_filter_refused")
+  refused(run("n", blank = TRUE), "text column")
+  refused(run("s", inf = TRUE), "number column")
+  refused(run("s", sentinels = c("a", "b")), "one piece of text")
+  refused(run("s", sentinels = list("a")), "one piece of text")
+  refused(run("n", sentinels = "abc"), "\"abc\" is not a number.")
+  refused(sv_rows_order(df, filter = list(col = "n", op = "bogus", val = "")), "Unknown filter operator")
+  refused(sv_rows_order(df, filter = list(col = "n", op = c("is_na", "not_na"))), "Unknown filter operator")
+  # only a single TRUE turns a flag on
+  expect_equal(run("n", blank = "yes", inf = c(TRUE, TRUE)), 2L)
+})
+
+test_that("filters that differ only in their options do not share a cached row order", {
+  df <- data.frame(s = c("a", NA, "", "x"))
+  cache <- new.env(parent = emptyenv())
+  total <- function(...) {
+    sv_rows_window(df, list(filter = list(col = "s", op = "is_na", val = "", ...)), order_cache = cache)$total
+  }
+  expect_equal(total(), 1L)
+  expect_equal(total(blank = TRUE), 2L)
+  expect_equal(total(sentinels = "x"), 2L)
+  expect_equal(total(sentinels = "a, x"), 3L)
+  n <- data.frame(x = c(1, NA, Inf))
+  cache <- new.env(parent = emptyenv())
+  count <- function(...) {
+    sv_rows_window(n, list(filter = list(col = "x", op = "is_na", val = "", ...)), order_cache = cache)$total
+  }
+  expect_equal(count(), 1L)
+  expect_equal(count(inf = TRUE), 2L)
+  expect_equal(count(sentinels = "1"), 2L)
+})
+
+test_that("a filter on a column the table does not have is refused, for every operator", {
+  df <- data.frame(n = c(1, NA, 3))
+  for (op in sv_filter_ops) {
+    err <- expect_error(sv_rows_window(df, list(filter = list(col = "gone", op = op, val = "1"))),
+                        class = "sv_filter_refused")
+    expect_identical(conditionMessage(err), "Unknown filter column: gone")
+  }
+  # a forged request can send anything as the column
+  expect_error(sv_rows_order(df, filter = list(col = c("n", "n"), op = "is_na", val = "")),
+               class = "sv_filter_refused")
+  # no filter is no filter; a column filter that names no column is refused, not ignored
+  expect_identical(sv_rows_order(df, filter = NULL), 1:3)
+  expect_identical(sv_rows_order(df, filter = list()), 1:3)
+  for (filter in list(list(op = "is_na", val = ""), list(col = NULL, op = "equals", val = "1"))) {
+    expect_error(sv_rows_order(df, filter = filter), "needs a column", class = "sv_filter_refused")
+  }
+})

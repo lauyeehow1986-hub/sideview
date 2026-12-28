@@ -28,7 +28,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">sideview</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.17.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.18.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -120,6 +120,10 @@ many-to-many);</li>
 <li>fixes such as trimming spaces or ignoring case, and how many more
 rows they would match.</li>
 </ul>
+<p>When a key is missing on both sides, dplyr matches those rows to each
+other. The check says so, and its <strong>Missing keys never
+match</strong> button turns that off for the join
+(<code>na_matches = "never"</code>).</p>
 <p>The <strong>Discrepancy</strong> tab also lists near-matching values
 and can add an automatic clean-up step.</p>
 </div>
@@ -153,6 +157,22 @@ than 50</div>
 <p>Use the arrows in a header to sort and the funnel to filter. In the
 gadget both run in R on the whole table, so the result is right for
 every row, not only the rows the card has loaded.</p>
+<div class="section level3">
+<h3 id="missing-values">Missing values<a class="anchor" aria-label="anchor" href="#missing-values"></a>
+</h3>
+<p>The filter also has <strong>is missing</strong> and <strong>is not
+missing</strong>. A missing value is what R’s <code><a href="https://rdrr.io/r/base/NA.html" class="external-link">is.na()</a></code> says
+it is, <code>NaN</code> included. You can widen it for one filter: tick
+“Also blank” on a text column or “Also Inf / -Inf” on a number column,
+or type values that stand for missing, such as
+<code>-99, 999</code>.</p>
+<p>Under a column name, a percentage such as “12% NA” shows how much of
+the column is missing. It is a button: it filters to those rows, and in
+the gadget it can also open them as a table of their own. Each table’s
+<strong>Row filters</strong> button keeps the rows with any missing
+value, or only the complete cases. The code uses <code><a href="https://rdrr.io/r/base/NA.html" class="external-link">is.na()</a></code>,
+with <code>isnan()</code> added where duckdb needs it.</p>
+</div>
 </div>
 <div class="section level2">
 <h2 id="a-pipeline-you-can-edit">A pipeline you can edit<a class="anchor" aria-label="anchor" href="#a-pipeline-you-can-edit"></a>
