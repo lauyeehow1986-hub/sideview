@@ -50,8 +50,8 @@ Other pending tasks:
 - [x] E3: pushed and merged (PR #43).
 - [ ] CRAN: 0.13.0 to 0.18.0 are not released. CRAN has 0.12.0 (accepted; confirmed by the user, 2026-12-08). Submit
       0.18.0 from 7 January 2027 (the user submits; decided 2026-12-28; 0.17.0 is skipped on CRAN).
-      `--as-cran` and `cran-comments.md` are done (see the log). Left: win-builder (ask the user before the upload)
-      and its line in `cran-comments.md`; then tag and release.
+      `--as-cran`, win-builder and `cran-comments.md` are done (see the log). Left: the user submits; then tag and
+      release.
 - [x] Cleanup (asked by the user, 2026-12-08): 19 local branches already merged into `main` deleted. Kept:
       `docs/readme-cran` (checked out in the user's folder), and `d/d3-compare`, `docs/memory-d1-done`,
       `e/combine-supp`, which hold commits that are not in `main`.
@@ -66,12 +66,17 @@ Other pending tasks:
   third test is now skipped on CRAN).
 - **Fix (tests only):** `3 - 2^-51` and hex literals in test-supp.R. In a test, write a number of 16 or more digits
   computed or in hex.
-- **New CI job** `.github/workflows/nold.yaml`: `--as-cran` in r-hub's `nold` container on every PR. It has not run yet.
+- **New CI job** `.github/workflows/nold.yaml`: `--as-cran` in r-hub's `nold` container on every PR. First run (PR #59, R-devel
+  2026-12-26 r91163): `Status: OK`, 3646 passed, 0 failed, so the fix holds on the real R.
 - **Verified:** a scratch copy of the package with every number read by that R's algorithm, run as CRAN runs it, gives
   CRAN's 3 failures on v0.12.0 (same lines), 2 on 132ed3f, and 0 in the whole suite with the fix. This is an
   emulation; the real R is checked by the CI job. test-supp.R with Node.js: 1259 passed, 0 failed, 0 skipped.
 - **`R CMD check --as-cran`** of c77b502 on this PC (R 4.5.2, NOT_CRAN unset): 0 errors, 0 warnings, the 2 known Windows
-  notes; tests 224 s (3645 passed, 0 failed, 625 skipped). `cran-comments.md` rewritten for 0.18.0; win-builder still open.
+  notes; tests 224 s (3645 passed, 0 failed, 625 skipped). `cran-comments.md` rewritten for 0.18.0.
+- **win-builder** (uploaded 2026-12-28, the package built from c77b502): `Status: OK`, no notes, on R 4.6.2 and
+  R-devel (2026-12-27 r91164).
+- **PR #59** merged by the user 2026-12-28 (605067a). Its `macos-latest (release)` job was first cancelled because GitHub
+  had no free Mac ("not acquired by Runner"); the rerun passed. Restart such a job; it is not a test failure.
 
 ### 2026-12-28 - 0.18.0: macOS slow tests (PR #58, merged 2026-12-28)
 - **State:** fixed in 4e48e7e and merged. On 1306cf7 the CI job `slow tests (macos-latest)` failed with 5 failures, all in test-supp.R;

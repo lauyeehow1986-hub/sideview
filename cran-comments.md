@@ -20,11 +20,12 @@ Both notes appear on the local Windows check only:
 ## Test environments
 
 * local Windows 11, R 4.5.2: `R CMD check --as-cran`
-* win-builder: TO DO for 0.18.0 (R-release and R-devel)
+* win-builder, both `Status: OK`: R 4.6.2 and R-devel (2026-12-27 r91164)
 * GitHub Actions, `R CMD check --no-manual --as-cran`, all `Status: OK`:
     * Ubuntu: R-devel (2026-12-27 r91164), R 4.6.2, R 4.5.3 (oldrel-1)
     * macOS: R 4.6.2
     * Windows: R 4.6.2
+    * R-devel without long double (r-hub's `nold` container, 2026-12-26 r91163)
 
 ## Notes for the reviewer
 
