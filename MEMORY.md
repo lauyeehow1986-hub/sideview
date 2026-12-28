@@ -16,7 +16,7 @@ list view and the console, not only on the canvas.
 | D | Unmatched / dropped rows as cards; stack two tables and compare columns; compare data cuts by key | **D1 done, on `main` (42256d2; docs PR #23, a11y test fix PR #24)**; **D2 (stack) done, on `main` (PR #31; all RStudio checks confirmed by the user: gadget, duckdb, Arrow, widget, list view)**; build notes `plans/2026-11-17-d2-stack-design.md`, plan `plans/2026-11-17-d2-stack-implementation.md`; **D3 (compare data cuts) done, on `main` (PR #34; docs PR #35; all RStudio checks confirmed by the user; version 0.10.0 in DESCRIPTION)**; spec `plans/2026-11-16-derived-cards-design.md`, D1 plan `plans/2026-11-16-derived-cards-d1-implementation.md`; version bumped to 0.10.0 with D3 |
 | E | Order agreed 2026-11-22: **E1** `metatools::combine_supp()` code style for SUPP merges; **E2** ADSL merges written with `admiral::derive_vars_merged()`; then `dm` import and export; `pointblank` export; `metacore` spec check (labelled "spec check") | **E1 design approved 2026-11-22**: `plans/2026-11-22-e1-combine-supp-design.md`; plan `plans/2026-11-22-e1-combine-supp-implementation.md` (7 tasks); **E1 done (0.11.0): PR #37 merged 2026-11-29 (b805d63, head 1667433, CI green); RStudio check steps 1-7 passed (user, 2026-11-29)**; **E2 done (0.12.0): PR #39 merged 2026-11-29 (c56e4db); RStudio check steps 1-8 passed (user, 2026-11-29; dialog, and step 8 also pane and browser)**; Copy button fix: PR #40 merged 2026-11-29 (d0eb152), all RStudio checks passed (user). **E3 (`dm` import and export, 0.13.0) done: PR #43 merged 2026-12-06 (e810f6a); RStudio checks passed in all three viewers (user, 2026-12-06)**; spec `plans/2026-11-30-e3-dm-design.md`, plan `plans/2026-11-30-e3-dm-implementation.md`. **E4 (`pointblank` export, 0.14.0) done: PR #44 merged 2026-12-06 (8ecf3bd); RStudio checks passed in the dialog, the Viewer pane and the external browser (user, 2026-12-07)**; spec `plans/2026-12-06-e4-pointblank-design.md`. **E5 (`metacore` spec check, 0.15.0) done: PR #46 merged 2026-12-08 (9ac421c, CI green); RStudio checks passed in the dialog, the Viewer pane and the external browser (user, 2026-12-08)**; spec `plans/2026-12-07-e5-spec-check-design.md`, plan `plans/2026-12-07-e5-spec-check-implementation.md` (11 tasks). |
 
-**0.18.0 (done, on `main`: PR #58 merged 2026-12-28 (132ed3f, head 4e48e7e, all PR checks green), RStudio checks passed (user, 2026-12-28); the January 2027 CRAN submission is 0.18.0 or 0.19.0, decided by the user 2026-12-24, and 0.17.0 is skipped on CRAN):** missing values in filters and a shared filter contract, from the user's post-0.17 roadmap. Design approved 2026-12-12: `plans/2026-12-12-0.18-missing-values-design.md`. Decisions: tagged NA moves to 0.24; blank/sentinel options are per filter (badge and codebook keep counting true NA); contract = JSON file plus shared cases (approach A); fix the duckdb plain-join NA mismatch (`na_matches = "na"` on lazy plain joins, behaviour change in NEWS).
+**0.18.0 (done, on `main`: PR #58 merged 2026-12-28 (132ed3f, head 4e48e7e, all PR checks green), RStudio checks passed (user, 2026-12-28); 0.18.0 is the version for CRAN, submitted by the user from 7 January 2027 (decided 2026-12-28); 0.17.0 is skipped on CRAN):** missing values in filters and a shared filter contract, from the user's post-0.17 roadmap. Design approved 2026-12-12: `plans/2026-12-12-0.18-missing-values-design.md`. Decisions: tagged NA moves to 0.24; blank/sentinel options are per filter (badge and codebook keep counting true NA); contract = JSON file plus shared cases (approach A); fix the duckdb plain-join NA mismatch (`na_matches = "na"` on lazy plain joins, behaviour change in NEWS).
 
 Other pending tasks:
 - 2026-12-08 (0.16.0 `ai_values`), reported by the user in RStudio: all steps passed (default sends no values;
@@ -49,13 +49,29 @@ Other pending tasks:
 - [x] E3: RStudio checks by the user (dialog, Viewer pane and external browser passed 2026-12-06)
 - [x] E3: pushed and merged (PR #43).
 - [ ] CRAN: 0.13.0 to 0.18.0 are not released. CRAN has 0.12.0 (accepted; confirmed by the user, 2026-12-08). Submit
-      0.18.0 (or 0.19.0) in January 2027 (decided by the user 2026-12-24; 0.17.0 is skipped on CRAN): update
-      `cran-comments.md` (now drafted for 0.17.0), run `--as-cran` and win-builder, then tag and release.
+      0.18.0 from 7 January 2027 (the user submits; decided 2026-12-28; 0.17.0 is skipped on CRAN).
+      `--as-cran` and `cran-comments.md` are done (see the log). Left: win-builder (ask the user before the upload)
+      and its line in `cran-comments.md`; then tag and release.
 - [x] Cleanup (asked by the user, 2026-12-08): 19 local branches already merged into `main` deleted. Kept:
       `docs/readme-cran` (checked out in the user's folder), and `d/d3-compare`, `docs/memory-d1-done`,
       `e/combine-supp`, which hold commits that are not in `main`.
 - [ ] Unscheduled backlog (see "Backlog" below): validation rules (pointblank) built in E4 (0.14.0, `e/pointblank`); PHI/PII column tagging (the AI side is covered by `ai_values`, 0.16.0); Quarto/R-script pipeline export; column virtualisation for very wide tables (measured 2026-12-09, see the log).
 
+
+### 2026-12-28 - 0.18.0: CRAN preparation and the noLD error of 0.12.0
+- **CRAN's page for 0.12.0** shows an "Additional issues: noLD" error (R built without long double, x86_64 Linux):
+  3 failures in test-supp.R. The 13 normal platforms are OK.
+- **Cause:** that R reads number texts of 16 or more digits in plain double, so the literal `2.9999999999999996` is 3
+  and the test's input is wrong. The package code is right. 0.18.0 as merged still had 2 of the 3 failures (the
+  third test is now skipped on CRAN).
+- **Fix (tests only):** `3 - 2^-51` and hex literals in test-supp.R. In a test, write a number of 16 or more digits
+  computed or in hex.
+- **New CI job** `.github/workflows/nold.yaml`: `--as-cran` in r-hub's `nold` container on every PR. It has not run yet.
+- **Verified:** a scratch copy of the package with every number read by that R's algorithm, run as CRAN runs it, gives
+  CRAN's 3 failures on v0.12.0 (same lines), 2 on 132ed3f, and 0 in the whole suite with the fix. This is an
+  emulation; the real R is checked by the CI job. test-supp.R with Node.js: 1259 passed, 0 failed, 0 skipped.
+- **`R CMD check --as-cran`** of c77b502 on this PC (R 4.5.2, NOT_CRAN unset): 0 errors, 0 warnings, the 2 known Windows
+  notes; tests 224 s (3645 passed, 0 failed, 625 skipped). `cran-comments.md` rewritten for 0.18.0; win-builder still open.
 
 ### 2026-12-28 - 0.18.0: macOS slow tests (PR #58, merged 2026-12-28)
 - **State:** fixed in 4e48e7e and merged. On 1306cf7 the CI job `slow tests (macos-latest)` failed with 5 failures, all in test-supp.R;
