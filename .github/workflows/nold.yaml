@@ -1,0 +1,38 @@
+# R CMD check on an R built without long double, as in CRAN's additional "noLD" check
+# (https://www.stats.ox.ac.uk/pub/bdr/noLD/). That R reads some number texts of 16 or more digits
+# as a neighbouring double, on x86_64 in other ways than macOS arm64 does.
+# NOT_CRAN is false, so the run sees what CRAN sees.
+name: noLD
+
+on:
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions: read-all
+
+jobs:
+  nold:
+    runs-on: ubuntu-latest
+    name: R-devel without long double
+    timeout-minutes: 90
+    container:
+      image: ghcr.io/r-hub/containers/nold:latest
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      NOT_CRAN: false
+      _R_CHECK_FORCE_SUGGESTS_: false
+    steps:
+      - uses: r-hub/actions/checkout@v1
+
+      # stop when the image is not what this job is for
+      - name: This R has no long double
+        run: stopifnot(!capabilities("long.double"), 2.9999999999999996 == 3)
+        shell: Rscript {0}
+
+      - uses: r-hub/actions/setup-deps@v1
+
+      - uses: r-lib/actions/check-r-package@v2
+        with:
+          args: 'c("--no-manual", "--as-cran")'
+          build_args: 'c("--no-manual")'

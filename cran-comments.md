@@ -2,7 +2,11 @@
 
 0 errors | 0 warnings | 2 notes
 
-* This is an update from 0.12.0 to 0.17.0.
+* This is an update from 0.12.0 to 0.18.0.
+* It fixes the "noLD" additional issue of 0.12.0. The fault was in a test, not
+  in the package: R without long double reads the literal 2.9999999999999996 as
+  3, so the test's input was not the number it was meant to be. The tests that
+  need such numbers now compute them or write them in hexadecimal.
 
 Both notes appear on the local Windows check only:
 
@@ -16,9 +20,9 @@ Both notes appear on the local Windows check only:
 ## Test environments
 
 * local Windows 11, R 4.5.2: `R CMD check --as-cran`
-* win-builder, both `Status: OK`: R 4.6.2 and R-devel (2026-12-09 r91045)
+* win-builder: TO DO for 0.18.0 (R-release and R-devel)
 * GitHub Actions, `R CMD check --no-manual --as-cran`, all `Status: OK`:
-    * Ubuntu: R-devel, R 4.6.2, R 4.5 (oldrel-1)
+    * Ubuntu: R-devel (2026-12-27 r91164), R 4.6.2, R 4.5.3 (oldrel-1)
     * macOS: R 4.6.2
     * Windows: R 4.6.2
 
