@@ -1248,7 +1248,9 @@ test_that("sv_inexact_cols() names each double column 16-digit JSON does not car
          1e15 + sample.int(1e6, 50) + 0.25, -2^53, 2^53, 2^53 + 2, 1e300, 5e-324, 0.1)
   d <- as.data.frame(setNames(lapply(r, function(v) c(v, NA, 1)), sprintf("x%03d", seq_along(r))))
   d$half <- c(0.5, NA, 1)
-  d$three <- c(2.9999999999999996, 1, 1)
+  # numbers of 16 and 17 digits are computed or in hex: R without long double (CRAN's noLD check)
+  # reads the text 2.9999999999999996 as 3
+  d$three <- c(3 - 2^-51, 1, 1) # 2.9999999999999996
   d$big_frac <- c(1234567890123456.2, 1, 1)
   d$frac <- c(0.1 + 0.2, 1, 1)
   d$inf <- c(Inf, 1, 1)
@@ -1259,7 +1261,8 @@ test_that("sv_inexact_cols() names each double column 16-digit JSON does not car
   d$chr <- c("a", "b", NA)
   d$lgl <- c(TRUE, NA, FALSE)
   # 16 digits that R's as.numeric() reads back as x but JSON.parse (and yajl) does not
-  rs <- c(0.47360295429825783, 8.3669512206688525e+37, 5853.6245371215045, 230778.35096046329)
+  # (0.47360295429825783, 8.3669512206688525e+37, 5853.6245371215045, 230778.35096046329)
+  rs <- c(0x1.e4f82c4p-2, 0x1.f7914b91c32d2p+125, 5853.6245371215045, 230778.35096046329)
   for (i in seq_along(rs)) d[[sprintf("strtod%d", i)]] <- c(rs[i], 1, 1)
   # which numbers R's parser reads one double off depends on the platform: with 80-bit long
   # double (x86) the premises here hold; macOS arm64 parses in plain double and reads others off
@@ -1367,12 +1370,14 @@ test_that("suppCheck: rows rounded to 16 digits (the widget) trust only R's exac
   # 1234567890123456.2 as 1234567890123456, 0.1 + 0.2 as 0.3, Inf and NaN as null
   # 0.47360295429825783 and 8.3669512206688525e+37 come back from 16 digits as x in R's
   # as.numeric() but not in JSON.parse, so R's parser cannot be the test (R26)
-  cases <- list(three = keyed_dbl(2.9999999999999996, "3"),
+  # (the parent's numbers are computed or in hex: R without long double reads the text
+  # 2.9999999999999996 as 3, which is exact)
+  cases <- list(three = keyed_dbl(3 - 2^-51, "3"),
                 big_frac = keyed_dbl(1234567890123456.2, "1234567890123456.2"),
                 cs_frac = fx$cs_frac,
                 inf = keyed_dbl(Inf, "Inf"), nan = keyed_dbl(NaN, "NaN"),
-                strtod1 = keyed_dbl(0.47360295429825783, "0.47360295429825783"),
-                strtod2 = keyed_dbl(8.3669512206688525e+37, "8.3669512206688525e+37"))
+                strtod1 = keyed_dbl(0x1.e4f82c4p-2, "0.47360295429825783"),
+                strtod2 = keyed_dbl(0x1.f7914b91c32d2p+125, "8.3669512206688525e+37"))
   for (nm in names(cases)) {
     k <- cases[[nm]]
     expect_identical(sv_inexact_cols(k[[1]]), "AESEQ", info = nm)
