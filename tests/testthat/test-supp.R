@@ -1104,8 +1104,11 @@ test_that("rAsCharacter matches R's as.character for doubles", {
             0.3000000000000005, 1234.567890123455, 2^53, 2^60, 12345678901234567890, 1e21, 1e22, 1e-15,
             999999999999999.9, 0.1234567890123456, -2^-1074, 123456.7, 1e100, 1.5e-99, 1e-100)
   want <- local({ op <- options(scipen = 0); on.exit(options(op)); as.character(ties) })
-  got <- run_pipeline_js(sprintf("out = %s.map(P.rAsCharacter);", js_dbls(ties)))
-  expect_identical(unlist(got), want)
+  got <- run_pipeline_js(sprintf("out = %s.map(x => [P.rAsCharacter(x), P.rAsCharacterSure(x)]);", js_dbls(ties)))
+  # without 80-bit long double (macOS arm64) R rounds some of these otherwise: only the sure ones hold
+  cmp <- isTRUE(.Machine$longdouble.digits == 64L) | vapply(got, `[[`, NA, 2L)
+  expect_gt(sum(cmp), 12)
+  expect_identical(vapply(got, `[[`, "", 1L)[cmp], want[cmp])
 })
 
 test_that("rAsCharacter agrees with R on a sweep of doubles wherever it is sure", {
@@ -1117,11 +1120,72 @@ test_that("rAsCharacter agrees with R on a sweep of doubles wherever it is sure"
   got <- run_pipeline_js(sprintf(
     "var xs = %s; out = {text: xs.map(P.rAsCharacter), sure: xs.map(P.rAsCharacterSure)};", js_dbls(x)))
   sure <- unlist(got$sure)
-  expect_gt(mean(sure), 0.95)
+  # past 10^22 as a scale (below about 1e-8, above 1e36) a full-precision value is often not sure:
+  # R without long double (macOS arm64) works those out with a power of ten that is itself rounded
+  expect_gt(mean(sure[abs(x) > 1e-7 & abs(x) < 1e36]), 0.95)
+  expect_gt(mean(sure), 0.85)
   expect_identical(unlist(got$text)[sure], want[sure])
   # a 15-digit tie that R rounds through long double arithmetic is not sure
   got <- run_pipeline_js("out = [2.384185791015625e-7, 1234567890123456.5, 0.3, 1e5].map(P.rAsCharacterSure);")
   expect_identical(unlist(got), c(FALSE, FALSE, TRUE, TRUE))
+})
+
+test_that("rAsCharacterSure(): every sure text is also what R writes without long double (macOS arm64)", {
+  # A copy of scientific() (R 4.6, src/main/format.c) as it runs where long double is double: the
+  # 15 digits are |x| / 10^kp in double, rounded. Past 10^22 the power of ten comes from the C
+  # library: it is tried one double either side too, and so is kp where log10() may round up
+  got <- run_pipeline_js(paste(c(
+    "var f8 = new Float64Array(1), b8 = new BigInt64Array(f8.buffer);",
+    "function step(x, k) { f8[0] = x; b8[0] += BigInt(k); return f8[0]; }",
+    "function rint(v) { var f = Math.floor(v), d = v - f; return d > 0.5 || (d === 0.5 && f % 2 === 1) ? f + 1 : f; }",
+    "function mac(x, up, off) {",
+    "  var r = Math.abs(x), kp = Number(r.toExponential(20).split('e')[1]) - 14 + up, v;",
+    "  var p10 = k => step(Number('1e' + k), off);",
+    "  if (Math.abs(kp) <= 22) v = kp >= 0 ? r / Number('1e' + kp) : r * Number('1e' + -kp);",
+    "  else if (kp <= -308) v = (r * 1e303) / p10(kp + 303);",
+    "  else v = r / p10(kp);",
+    "  if (v < 1e14) { v *= 10; kp--; }",
+    "  var a = rint(v), nsig = 15;",
+    "  while (nsig > 1 && a % 10 === 0) { a /= 10; nsig--; }",
+    "  if (a === 10) { a = 1; kp++; }",
+    "  var e = kp + 14, rgt = Math.max(0, nsig - e - 1), neg = x < 0 ? 1 : 0;",
+    "  var wF = neg + Math.max(1, e + 1) + (rgt > 0 ? rgt + 1 : 0);",
+    "  var wE = neg + (nsig > 1 ? nsig + 1 : 1) + (Math.abs(e) >= 100 ? 5 : 4);",
+    "  if (wF <= wE) {",
+    "    var t = rgt > 100 ? 'long' : x.toFixed(rgt);",
+    "    return rgt > 0 ? t.replace(/[.]?0+$/, '') : t;",
+    "  }",
+    "  var s = x.toExponential(nsig - 1).split('e');",
+    "  return (nsig > 1 ? s[0].replace(/[.]?0+$/, '') : s[0]) + 'e' + s[1][0] + s[1].slice(1).padStart(2, '0');",
+    "}",
+    "var log = [0.1000000000000005, 0.3].map(x => mac(x, 0, 0));",
+    "var seed = 7, rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;",
+    "var xs = [0.1000000000000005, 999999999999999.4, 99999.99999999995, 9.99999999999999e22];",
+    "for (var i = 0; i < 60000; i++) {",
+    "  var m = rnd() + rnd() / 2147483647, k = Math.floor(rnd() * 50) - 25;",
+    "  xs.push(i % 3 ? m * Number('1e' + (i % 3 === 1 ? k : k % 9)) : Number(m.toPrecision(1 + i % 17) + 'e' + k));",
+    "}",
+    "for (i = 0; i < 4000; i++) xs.push(rnd() * Number('1e' + (Math.floor(rnd() * 600) - 300)));",
+    "for (i = -20; i < 21; i++) for (var j = -12; j <= 12; j++) xs.push(step(Number('1e' + i), j));",
+    "var sure = 0, differ = 0, bad = [];",
+    "xs.forEach(function (x) {",
+    "  var t = P.rAsCharacter(x), near = Math.abs(Math.log10(x) - Math.round(Math.log10(x))) < 1e-13;",
+    "  var same = [0, -1, 1].every(o => mac(x, 0, o) === t && (!near || Math.log10(x) > Math.round(Math.log10(x)) ||",
+    "    Number('1e' + Math.round(Math.log10(x))) <= x || mac(x, 1, o) === t));",
+    "  if (!same) differ++;",
+    "  if (P.rAsCharacterSure(x)) { sure++; if (!same) bad.push([x, t, mac(x, 0, 0)].join(' ')); }",
+    "});",
+    "var usual = [1, 100000, 0.1, 0.3, 1.5, -2.75, 123456.789, 20240131, 99999.99, 1e15, 0.001, 1e-7, 123456789012345];",
+    "out = {log: log, n: xs.length, sure: sure, differ: differ, nbad: bad.length, bad: bad.slice(0, 8),",
+    "  usual: usual.map(P.rAsCharacterSure)};"), collapse = "\n"))
+  # what R printed for 0.1000000000000005 in the macOS CI log (x86 writes 0.100000000000001)
+  expect_identical(unlist(got$log), c("0.1", "0.3"))
+  # the sweep has teeth: this copy and the browser's text part on many values ...
+  expect_gt(got$differ, 500)
+  # ... but never on one called sure, which most values, and all usual ones, still are
+  expect_identical(c(got$nbad, unlist(got$bad)), 0L)
+  expect_gt(got$sure / got$n, 0.85)
+  expect_identical(unlist(got$usual), rep(TRUE, 13))
 })
 
 test_that("strTrim matches stringr::str_trim", {
@@ -1352,16 +1416,20 @@ test_that("suppCheck: an IDVARVAL R_strtod may read as another double is not sur
   # R reads "0.4736029542982578" as 0.47360295429825783, so dplyr matches; Number() reads its
   # neighbour. Exact 17-digit rows: R is not ok, the browser must not say ok
   # (x is R's own reading of the text; an R literal goes through R_strtod too, so it is not used)
-  for (a in c("0.4736029542982578", "8.366951220668853e+37")) {
+  # past 10^36 the parent's own number is not sure either, and that is said first
+  reasons <- c("0.4736029542982578" = unsure("0.4736029542982578"),
+               "8.366951220668853e+37" = sub("IDVARVAL", "AESEQ", unsure("8.36695122066885e+37")))
+  for (a in names(reasons)) {
     x <- as.numeric(a)
     # the browser reads the text as another double (x's 17 digits read back exactly in JS)
     js <- run_pipeline_js(sprintf("out = [Number('%s') === Number('%s')];", a, sprintf("%.17g", x)))
-    expect_false(js[[1]], info = a)
+    # only with 80-bit long double: without it (macOS arm64) R may read what Number() reads
+    if (isTRUE(.Machine$longdouble.digits == 64L)) expect_false(js[[1]], info = a)
     k <- keyed_dbl(x, a)
     expect_false(sv_supp_check(k[[1]], k[[2]], parent_name = "ae", supp_name = "suppae")$combine_supp$ok)
     r <- supp_js(k[[1]], k[[2]])$combine_supp
     expect_false(r$ok, info = a)
-    expect_identical(r$reason, unsure(a), info = a)
+    expect_identical(r$reason, reasons[[a]], info = a)
   }
   # 16 digits are never sure, even an exact 2^53 (R is ok there; the browser is not)
   k <- keyed_dbl(2^53, " 9007199254740992 ")
@@ -1406,7 +1474,9 @@ test_that("suppCheck: rule 7 checks the sure region on an IDVARVAL the browser m
   for (w in c("exact", "widget")) {
     got <- supp_js(k[[1]], k[[2]], wire = w)
     expect_false(got$combine_supp$ok, info = w)
-    expect_identical(got$combine_supp$reason, unsure(a), info = w)
+    # without long double x has 17 digits, so the widget's 16-digit rows do not carry it
+    want <- if (x87 || w == "exact") unsure(a) else "AESEQ has values the browser cannot read exactly"
+    expect_identical(got$combine_supp$reason, want, info = w)
     # the main check keeps its counts (the 1e308 twin gap there is not rule 7's)
     expect_equal(got$bad_idvarval$n, 1, info = w)
   }

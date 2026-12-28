@@ -57,6 +57,22 @@ Other pending tasks:
 - [ ] Unscheduled backlog (see "Backlog" below): validation rules (pointblank) built in E4 (0.14.0, `e/pointblank`); PHI/PII column tagging (the AI side is covered by `ai_values`, 0.16.0); Quarto/R-script pipeline export; column virtualisation for very wide tables (measured 2026-12-09, see the log).
 
 
+### 2026-12-28 - 0.18.0: macOS slow tests (PR #58, branch f/missing-values)
+- **State:** PR #58 is open against `main`. CI job `slow tests (macos-latest)` failed with 5 failures, all in test-supp.R;
+  every other check passed. `supp` joined that job on this branch, so these Node.js tests ran on a Mac for the first time.
+  The code is older than 0.18.
+- **Cause:** on arm64 `long double` is a 53-bit double, so R's `scientific()` (src/main/format.c) works out the 15 digits
+  in double and rounds some 16-17 digit numbers the other way.
+- **Fault in the product (small):** `rAsCharacterSure()` called such numbers sure, so `suppCheck()` could offer
+  `combine_supp()` where R on a Mac disagrees. Fix: `dblDigitsSure()` in sv-pipeline.js; sure now needs both builds to
+  give the same digits. Up to a scale of 10^22 it repeats R's double steps; past that it uses an error bound, so many
+  full-precision numbers below about 1e-8 or above 1e36 are not sure and keep the `dplyr` code.
+- **Tests:** a JS copy of `scientific()` without long double, over about 68000 numbers (542 wrong before the fix, 0
+  after). Three older tests held only with 80-bit long double and now check `.Machine$longdouble.digits`. The sweep's
+  "over 95% sure" now covers 1e-7 to 1e36; over the whole range it is over 85% (90.7% seen).
+- **Verified on Windows:** test-supp, pipeline, lazy, app, assets, codebook, computer-use-gui, features-verification,
+  join-rules, report, say: 0 failed, 0 skipped. **NOT verified on a Mac**: only the CI job can show that.
+
 ### 2026-12-26 - 0.18.0: fixes after the whole-branch review (branch f/missing-values, not pushed)
 - **Row presets on a grouped table (F1):** `everything()` does not see grouping columns in a data frame or on duckdb, so
   "any missing" / "complete" kept wrong rows. R sends `group_cols`; the code has one term per grouping column. After a

@@ -4396,6 +4396,8 @@
   // digits are worked out exactly here (BigInt). R works them out in long double arithmetic and
   // prints with the C library, so a value within a hair of a rounding tie may come out otherwise
   // there: such a value is not sure (rAsCharacterSure), and the combine_supp field says not ok.
+  // Where long double is only a double (macOS arm64) R rounds more values otherwise: a value is
+  // sure only where that build gives the same 15 digits too (dblDigitsSure).
   var HAS_BIGINT = typeof BigInt === 'function';
   var P10 = [];
   function pow10n(k) {
@@ -4424,6 +4426,28 @@
     return { q: q, tie: two === b, half: function (n, d) { return gap * BigInt(d) <= b * BigInt(2 * n); } };
   }
 
+  // Whether R's scientific() (src/main/format.c) finds the 15 digits `a` (a roundEven() result) of
+  // r = |x| when it works in double. Up to 10^22 the power of ten is exact and the one rounding is
+  // the one done here; past it the power comes from the C library, so only a bound on the error is
+  // known (in units of 2^-53: 3 for a power one double off, 1 for each other step). R takes kp
+  // from log10(), which can round up just below a power of ten: then both must agree.
+  function dblDigitsSure(r, kp, a) {
+    var q = Number(a.q), l = Math.log10(r), p = Math.round(l);
+    var up = Math.abs(l - p) < 1e-12 && p - 14 === kp + 1;
+    if (kp < -22 || kp + (up ? 1 : 0) > 22) {
+      return !a.half(((kp <= -308 ? 6 : 4) + (up ? 1 : 0)) * q, 9007199254740992);
+    }
+    var digits = function (k) {
+      var v = k >= 0 ? r / Number('1e' + k) : r * Number('1e' + -k);
+      if (v < 1e14) v *= 10;
+      var f = Math.floor(v), d = v - f;
+      if (d > 0.5 || (d === 0.5 && f % 2 === 1)) f++;
+      return f === 1e15 ? 1e14 : f;
+    };
+    if (q === 1e15) q = 1e14;
+    return digits(kp) === q && (!up || digits(kp + 1) === q);
+  }
+
   function rChr(x) {
     if (x === null || x === undefined) return { text: null, sure: true };
     if (x === 'Inf' || x === '-Inf' || x === 'NaN') return { text: x, sure: true };
@@ -4450,7 +4474,8 @@
     var rgt = Math.max(0, nsig - e10 - 1);
     var fixW = neg + (e10 >= 0 ? e10 + 1 : 1) + (rgt > 0 ? rgt + 1 : 0);
     // R scales by a power of ten held exactly only for |kp| < 10; past -308 it scales in double
-    var sure = kp <= -308 ? !a.half(3, 10) : (a.tie ? Math.abs(kp) < 10 : !a.half(1, 1000));
+    var sure = (kp <= -308 ? !a.half(3, 10) : (a.tie ? Math.abs(kp) < 10 : !a.half(1, 1000))) &&
+      dblDigitsSure(Math.abs(x), kp, a);
     var text;
     if (fixW <= sciW) {
       var f = roundEven(ex.num * pow10n(rgt), ex.den);

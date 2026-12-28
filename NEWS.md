@@ -51,6 +51,8 @@ Filters can now ask for missing values.
   the widget no longer does either.
 * pointblank code: `Inf` or `-Inf` among a number column's allowed values was written as text, which made the whole set
   text. `NaN` is no longer written into the set, because a missing value fails that rule.
+* Pharmaverse code: on an Apple Silicon Mac, R writes some numbers of 16 or 17 digits with another 15th digit. A SUPP--
+  merge on such a number now keeps the `dplyr` code instead of `metatools::combine_supp()`.
 
 # sideview 0.17.0
 
