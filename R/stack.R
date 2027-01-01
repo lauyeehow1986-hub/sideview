@@ -29,7 +29,7 @@ sv_stack_tname <- function(x) {
 sv_stack_is_list <- function(x) is.list(x) && !inherits(x, c("POSIXlt", "integer64"))
 
 sv_stack_dbl <- function(x) {
-  if (inherits(x, "integer64") && requireNamespace("bit64", quietly = TRUE)) return(bit64::as.double.integer64(x))
+  if (inherits(x, "integer64") && requireNamespace("bit64", quietly = TRUE)) return(as.double(x))
   suppressWarnings(as.numeric(unclass(x)))
 }
 

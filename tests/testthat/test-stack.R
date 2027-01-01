@@ -401,3 +401,10 @@ test_that("R and JS quote awkward names and strings the same way", {
     expect_identical(as.character(parse(text = q[i], keep.source = FALSE)[[1]]), nms[i])
   }
 })
+
+test_that("integer64 columns cast via as.double() S3 dispatch", {
+  skip_if_not_installed("bit64")
+  x <- bit64::as.integer64(c(1, 3e9, NA))
+  expect_identical(sv_stack_cast(x, "num", "int"), c(1L, NA_integer_, NA_integer_))
+  expect_identical(sv_stack_cast(x, "num", "chr"), c("1", "3e+09", NA_character_))
+})
